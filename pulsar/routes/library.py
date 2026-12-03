@@ -1,0 +1,298 @@
+"""Playlists, downloads, imports and browse pages (Home, artist, album)."""
+from __future__ import annotations
+
+import asyncio
+import functools
+import re
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
+
+from ..cache import DownloadError
+from ..importers import ImportError_, fetch_spotify_embed, parse_export, parse_spotify_url
+from ..models import Track
+from ..sources.soundcloud import SoundCloudError
+from ..sources.youtube import SourceError, parse_youtube_url
+
+router = APIRouter(prefix="/api")
+MAX_UPLOAD = 200 * 1024 * 1024
+
+
+def _st(request: Request):
+    return request.app.state
+
+
+def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
+    st = _st(request)
+    liked, saved = st.db.liked_ids(), st.db.downloaded_ids()
+    out = []
+    for t in tracks:
+        d = t.model_dump() if isinstance(t, Track) else dict(t)
+        d["liked"] = d["id"] in liked
+        d["downloaded"] = d["id"] in saved
+        out.append(d)
+    return out
+
+
+def _source_errors(fn):
+    """Turn 'YouTube/SoundCloud/Spotify said no' into a readable 502 for the UI."""
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await fn(*args, **kwargs)
+        except (SourceError, SoundCloudError, ImportError_, DownloadError) as e:
+            raise HTTPException(502, str(e))
+    return wrapper
+
+
+# ---- playlists -------------------------------------------------------------------
+class NewPlaylist(BaseModel):
+    name: str = Field(default="New playlist", max_length=120)
+    description: str = Field(default="", max_length=2000)
+    tracks: list[Track] = Field(default=[], max_length=10000)
+
+
+class PlaylistEdit(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class TracksIn(BaseModel):
+    tracks: list[Track] = Field(min_length=1, max_length=10000)
+
+
+class IndexIn(BaseModel):
+    index: int
+
+
+class MoveIn(BaseModel):
+    src: int
+    dst: int
+
+
+@router.get("/playlists")
+def list_playlists(request: Request):
+    return {"playlists": _st(request).db.playlists()}
+
+
+@router.get("/library/summary")
+def summary(request: Request):
+    """Everything the 'Your Library' sidebar needs in one call."""
+    db = _st(request).db
+    return {
+        "playlists": db.playlists(),
+        "liked": len(db.liked_ids()),
+        "downloads": len(db.downloaded_ids()),
+        "local": db.local_count(),
+    }
+
+
+@router.post("/playlists")
+def create_playlist(body: NewPlaylist, request: Request):
+    pid = _st(request).db.create_playlist(body.name, body.description, tracks=body.tracks)
+    return {"id": pid}
+
+
+@router.get("/playlists/{pid}")
+def get_playlist(pid: str, request: Request):
+    p = _st(request).db.playlist(pid)
+    if not p:
+        raise HTTPException(404, "That playlist doesn't exist anymore")
+    p["tracks"] = _decorate(request, p["tracks"])
+    return p
+
+
+@router.patch("/playlists/{pid}")
+def edit_playlist(pid: str, body: PlaylistEdit, request: Request):
+    if not _st(request).db.update_playlist(pid, body.name, body.description):
+        raise HTTPException(404, "That playlist doesn't exist anymore")
+    return {"ok": True}
+
+
+@router.delete("/playlists/{pid}")
+def delete_playlist(pid: str, request: Request):
+    if not _st(request).db.delete_playlist(pid):
+        raise HTTPException(404, "That playlist doesn't exist anymore")
+    return {"ok": True}
+
+
+@router.post("/playlists/{pid}/tracks")
+def add_tracks(pid: str, body: TracksIn, request: Request):
+    try:
+        n = _st(request).db.add_to_playlist(pid, body.tracks)
+    except KeyError:
+        raise HTTPException(404, "That playlist doesn't exist anymore")
+    return {"added": n}
+
+
+@router.post("/playlists/{pid}/remove")
+def remove_track(pid: str, body: IndexIn, request: Request):
+    try:
+        _st(request).db.remove_from_playlist(pid, body.index)
+    except IndexError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@router.post("/playlists/{pid}/move")
+def move_track(pid: str, body: MoveIn, request: Request):
+    try:
+        _st(request).db.move_in_playlist(pid, body.src, body.dst)
+    except IndexError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+# ---- downloads -------------------------------------------------------------------
+@router.get("/downloads")
+def list_downloads(request: Request):
+    st = _st(request)
+    return {"tracks": _decorate(request, st.db.downloads()), "active": st.downloads.active}
+
+
+@router.post("/downloads")
+async def download(body: TracksIn, request: Request):
+    """Save songs for offline listening. Runs in the background."""
+    st = _st(request)
+    queued = [t for t in body.tracks if t.source != "local"]
+
+    async def run():
+        sem = asyncio.Semaphore(2)
+
+        async def one(t: Track):
+            async with sem:
+                try:
+                    await st.downloads.ensure(t, pin=True)
+                except DownloadError:
+                    pass
+        await asyncio.gather(*(one(t) for t in queued))
+
+    asyncio.create_task(run())
+    return {"queued": len(queued)}
+
+
+@router.delete("/downloads/{track_id}")
+def remove_download(track_id: str, request: Request):
+    return {"ok": _st(request).downloads.remove(track_id)}
+
+
+# ---- browse ------------------------------------------------------------------------
+@router.get("/home")
+@_source_errors
+async def home(request: Request):
+    st = _st(request)
+    try:
+        sections = await st.youtube.home()
+    except SourceError as e:
+        sections, error = [], str(e)
+    else:
+        error = None
+    return {
+        "recent": _decorate(request, st.db.recent(12)),
+        "playlists": st.db.playlists()[:8],
+        "sections": sections,
+        "error": error,
+    }
+
+
+@router.get("/artist/{channel_id}")
+@_source_errors
+async def artist(channel_id: str, request: Request):
+    a = await _st(request).youtube.artist(channel_id)
+    a["songs"] = _decorate(request, a["songs"])
+    return a
+
+
+@router.get("/album/{browse_id}")
+@_source_errors
+async def album(browse_id: str, request: Request):
+    a = await _st(request).youtube.album(browse_id)
+    a["tracks"] = _decorate(request, a["tracks"])
+    return a
+
+
+@router.get("/ytplaylist/{playlist_id}")
+@_source_errors
+async def yt_playlist(playlist_id: str, request: Request):
+    p = await _st(request).youtube.playlist(playlist_id)
+    p["tracks"] = _decorate(request, p["tracks"])
+    return p
+
+
+# ---- import ------------------------------------------------------------------------
+class LinkIn(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+    save: bool = True  # create a playlist for multi-song links
+
+
+@router.post("/import/link")
+@_source_errors
+async def import_link(body: LinkIn, request: Request):
+    """Paste anything: YouTube video/playlist, SoundCloud track/set, Spotify playlist/album/track."""
+    st = _st(request)
+    url = body.url.strip()
+
+    sp = parse_spotify_url(url)
+    if sp:
+        kind, sid = sp
+        name, songs = await fetch_spotify_embed(st.http, kind, sid)
+        if not songs:
+            raise HTTPException(404, "That Spotify page has no songs")
+        job = st.importer.start(name, [(name, songs)], origin="spotify", origin_url=url)
+        return {"kind": "job", "job": job.public()}
+
+    yt = parse_youtube_url(url)
+    if yt:
+        kind, yid = yt
+        if kind == "video":
+            t = await st.youtube.song(yid)
+            return {"kind": "tracks", "tracks": _decorate(request, [t])}
+        if kind in ("album", "artist"):
+            return {"kind": kind, "id": yid}
+        p = await st.youtube.playlist(yid, limit=None)
+        tracks = [Track(**t) for t in p["tracks"]]
+        if body.save and tracks:
+            pid = st.db.create_playlist(p["name"] or "YouTube playlist", origin="youtube", origin_url=url, tracks=tracks)
+            return {"kind": "playlist", "id": pid, "count": len(tracks)}
+        return {"kind": "tracks", "tracks": _decorate(request, tracks)}
+
+    if re.search(r"(^|//|\.)soundcloud\.com/|on\.soundcloud\.com/", url):
+        name, tracks = await st.soundcloud.from_url(url)
+        if not tracks:
+            raise HTTPException(404, "No playable songs at that SoundCloud link")
+        if name and body.save:
+            pid = st.db.create_playlist(name, origin="soundcloud", origin_url=url, tracks=tracks)
+            return {"kind": "playlist", "id": pid, "count": len(tracks)}
+        return {"kind": "tracks", "tracks": _decorate(request, tracks)}
+
+    raise HTTPException(400, "Pulsar can open YouTube, YouTube Music, SoundCloud and Spotify links.")
+
+
+@router.post("/import/spotify-export")
+async def import_spotify_export(request: Request, files: list[UploadFile] = File(...)):
+    blobs, total = {}, 0
+    for f in files:
+        data = await f.read()
+        total += len(data)
+        if total > MAX_UPLOAD:
+            raise HTTPException(413, "That's more than 200 MB. Pick just the JSON or CSV files.")
+        blobs[f.filename or "upload"] = data
+    try:
+        export = parse_export(blobs)
+    except ImportError_ as e:
+        raise HTTPException(400, str(e))
+    job = _st(request).importer.start("Your Spotify library", export.playlists, liked=export.liked)
+    return {"job": job.public(), "liked": len(export.liked), "playlists": len(export.playlists)}
+
+
+@router.get("/import/jobs")
+def jobs(request: Request):
+    return {"jobs": [j.public() for j in sorted(_st(request).importer.jobs.values(), key=lambda j: -j.started_at)]}
+
+
+@router.get("/import/jobs/{job_id}")
+def job(job_id: str, request: Request):
+    j = _st(request).importer.jobs.get(job_id)
+    if not j:
+        raise HTTPException(404, "No import with that id")
+    return j.public()

@@ -5,3 +5,5 @@ mutagen>=1.47
 ytmusicapi>=1.8
 # [default] pulls in yt-dlp-ejs, which YouTube now needs (plus Deno or Node 22+ installed)
 yt-dlp[default]>=2025.11.12
+python-multipart>=0.0.9
+qrcode>=7.4

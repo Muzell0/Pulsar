@@ -1,5 +1,5 @@
 @echo off
-rem Pulsar launcher for Windows. First run sets everything up, later runs just start it.
+rem Runs Pulsar in your browser (no app window). For the real app, use build.bat or run-app.bat.
 cd /d "%~dp0"
 
 if not exist ".venv\Scripts\python.exe" (
@@ -11,17 +11,10 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
   )
   ".venv\Scripts\python.exe" -m pip install --upgrade pip
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+  ".venv\Scripts\python.exe" -m pip install -r requirements-desktop.txt
 )
 
 if not exist "pulsar.toml" copy pulsar.example.toml pulsar.toml >nul
-
-where deno >nul 2>nul || where node >nul 2>nul || (
-  echo.
-  echo  YouTube playback needs Deno. Install it once with:  winget install DenoLand.Deno
-  echo  Local files work without it.
-  echo.
-)
 
 ".venv\Scripts\python.exe" -m pulsar --open %*
 pause

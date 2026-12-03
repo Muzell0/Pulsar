@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
 from ..models import Track
+from .tools import ydl_base_options
 
 log = logging.getLogger("pulsar.youtube")
 
@@ -82,20 +83,81 @@ def _seconds(item: dict) -> float | None:
     return float(total)
 
 
-def to_track(item: dict) -> Track | None:
+def to_track(item: dict, fallback_cover: list | None = None) -> Track | None:
     vid = item.get("videoId")
     if not vid:
         return None
     album = item.get("album")
+    artists = [a for a in (item.get("artists") or []) if isinstance(a, dict) and a.get("name")]
     return Track(
         id=f"yt:{vid}",
         source="youtube",
         title=item.get("title") or "Untitled",
-        artists=[a["name"] for a in (item.get("artists") or []) if a.get("name")],
+        artists=[a["name"] for a in artists],
         album=album.get("name") if isinstance(album, dict) else None,
         duration=_seconds(item),
-        cover=_big_thumb(item.get("thumbnails") or item.get("thumbnail"), vid),
+        cover=_big_thumb(item.get("thumbnails") or item.get("thumbnail") or fallback_cover, vid),
+        artist_id=next((a["id"] for a in artists if a.get("id")), None),
+        album_id=album.get("id") if isinstance(album, dict) else None,
+        url=f"https://music.youtube.com/watch?v={vid}",
     )
+
+
+def _big_image(thumbs: list[dict] | None) -> str | None:
+    if not thumbs:
+        return None
+    url = max(thumbs, key=lambda t: t.get("width", 0)).get("url")
+    return re.sub(r"=w\d+-h\d+", "=w544-h544", url) if url else None
+
+
+def card(item: dict, hint: str | None = None) -> dict | None:
+    """Turn a Home/artist shelf item into something the UI can show and open."""
+    thumbs = item.get("thumbnails") or item.get("thumbnail")
+    title = item.get("title") or item.get("name") or ""
+    artists = item.get("artists") if isinstance(item.get("artists"), list) else []
+    subtitle = ", ".join(a.get("name", "") for a in artists if isinstance(a, dict)) or item.get("year") or item.get("subscribers") or ""
+    if item.get("videoId"):
+        t = to_track(item)
+        return {"type": "song", "title": title, "subtitle": t.artist_line if t else "", "cover": t.cover if t else None,
+                "track": t.model_dump() if t else None}
+    browse = item.get("browseId") or ""
+    if hint == "artist" or browse.startswith("UC"):
+        return {"type": "artist", "id": browse, "title": title, "subtitle": "Artist", "cover": _big_image(thumbs)} if browse else None
+    if hint == "album" or browse.startswith("MPRE"):
+        return {"type": "album", "id": browse, "title": title, "subtitle": str(subtitle), "cover": _big_image(thumbs)} if browse else None
+    if item.get("playlistId"):
+        author = item.get("author")
+        if isinstance(author, list):
+            author = ", ".join(a.get("name", "") for a in author if isinstance(a, dict))
+        desc = item.get("description") or author or "Playlist"
+        return {"type": "playlist", "id": item["playlistId"], "title": title, "subtitle": str(desc), "cover": _big_image(thumbs)}
+    return None
+
+
+def parse_youtube_url(url: str) -> tuple[str, str] | None:
+    """('video', id) or ('playlist', id) for any YouTube / YouTube Music link."""
+    from urllib.parse import parse_qs, urlparse
+
+    u = urlparse(url.strip())
+    host = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    q = parse_qs(u.query)
+    if host == "youtu.be":
+        vid = u.path.strip("/").split("/")[0]
+        return ("video", vid) if re.fullmatch(r"[A-Za-z0-9_-]{11}", vid) else None
+    if host not in ("youtube.com", "music.youtube.com"):
+        return None
+    if u.path.startswith("/playlist") and q.get("list"):
+        return ("playlist", q["list"][0])
+    if q.get("v") and re.fullmatch(r"[A-Za-z0-9_-]{11}", q["v"][0]):
+        return ("video", q["v"][0])
+    m = re.match(r"^/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})", u.path)
+    if m:
+        return ("video", m.group(1))
+    if u.path.startswith("/browse/MPRE"):
+        return ("album", u.path.split("/")[2])
+    if u.path.startswith("/channel/UC"):
+        return ("artist", u.path.split("/")[2])
+    return None
 
 
 class YouTubeSource:
@@ -133,6 +195,91 @@ class YouTubeSource:
             raise SourceError(f"Couldn't start a radio from that song: {_short(e)}.") from e
         tracks = [t for t in (to_track(i) for i in data.get("tracks", [])) if t]
         return [t for t in tracks if t.id != track_id]
+
+    # ---- browsing (Home, artist, album, playlist pages) ----------------------
+    async def _call(self, what: str, fn, *args, **kwargs):
+        try:
+            return await asyncio.to_thread(fn, *args, **kwargs)
+        except Exception as e:
+            log.warning("%s failed: %s", what, e)
+            raise SourceError(f"{what} failed: {_short(e)}.") from e
+
+    async def home(self, limit: int = 8) -> list[dict]:
+        sections = await self._call("Loading Home", self.ytm.get_home, limit=limit)
+        out = []
+        for sec in sections or []:
+            items = [c for c in (card(i) for i in sec.get("contents") or []) if c]
+            if items:
+                out.append({"title": sec.get("title") or "", "items": items})
+        return out
+
+    async def artist(self, channel_id: str) -> dict:
+        a = await self._call("Loading that artist", self.ytm.get_artist, channel_id)
+        songs = [t for t in (to_track(i) for i in (a.get("songs") or {}).get("results") or []) if t]
+        return {
+            "id": channel_id,
+            "name": a.get("name") or "",
+            "description": a.get("description") or "",
+            "cover": _big_image(a.get("thumbnails")),
+            "songs": [t.model_dump() for t in songs],
+            "albums": [c for c in (card(i, "album") for i in (a.get("albums") or {}).get("results") or []) if c],
+            "singles": [c for c in (card(i, "album") for i in (a.get("singles") or {}).get("results") or []) if c],
+            "related": [c for c in (card(i, "artist") for i in (a.get("related") or {}).get("results") or []) if c],
+        }
+
+    async def album(self, browse_id: str) -> dict:
+        a = await self._call("Loading that album", self.ytm.get_album, browse_id)
+        thumbs = a.get("thumbnails")
+        album_ref = {"name": a.get("title"), "id": browse_id}
+        tracks = []
+        for i in a.get("tracks") or []:
+            i = {**i, "album": i.get("album") if isinstance(i.get("album"), dict) else album_ref}
+            if not i.get("artists"):
+                i["artists"] = a.get("artists")
+            t = to_track(i, fallback_cover=thumbs)
+            if t:
+                tracks.append(t)
+        artists = [x for x in a.get("artists") or [] if isinstance(x, dict)]
+        return {
+            "id": browse_id,
+            "name": a.get("title") or "",
+            "kind": a.get("type") or "Album",
+            "year": a.get("year"),
+            "artists": [x.get("name") for x in artists if x.get("name")],
+            "artist_id": next((x["id"] for x in artists if x.get("id")), None),
+            "cover": _big_image(thumbs),
+            "tracks": [t.model_dump() for t in tracks],
+        }
+
+    async def playlist(self, playlist_id: str, limit: int | None = 300) -> dict:
+        p = await self._call("Loading that playlist", self.ytm.get_playlist, playlist_id, limit=limit)
+        tracks = [t for t in (to_track(i) for i in p.get("tracks") or []) if t]
+        author = p.get("author")
+        return {
+            "id": playlist_id,
+            "name": p.get("title") or "",
+            "author": author.get("name") if isinstance(author, dict) else (author or ""),
+            "description": p.get("description") or "",
+            "cover": _big_image(p.get("thumbnails")),
+            "tracks": [t.model_dump() for t in tracks],
+        }
+
+    async def song(self, video_id: str) -> Track:
+        """One video or song by id (for pasted links)."""
+        data = await self._call("Loading that video", self.ytm.get_song, video_id)
+        d = data.get("videoDetails") or {}
+        if not d.get("videoId"):
+            raise SourceError("That video isn't available.")
+        return Track(
+            id=f"yt:{d['videoId']}",
+            source="youtube",
+            title=d.get("title") or "Untitled",
+            artists=[d["author"].removesuffix(" - Topic")] if d.get("author") else [],
+            duration=float(d["lengthSeconds"]) if str(d.get("lengthSeconds", "")).isdigit() else None,
+            cover=_big_thumb((d.get("thumbnail") or {}).get("thumbnails"), d["videoId"]),
+            artist_id=d.get("channelId"),
+            url=f"https://www.youtube.com/watch?v={d['videoId']}",
+        )
 
     # ---- streams ---------------------------------------------------------
     async def resolve(self, track_id: str, force: bool = False) -> ResolvedStream:
@@ -174,15 +321,7 @@ class YouTubeSource:
         import yt_dlp
 
         vid = _yt_id(track_id)
-        opts = {
-            "format": self.format,
-            "quiet": True,
-            "no_warnings": True,
-            "noplaylist": True,
-            "skip_download": True,
-            # Deno is yt-dlp's default; Node 22+ also works if that's what's installed.
-            "js_runtimes": {"deno": {}, "node": {}},
-        }
+        opts = {**ydl_base_options(), "format": self.format, "skip_download": True}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)

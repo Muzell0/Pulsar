@@ -1,0 +1,129 @@
+"""Settings page API, plus phone pairing (a QR code your phone can scan).
+
+Changing settings is only allowed from the computer Pulsar runs on, so a phone
+(or a leaked token) can play music but can't point Pulsar at other folders.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import secrets
+import socket
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from ..config import save_settings
+from ..sources import local, tools
+from ..sources.youtube import FORMATS
+
+router = APIRouter(prefix="/api/settings")
+LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _is_local(request: Request) -> bool:
+    return (request.client.host if request.client else "") in LOCAL_HOSTS
+
+
+def _addresses() -> list[str]:
+    """This computer's IPs other devices could use. Tailscale (100.x) first."""
+    ips: set[str] = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    try:  # the address used for outgoing traffic (works even when hostname lookup doesn't)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ips.add(s.getsockname()[0])
+    except OSError:
+        pass
+    ips = {ip for ip in ips if not ip.startswith("127.")}
+    return sorted(ips, key=lambda ip: (not ip.startswith("100."), ip))
+
+
+def _pair_url(request: Request) -> str | None:
+    st = request.app.state.settings
+    if not st.shared:
+        return None
+    ips = _addresses()
+    if not ips:
+        return None
+    return f"http://{ips[0]}:{st.port}/?token={st.token}#/home"
+
+
+@router.get("")
+def get_settings(request: Request):
+    st = request.app.state.settings
+    here = _is_local(request)
+    return {
+        "editable": here,
+        "music_dirs": [str(p) for p in st.music_dirs],
+        "audio_quality": st.audio_quality,
+        "share": st.shared,
+        "port": st.port,
+        "config_path": str(st.path) if here and st.path else None,
+        "data_dir": str(st.data_dir) if here else None,
+        "pair_url": _pair_url(request) if here else None,
+        "addresses": _addresses() if here else [],
+        "listening_on": request.app.state.listening_on,
+        "tools": {k: bool(v) for k, v in tools.status().items()},
+    }
+
+
+class SettingsIn(BaseModel):
+    music_dirs: list[str] | None = Field(default=None, max_length=50)
+    audio_quality: str | None = None
+    share: bool | None = None
+    new_token: bool = False
+
+
+@router.put("")
+async def put_settings(body: SettingsIn, request: Request):
+    if not _is_local(request):
+        raise HTTPException(403, "Settings can only be changed on the computer running Pulsar.")
+    app = request.app.state
+    st = app.settings
+    if body.music_dirs is not None:
+        dirs = [Path(d.strip().strip('"')).expanduser() for d in body.music_dirs if d.strip()]
+        missing = [str(d) for d in dirs if not d.is_dir()]
+        if missing:
+            raise HTTPException(400, f"Couldn't find this folder: {missing[0]}")
+        st.music_dirs = dirs
+        asyncio.get_running_loop().run_in_executor(None, local.scan, app.db, st.music_dirs)
+
+    if body.audio_quality is not None:
+        if body.audio_quality not in FORMATS:
+            raise HTTPException(400, "Audio quality must be compat or best")
+        st.audio_quality = body.audio_quality
+        if hasattr(app.youtube, "format"):
+            app.youtube.format = FORMATS[body.audio_quality]
+        app.downloads.format = "bestaudio[ext=m4a]/bestaudio" if body.audio_quality == "compat" else "bestaudio/best"
+
+    if body.share is not None:
+        st.host = "0.0.0.0" if body.share else "127.0.0.1"
+    if (st.shared and not st.token) or body.new_token:
+        st.token = secrets.token_urlsafe(12)  # takes effect right away
+
+    save_settings(st)
+    # Only switching between "this computer only" and "other devices too" needs a restart.
+    restart = st.shared != (app.listening_on == "shared")
+    return {"ok": True, "restart_needed": restart}
+
+
+@router.get("/pair.svg")
+def pair_qr(request: Request):
+    if not _is_local(request):
+        raise HTTPException(403, "Open Settings on the computer running Pulsar to pair a phone.")
+    url = _pair_url(request)
+    if not url:
+        raise HTTPException(404, "Turn on 'Use Pulsar on other devices' first.")
+    import qrcode
+    import qrcode.image.svg
+
+    img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathFillImage, box_size=12, border=2)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})

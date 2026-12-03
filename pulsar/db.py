@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -33,6 +34,34 @@ CREATE TABLE IF NOT EXISTS likes (
     liked_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS playlists (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    origin      TEXT NOT NULL DEFAULT 'pulsar',   -- pulsar | spotify | youtube | soundcloud
+    origin_url  TEXT,
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS playlist_items (
+    playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    pos         INTEGER NOT NULL,
+    track_id    TEXT NOT NULL,
+    track       TEXT NOT NULL,                    -- JSON Track
+    added_at    REAL NOT NULL,
+    PRIMARY KEY (playlist_id, pos)
+);
+
+CREATE TABLE IF NOT EXISTS downloads (
+    id        TEXT PRIMARY KEY,
+    track     TEXT NOT NULL,                       -- JSON Track
+    path      TEXT NOT NULL,
+    size      INTEGER NOT NULL,
+    pinned    INTEGER NOT NULL DEFAULT 0,          -- 1 = user downloaded it, never evicted
+    used_at   REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
     rowid     INTEGER PRIMARY KEY AUTOINCREMENT,
     id        TEXT NOT NULL,
@@ -53,6 +82,7 @@ class Database:
     def conn(self) -> Iterator[sqlite3.Connection]:
         c = sqlite3.connect(self.path, timeout=10)
         c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys = ON")
         try:
             yield c
             c.commit()
@@ -148,6 +178,164 @@ class Database:
                 (limit,),
             ).fetchall()
         return [Track.model_validate_json(r["track"]) for r in rows]
+
+
+    # ---- playlists -----------------------------------------------------------
+    def create_playlist(self, name: str, description: str = "", origin: str = "pulsar",
+                        origin_url: str | None = None, tracks: list[Track] | None = None) -> str:
+        pid = uuid.uuid4().hex[:12]
+        now = time.time()
+        with self.conn() as c:
+            c.execute(
+                "INSERT INTO playlists (id, name, description, origin, origin_url, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (pid, name.strip() or "New playlist", description, origin, origin_url, now, now),
+            )
+        if tracks:
+            self.add_to_playlist(pid, tracks)
+        return pid
+
+    def playlists(self) -> list[dict]:
+        with self.conn() as c:
+            rows = c.execute(
+                """SELECT p.*, COUNT(i.pos) AS count
+                   FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id = p.id
+                   GROUP BY p.id ORDER BY p.updated_at DESC"""
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = _playlist_row(r)
+                d["count"] = r["count"]
+                d["covers"] = self._covers(c, r["id"])
+                out.append(d)
+            return out
+
+    def playlist(self, pid: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT * FROM playlists WHERE id = ?", (pid,)).fetchone()
+            if not r:
+                return None
+            items = c.execute(
+                "SELECT track FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,)
+            ).fetchall()
+            d = _playlist_row(r)
+            d["tracks"] = [Track.model_validate_json(i["track"]) for i in items]
+            d["count"] = len(d["tracks"])
+            d["covers"] = self._covers(c, pid)
+            return d
+
+    @staticmethod
+    def _covers(c: sqlite3.Connection, pid: str) -> list[str]:
+        """Up to four distinct covers for a Spotify-style mosaic."""
+        covers: list[str] = []
+        for row in c.execute("SELECT track FROM playlist_items WHERE playlist_id = ? ORDER BY pos LIMIT 40", (pid,)):
+            cover = json.loads(row["track"]).get("cover")
+            if cover and cover not in covers:
+                covers.append(cover)
+            if len(covers) == 4:
+                break
+        return covers
+
+    def update_playlist(self, pid: str, name: str | None = None, description: str | None = None) -> bool:
+        sets, args = [], []
+        if name is not None:
+            sets.append("name = ?"); args.append(name.strip() or "Untitled playlist")
+        if description is not None:
+            sets.append("description = ?"); args.append(description)
+        sets.append("updated_at = ?"); args.append(time.time())
+        with self.conn() as c:
+            return c.execute(f"UPDATE playlists SET {', '.join(sets)} WHERE id = ?", (*args, pid)).rowcount > 0
+
+    def delete_playlist(self, pid: str) -> bool:
+        with self.conn() as c:
+            return c.execute("DELETE FROM playlists WHERE id = ?", (pid,)).rowcount > 0
+
+    def add_to_playlist(self, pid: str, tracks: list[Track]) -> int:
+        with self.conn() as c:
+            if not c.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
+                raise KeyError("Playlist not found")
+            start = c.execute("SELECT COALESCE(MAX(pos) + 1, 0) FROM playlist_items WHERE playlist_id = ?", (pid,)).fetchone()[0]
+            now = time.time()
+            c.executemany(
+                "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, ?, ?, ?, ?)",
+                [(pid, start + i, t.id, t.model_dump_json(), now) for i, t in enumerate(tracks)],
+            )
+            c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
+        return len(tracks)
+
+    def _rewrite_items(self, c: sqlite3.Connection, pid: str, rows: list[sqlite3.Row]) -> None:
+        c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
+        c.executemany(
+            "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, ?, ?, ?, ?)",
+            [(pid, i, r["track_id"], r["track"], r["added_at"]) for i, r in enumerate(rows)],
+        )
+        c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (time.time(), pid))
+
+    def remove_from_playlist(self, pid: str, index: int) -> None:
+        with self.conn() as c:
+            rows = c.execute("SELECT * FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,)).fetchall()
+            if not 0 <= index < len(rows):
+                raise IndexError("No song at that spot in the playlist")
+            del rows[index]
+            self._rewrite_items(c, pid, rows)
+
+    def move_in_playlist(self, pid: str, src: int, dst: int) -> None:
+        with self.conn() as c:
+            rows = c.execute("SELECT * FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,)).fetchall()
+            if not (0 <= src < len(rows) and 0 <= dst < len(rows)):
+                raise IndexError("Playlist position out of range")
+            rows.insert(dst, rows.pop(src))
+            self._rewrite_items(c, pid, rows)
+
+    # ---- downloads / cache --------------------------------------------------------
+    def download_path(self, track_id: str) -> str | None:
+        with self.conn() as c:
+            r = c.execute("SELECT path FROM downloads WHERE id = ?", (track_id,)).fetchone()
+            if r:
+                c.execute("UPDATE downloads SET used_at = ? WHERE id = ?", (time.time(), track_id))
+            return r["path"] if r else None
+
+    def save_download(self, track: Track, path: str, size: int, pinned: bool) -> None:
+        with self.conn() as c:
+            c.execute(
+                """INSERT INTO downloads (id, track, path, size, pinned, used_at) VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET track = excluded.track, path = excluded.path, size = excluded.size,
+                     pinned = MAX(pinned, excluded.pinned), used_at = excluded.used_at""",
+                (track.id, track.model_dump_json(), path, size, int(pinned), time.time()),
+            )
+
+    def pin_download(self, track_id: str, pinned: bool) -> bool:
+        with self.conn() as c:
+            return c.execute("UPDATE downloads SET pinned = ? WHERE id = ?", (int(pinned), track_id)).rowcount > 0
+
+    def forget_download(self, track_id: str) -> str | None:
+        with self.conn() as c:
+            r = c.execute("SELECT path FROM downloads WHERE id = ?", (track_id,)).fetchone()
+            c.execute("DELETE FROM downloads WHERE id = ?", (track_id,))
+            return r["path"] if r else None
+
+    def downloads(self) -> list[Track]:
+        with self.conn() as c:
+            rows = c.execute("SELECT track FROM downloads WHERE pinned = 1 ORDER BY used_at DESC").fetchall()
+        return [Track.model_validate_json(r["track"]) for r in rows]
+
+    def downloaded_ids(self) -> set[str]:
+        with self.conn() as c:
+            return {r["id"] for r in c.execute("SELECT id FROM downloads WHERE pinned = 1")}
+
+    def evictable(self) -> tuple[int, list[tuple[str, str, int]]]:
+        """Total size of temporary cache, and its files oldest first."""
+        with self.conn() as c:
+            rows = c.execute("SELECT id, path, size FROM downloads WHERE pinned = 0 ORDER BY used_at").fetchall()
+        return sum(r["size"] for r in rows), [(r["id"], r["path"], r["size"]) for r in rows]
+
+
+def _playlist_row(r: sqlite3.Row) -> dict:
+    return {
+        "id": r["id"], "name": r["name"], "description": r["description"],
+        "origin": r["origin"], "origin_url": r["origin_url"],
+        "created_at": r["created_at"], "updated_at": r["updated_at"],
+    }
 
 
 def _row_to_track(r: sqlite3.Row) -> Track:

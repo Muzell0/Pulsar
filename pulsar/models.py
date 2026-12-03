@@ -5,18 +5,26 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Source = Literal["youtube", "local"]
+Source = Literal["youtube", "soundcloud", "local"]
+
+PREFIXES = {"yt:": "youtube", "sc:": "soundcloud", "local:": "local"}
 
 
 class Track(BaseModel):
-    # "yt:<videoId>" or "local:<hash>". Stable, so it can be liked, queued and cached.
+    # "yt:<videoId>", "sc:<soundcloud id>" or "local:<hash>". Stable, so it can be
+    # liked, queued, put in playlists and downloaded.
     id: str
     source: Source
     title: str
     artists: list[str] = []
     album: str | None = None
     duration: float | None = None  # seconds
-    cover: str | None = None  # absolute URL for YouTube, /api/cover/<id> for local
+    cover: str | None = None  # absolute URL, or /api/cover/<id> for local files
+    # Links for artist/album pages (YouTube Music ids). Optional everywhere.
+    artist_id: str | None = None
+    album_id: str | None = None
+    # Original web page (SoundCloud permalink, YouTube watch page).
+    url: str | None = None
 
     @property
     def artist_line(self) -> str:
@@ -24,8 +32,7 @@ class Track(BaseModel):
 
 
 def source_of(track_id: str) -> Source:
-    if track_id.startswith("yt:"):
-        return "youtube"
-    if track_id.startswith("local:"):
-        return "local"
+    for prefix, source in PREFIXES.items():
+        if track_id.startswith(prefix):
+            return source  # type: ignore[return-value]
     raise ValueError(f"Unknown track id: {track_id!r}")

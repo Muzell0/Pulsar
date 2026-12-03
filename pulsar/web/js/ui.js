@@ -1,0 +1,156 @@
+// Small shared helpers: DOM, formatting, toasts, menus, dialogs, and the
+// HTML for the building blocks every page uses (track rows, cards, covers).
+
+import { ApiError } from "./api.js";
+
+export const $ = (s, root = document) => root.querySelector(s);
+export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export const artists = (t) => (t.artists?.length ? t.artists.join(", ") : "Unknown artist");
+export const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+
+export function clock(s) {
+  if (!Number.isFinite(s) || s < 0) return "0:00";
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+export function totalTime(tracks) {
+  const s = tracks.reduce((a, t) => a + (t.duration || 0), 0);
+  if (!s) return "";
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return h ? `${h} hr ${m} min` : `${m} min`;
+}
+
+// ---------- toast ----------
+let toastTimer;
+export function toast(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 3400);
+}
+
+export async function attempt(fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : "Couldn't reach Pulsar. Is it still running?");
+    return undefined;
+  }
+}
+
+// ---------- menus (with one level of submenus) ----------
+const menu = () => $("#menu");
+let menuAnchor = null;
+
+export function openMenu(anchor, items, at) {
+  const el = menu();
+  menuAnchor = anchor;
+  el.innerHTML = items.map((it, i) => {
+    if (it.sep) return "<hr>";
+    if (it.label) return `<p>${esc(it.label)}</p>`;
+    const role = it.checked !== undefined ? "menuitemradio" : "menuitem";
+    const checked = it.checked !== undefined ? ` aria-checked="${it.checked}"` : "";
+    const icon = it.icon ? `<svg><use href="#${it.icon}"/></svg>` : "";
+    return `<button role="${role}" data-i="${i}"${checked} class="${it.cls ?? ""}">${icon}<span>${esc(it.text)}</span></button>`;
+  }).join("");
+  el.hidden = false;
+  const r = at ?? anchor.getBoundingClientRect();
+  const mw = el.offsetWidth, mh = el.offsetHeight;
+  const left = at ? r.x : r.right - mw;
+  const top = at ? r.y : r.bottom + 6;
+  el.style.left = `${Math.max(8, Math.min(innerWidth - mw - 8, left))}px`;
+  el.style.top = `${top + mh + 8 > innerHeight ? Math.max(8, (at ? r.y : r.top) - mh - 6) : top}px`;
+  el.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const it = items[Number(b.dataset.i)];
+    if (it.sub) return openMenu(anchor, [{ text: "Back", cls: "back", sub: null, run: () => openMenu(anchor, items, at) }, { sep: true }, ...it.sub()], at);
+    closeMenu();
+    it.run?.();
+  };
+  $("button", el)?.focus({ preventScroll: true });
+}
+
+export function closeMenu() {
+  menu().hidden = true;
+  menuAnchor = null;
+}
+
+document.addEventListener("pointerdown", (e) => {
+  const el = menu();
+  if (!el.hidden && !el.contains(e.target) && !(menuAnchor && menuAnchor.contains?.(e.target))) closeMenu();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+// ---------- prompt dialog ----------
+export function ask({ title, text = "", value = "", ok = "Save", placeholder = "" }) {
+  const d = $("#prompt-dialog");
+  $("#prompt-title").textContent = title;
+  $("#prompt-text").textContent = text;
+  $("#prompt-ok").textContent = ok;
+  const input = $("#prompt-input");
+  input.value = value;
+  input.placeholder = placeholder;
+  input.hidden = value === null;
+  d.showModal();
+  if (!input.hidden) { input.focus(); input.select(); }
+  return new Promise((resolve) => {
+    d.addEventListener("close", () => {
+      resolve(d.returnValue === "ok" ? (input.hidden ? true : input.value.trim()) : null);
+    }, { once: true });
+  });
+}
+
+export const confirmBox = (title, text, ok = "Delete") => ask({ title, text, value: null, ok });
+
+// ---------- building blocks ----------
+const SOURCE_ICON = { youtube: "i-yt", soundcloud: "i-sc", local: "i-folder" };
+
+export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
+  const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+  const r = round ? " round" : "";
+  if (kind === "liked") return `<div class="cover liked ${cls}"><svg><use href="#i-heart"/></svg></div>`;
+  if (kind === "saved") return `<div class="cover saved ${cls}"><svg><use href="#i-down"/></svg></div>`;
+  if (kind === "local") return `<div class="cover local ${cls}"><svg><use href="#i-folder"/></svg></div>`;
+  if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}</div>`;
+  if (list.length) return `<div class="cover${r} ${cls}"><img src="${esc(list[0])}" alt="" loading="lazy"></div>`;
+  return `<div class="cover${r} ${cls}"><svg><use href="#i-pulsar"/></svg></div>`;
+}
+
+export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, draggable = false } = {}) {
+  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span>Album</span><span></span><span class="r-time">Time</span><span></span></div>`;
+  const rows = tracks.map((t, i) => {
+    const thumb = t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
+    const isSaved = saved?.has(t.id) || t.downloaded;
+    const src = isSaved
+      ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`
+      : `<svg class="src" aria-label="${t.source}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`;
+    const artistLine = t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}" data-stop>${esc(artists(t))}</a>` : esc(artists(t));
+    const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
+    return `<div class="row${t.id === currentId ? " is-current" : ""}" data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
+      <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<svg class="play-glyph"><use href="#i-play"/></svg></span>
+      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span></div></div></div>
+      <div class="r-album">${album}</div>
+      <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>
+      <span class="r-time">${t.duration ? clock(t.duration) : ""}</span>
+      <button class="icon-btn more" data-act="more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
+    </div>`;
+  }).join("");
+  return head + rows;
+}
+
+export function cardHTML(c, i) {
+  // types: song, artist, album, playlist (YouTube), mine (a Pulsar playlist)
+  const href = { artist: `#/artist/${c.id}`, album: `#/album/${c.id}`, playlist: `#/ytplaylist/${c.id}`, mine: `#/playlist/${c.id}` }[c.type] ?? "";
+  const play = c.type !== "artist" ? `<button class="big-play card-play" data-act="card-play" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : "";
+  return `<div class="card" data-i="${i}"${href ? ` data-href="${esc(href)}"` : ""} tabindex="0" role="link" aria-label="${esc(c.title)}">
+    <div class="card-art">${coverHTML(c.cover ? [c.cover] : c.covers, { round: c.type === "artist" })}${play}</div>
+    <div class="card-title">${esc(c.title)}</div>
+    <div class="card-sub">${esc(c.subtitle ?? "")}</div>
+  </div>`;
+}

@@ -29,6 +29,14 @@ export const clientId = (() => {
 })();
 
 export const deviceName = (() => {
+  // The desktop app opens Pulsar with ?device=<name>; remember it.
+  const url = new URL(location.href);
+  const given = url.searchParams.get("device");
+  if (given) {
+    localStorage.setItem(NAME_KEY, given);
+    url.searchParams.delete("device");
+    history.replaceState(null, "", url);
+  }
   const saved = localStorage.getItem(NAME_KEY);
   if (saved) return saved;
   const ua = navigator.userAgent;
@@ -43,13 +51,13 @@ export const deviceName = (() => {
 
 export class ApiError extends Error {}
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, form } = {}) {
   const headers = { "X-Pulsar-Client": clientId };
   const token = getToken();
   if (token) headers["X-Pulsar-Token"] = token;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (method !== "GET" && body === undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!form && method !== "GET") headers["Content-Type"] = "application/json";
+  const payload = form ?? (body === undefined ? undefined : JSON.stringify(body));
+  const res = await fetch(path, { method, headers, body: payload });
   if (res.status === 401) {
     window.dispatchEvent(new Event("pulsar:locked"));
     throw new ApiError("Pulsar is locked. Enter the token to continue.");

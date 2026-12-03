@@ -1,44 +1,85 @@
-// Pulsar web player: views, the now-playing panel, the player bar, wiring.
+// Pulsar app shell: live player state, the bar, now playing + queue, menus,
+// routing, keyboard and media keys.
 
-import { api, post, clientId, connectEvents, setToken, ApiError } from "./api.js";
+import { api, post, clientId, connectEvents, setToken } from "./api.js";
 import { Engine } from "./engine.js";
-
-const $ = (s, root = document) => root.querySelector(s);
-const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+import { $, $$, esc, artists, clock, toast, attempt, openMenu, ask } from "./ui.js";
+import * as store from "./store.js";
+import * as views from "./views.js";
 
 const app = $(".app");
 const audio = $("#audio");
 
-let state = null;          // last full state from the server
-let stateAt = 0;           // when we got it (for interpolating remote progress)
-let seeking = false;       // user is dragging the seek bar
-let searchKind = "songs";
-const lists = { search: [], library: [], liked: [], recent: [] };
-const likedIds = new Set();
+let state = null;      // last full player state from the server
+let stateAt = 0;       // when it arrived (to animate remote progress)
+let seeking = false;
 
-// ---------- helpers ----------
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const artists = (t) => (t.artists?.length ? t.artists.join(", ") : "Unknown artist");
-const clock = (s) => {
-  if (!Number.isFinite(s) || s < 0) return "0:00";
-  s = Math.floor(s);
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-};
 const isOutput = () => state?.output?.id === clientId;
 
-let toastTimer;
-function toast(msg) {
-  const el = $("#toast");
-  el.textContent = msg;
-  el.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 3200);
+// ---------- actions every page uses ----------
+async function play(tracks, start = 0) {
+  if (!tracks?.length) return;
+  await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start }));
 }
 
-async function attempt(fn) {
-  try { return await fn(); } catch (e) { toast(e instanceof ApiError ? e.message : "Couldn't reach Pulsar. Is it still running?"); }
+async function radio(t) {
+  if (t.source !== "youtube") return toast("Radio works for YouTube songs");
+  const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}`));
+  if (!data) return;
+  await play([t, ...store.absorb(data.tracks)]);
+  toast(`Radio started from ${t.title}`);
 }
+
+function trackMenu(anchor, t, { at, extra = [] } = {}) {
+  if (!t) return;
+  const isSaved = store.saved.has(t.id);
+  const items = [
+    { text: "Play next", icon: "i-next", run: () => attempt(async () => { await post("/api/player/next-up", { tracks: [store.clean(t)] }); toast(`${t.title} plays next`); }) },
+    { text: "Add to queue", icon: "i-plus", run: () => attempt(async () => { await post("/api/player/add", { tracks: [store.clean(t)] }); toast("Added to queue"); }) },
+    { text: "Add to playlist", icon: "i-library", sub: () => [
+      { text: "New playlist", icon: "i-plus", run: async () => { const id = await store.createPlaylist([t]); if (id) location.hash = `#/playlist/${id}`; } },
+      ...(store.summary.playlists.length ? [{ sep: true }] : []),
+      ...store.summary.playlists.map((p) => ({ text: p.name, run: () => store.addToPlaylist(p.id, [t]) })),
+    ] },
+    { text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) },
+    ...(t.source !== "local" ? [isSaved
+      ? { text: "Remove download", icon: "i-down-done", run: () => store.removeDownload(t) }
+      : { text: "Download", icon: "i-down", run: () => store.download([t]) }] : []),
+    { sep: true },
+    ...(t.source === "youtube" ? [{ text: "Start radio", icon: "i-radio", run: () => radio(t) }] : []),
+    ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
+    ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
+    ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => navigator.clipboard?.writeText(t.url).then(() => toast("Link copied")) }] : []),
+    ...(extra.length ? [{ sep: true }, ...extra] : []),
+  ];
+  openMenu(anchor, items, at);
+}
+
+views.init({
+  play, radio, trackMenu,
+  menu: openMenu,
+  currentId: () => state?.current?.id,
+  go: () => route(),
+});
+
+// ---------- routing ----------
+function route() {
+  const hash = location.hash.replace(/^#\/?/, "") || "home";
+  const parts = hash.split("/");
+  const tab = ["home", "search", "library", "now", "settings"].includes(parts[0]) ? parts[0] : "page";
+  app.dataset.tab = tab;
+  $$("[data-tab-link]").forEach((a) => (a.dataset.tabLink === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  if (parts[0] === "now") return; // phone-only view, the panel is always rendered
+  views.render(parts);
+}
+window.addEventListener("hashchange", route);
+
+$("#lib-filter").addEventListener("input", views.renderLibraryList);
+$("#new-playlist").addEventListener("click", async () => {
+  const id = await store.createPlaylist();
+  if (id) location.hash = `#/playlist/${id}`;
+});
+
 
 // ---------- engine (only does anything on the speaker device) ----------
 const engine = new Engine(audio, {
@@ -51,202 +92,18 @@ const engine = new Engine(audio, {
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
 
-// ---------- views ----------
-function go(view) {
-  app.dataset.view = view;
-  $$(".nav-btn").forEach((b) => (b.dataset.go === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-  $$(".pane").forEach((p) => (p.hidden = p.dataset.pane !== view && !(view === "now" && p.dataset.pane === "search")));
-  if (view === "library") loadLibrary();
-  if (view === "liked") loadList("liked", "/api/likes", "Songs you like show up here. Tap the heart on any song.");
-  if (view === "recent") loadList("recent", "/api/recent", "Songs you play show up here.");
-}
-$$(".nav-btn").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
-
-function rowHTML(t, i) {
-  const cur = state?.current?.id === t.id;
-  const thumb = t.cover
-    ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">`
-    : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
-  return `<div class="row${cur ? " is-current" : ""}" data-i="${i}" role="button" tabindex="0" aria-label="Play ${esc(t.title)} by ${esc(artists(t))}">
-    ${thumb}
-    <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
-    <div class="r-album">${esc(t.album ?? "")}</div>
-    <div class="r-time">${t.duration ? clock(t.duration) : ""}</div>
-    <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${likedIds.has(t.id)}"><svg><use href="#i-heart"/></svg></button>
-    <button class="icon-btn more" data-act="more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
-  </div>`;
-}
-
-function renderList(name, emptyMsg) {
-  const el = $(`[data-list="${name}"]`);
-  const tracks = lists[name];
-  el.innerHTML = tracks.length ? tracks.map(rowHTML).join("") : `<p class="empty">${esc(emptyMsg)}</p>`;
-  el.dataset.empty = emptyMsg;
-}
-
-function rememberLikes(tracks) {
-  tracks.forEach((t) => (t.liked ? likedIds.add(t.id) : likedIds.delete(t.id)));
-}
-
-function skeleton(name, n = 6) {
-  $(`[data-list="${name}"]`).innerHTML = '<div class="skeleton"></div>'.repeat(n);
-}
-
-async function loadList(name, url, emptyMsg) {
-  const data = await attempt(() => api(url));
-  if (!data) return;
-  lists[name] = data.tracks;
-  rememberLikes(data.tracks);
-  renderList(name, emptyMsg);
-}
-
-// List interactions (shared by every list): play, like, more.
-$$("[data-list]").forEach((el) => {
-  const name = el.dataset.list;
-  el.addEventListener("click", (e) => {
-    const row = e.target.closest(".row");
-    if (!row) return;
-    const i = Number(row.dataset.i);
-    const t = lists[name][i];
-    const act = e.target.closest("[data-act]")?.dataset.act;
-    if (act === "like") return toggleLike(t);
-    if (act === "more") return openTrackMenu(e.target.closest("[data-act]"), t);
-    attempt(() => post("/api/player/play", { tracks: lists[name], start: i }));
-  });
-  el.addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("row")) {
-      e.preventDefault();
-      e.target.click();
-    }
-  });
-});
-
-// ---------- search ----------
-let searchSeq = 0;
-$("#search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
-$$(".seg button").forEach((b) => b.addEventListener("click", () => {
-  searchKind = b.dataset.kind;
-  $$(".seg button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-  if ($("#search-input").value.trim()) runSearch();
-}));
-
-async function runSearch() {
-  const q = $("#search-input").value.trim();
-  if (!q) return;
-  const seq = ++searchSeq;
-  skeleton("search");
-  const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchKind}`));
-  if (seq !== searchSeq) return; // a newer search already started
-  lists.search = data?.tracks ?? [];
-  rememberLikes(lists.search);
-  renderList("search", data ? `Nothing found for "${q}". Try fewer words or check the spelling.` : "Search didn't go through. Try again.");
-}
-
-// ---------- library ----------
-let filterTimer;
-async function loadLibrary() {
-  const q = $("#library-filter").value.trim();
-  const data = await attempt(() => api(`/api/library?q=${encodeURIComponent(q)}`));
-  if (!data) return;
-  lists.library = data.tracks;
-  rememberLikes(data.tracks);
-  const msg = data.total === 0
-    ? "No local files yet. Add your music folders to music_dirs in pulsar.toml, then rescan."
-    : `No files match "${q}".`;
-  renderList("library", msg);
-}
-$("#library-filter").addEventListener("input", () => { clearTimeout(filterTimer); filterTimer = setTimeout(loadLibrary, 180); });
-$("#rescan").addEventListener("click", async () => {
-  $("#rescan").disabled = true;
-  const r = await attempt(() => post("/api/library/rescan"));
-  $("#rescan").disabled = false;
-  if (r) { toast(`Library has ${r.total} songs.`); loadLibrary(); }
-});
-$("#play-liked").addEventListener("click", () => lists.liked.length && attempt(() => post("/api/player/play", { tracks: lists.liked })));
-
-// ---------- likes ----------
-async function toggleLike(t) {
-  if (!t) return;
-  const liked = likedIds.has(t.id);
-  liked ? likedIds.delete(t.id) : likedIds.add(t.id);
-  refreshLikeButtons();
-  const ok = await attempt(() => (liked ? api(`/api/likes/${encodeURIComponent(t.id)}`, { method: "DELETE" }) : api("/api/likes", { method: "PUT", body: t })));
-  if (!ok) { liked ? likedIds.add(t.id) : likedIds.delete(t.id); refreshLikeButtons(); }
-  else toast(liked ? "Removed from Liked" : "Added to Liked");
-}
-
-function refreshLikeButtons() {
-  for (const [name, tracks] of Object.entries(lists)) {
-    $$(`[data-list="${name}"] .row`).forEach((row) => {
-      const t = tracks[Number(row.dataset.i)];
-      if (t) $(".like", row).setAttribute("aria-pressed", String(likedIds.has(t.id)));
-    });
-  }
-  const cur = state?.current;
-  $("#np-like").setAttribute("aria-pressed", String(!!cur && likedIds.has(cur.id)));
-}
-$("#np-like").addEventListener("click", () => toggleLike(state?.current));
-
-// ---------- menus ----------
-const menu = $("#menu");
-function openMenu(anchor, items) {
-  menu.innerHTML = items.map((it, i) =>
-    it.label ? `<p>${esc(it.label)}</p>` : `<button role="menuitem${it.checked !== undefined ? "radio" : ""}" data-i="${i}" ${it.checked !== undefined ? `aria-checked="${it.checked}"` : ""}>${esc(it.text)}</button>`
-  ).join("");
-  menu.hidden = false;
-  const r = anchor.getBoundingClientRect();
-  const mw = menu.offsetWidth, mh = menu.offsetHeight;
-  menu.style.left = `${Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw))}px`;
-  menu.style.top = `${r.bottom + mh + 8 > innerHeight ? r.top - mh - 6 : r.bottom + 6}px`;
-  menu.onclick = (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    closeMenu();
-    items[Number(b.dataset.i)].run();
-  };
-  $("button", menu)?.focus();
-}
-function closeMenu() { menu.hidden = true; }
-document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !e.target.closest("[aria-haspopup]")) closeMenu(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
-
-function openTrackMenu(anchor, t) {
-  const items = [
-    { text: "Play next", run: () => attempt(async () => { await post("/api/player/next-up", { tracks: [t] }); toast(`${t.title} plays next`); }) },
-    { text: "Add to queue", run: () => attempt(async () => { await post("/api/player/add", { tracks: [t] }); toast(`Added ${t.title} to the queue`); }) },
-  ];
-  if (t.source === "youtube") items.push({ text: "Start radio", run: () => startRadio(t) });
-  openMenu(anchor, items);
-}
-
-async function startRadio(t) {
-  const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}`));
-  if (!data) return;
-  await attempt(() => post("/api/player/play", { tracks: [t, ...data.tracks] }));
-  toast(`Radio started from ${t.title}`);
-}
-$("#np-radio").addEventListener("click", () => state?.current && startRadio(state.current));
-
-$("#btn-device").addEventListener("click", () => {
-  const clients = state?.clients ?? [];
-  const items = [{ label: "Play on" }, ...clients.map((c) => ({
-    text: c.id === clientId ? `${c.name} (this one)` : c.name,
-    checked: state?.output?.id === c.id,
-    run: () => attempt(() => post("/api/player/output", { client: c.id })),
-  }))];
-  openMenu($("#btn-device"), items);
-});
-
-// ---------- transport ----------
+// ---------- player bar ----------
 $("#btn-play").addEventListener("click", () => attempt(() => post("/api/player/toggle")));
 $("#btn-next").addEventListener("click", () => attempt(() => post("/api/player/next")));
 $("#btn-prev").addEventListener("click", () => attempt(() => post("/api/player/previous")));
+$("#btn-shuffle").addEventListener("click", () => attempt(async () => { await post("/api/player/shuffle"); toast("Shuffled what's next"); }));
 $("#btn-repeat").addEventListener("click", () => {
   const next = { off: "all", all: "one", one: "off" }[$("#btn-repeat").dataset.mode];
   attempt(() => post("/api/player/repeat", { mode: next }));
 });
-$("#q-shuffle").addEventListener("click", () => attempt(() => post("/api/player/shuffle")));
 $("#q-clear").addEventListener("click", () => attempt(() => post("/api/player/clear")));
+$("#np-like").addEventListener("click", () => store.toggleLike(state?.current));
+$("#np-more").addEventListener("click", (e) => trackMenu(e.currentTarget, state?.current));
 
 const seek = $("#seek");
 seek.addEventListener("input", () => { seeking = true; setFill(seek); $("#t-pos").textContent = clock(Number(seek.value)); });
@@ -256,7 +113,7 @@ const vol = $("#volume");
 let volTimer;
 vol.addEventListener("input", () => {
   setFill(vol);
-  if (isOutput()) audio.volume = Number(vol.value); // instant locally, synced shortly after
+  if (isOutput()) audio.volume = Number(vol.value);
   clearTimeout(volTimer);
   volTimer = setTimeout(() => attempt(() => post("/api/player/volume", { value: Number(vol.value) })), 150);
 });
@@ -266,29 +123,75 @@ function setFill(input) {
   input.style.setProperty("--fill", `${(Number(input.value) / max) * 100}%`);
 }
 
-// Queue clicks
-$("#queue").addEventListener("click", (e) => {
+$("#btn-device").addEventListener("click", (e) => {
+  const clients = state?.clients ?? [];
+  openMenu(e.currentTarget, [{ label: "Play on" }, ...clients.map((c) => ({
+    text: c.id === clientId ? `${c.name} (this device)` : c.name,
+    checked: state?.output?.id === c.id,
+    run: () => attempt(() => post("/api/player/output", { client: c.id })),
+  }))]);
+});
+
+// ---------- queue ----------
+const queueEl = $("#queue");
+queueEl.addEventListener("click", (e) => {
   const li = e.target.closest(".q-item");
   if (!li) return;
   const i = Number(li.dataset.i);
   if (e.target.closest("[data-act=remove]")) return attempt(() => post("/api/player/remove", { index: i }));
   attempt(() => post("/api/player/jump", { index: i }));
 });
+queueEl.addEventListener("contextmenu", (e) => {
+  const li = e.target.closest(".q-item");
+  if (!li) return;
+  e.preventDefault();
+  trackMenu(li, state.queue[Number(li.dataset.i)], { at: { x: e.clientX, y: e.clientY } });
+});
+let dragFrom = null;
+queueEl.addEventListener("dragstart", (e) => { dragFrom = Number(e.target.closest(".q-item")?.dataset.i); });
+queueEl.addEventListener("dragover", (e) => {
+  const li = e.target.closest(".q-item");
+  if (dragFrom === null || !li) return;
+  e.preventDefault();
+  $$(".drop-before", queueEl).forEach((x) => x.classList.remove("drop-before"));
+  li.classList.add("drop-before");
+});
+queueEl.addEventListener("drop", (e) => {
+  const li = e.target.closest(".q-item");
+  $$(".drop-before", queueEl).forEach((x) => x.classList.remove("drop-before"));
+  if (dragFrom === null || !li) return;
+  e.preventDefault();
+  let to = Number(li.dataset.i);
+  if (to > dragFrom) to -= 1;
+  if (to !== dragFrom) attempt(() => post("/api/player/move", { src: dragFrom, dst: to }));
+  dragFrom = null;
+});
 
-// ---------- rendering state ----------
+function renderQueue() {
+  const s = state;
+  if (!s.queue.length) { queueEl.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
+  queueEl.innerHTML = s.queue.map((t, i) => `
+    <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
+      ${t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
+      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
+      <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
+    </li>`).join("");
+  queueEl.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
+}
+
+// ---------- drawing player state ----------
 function render(prev) {
   const s = state;
   const t = s.current;
   app.classList.toggle("is-playing", s.playing);
-
-  // play button
   $("#btn-play use").setAttribute("href", s.playing ? "#i-pause" : "#i-play");
   $("#btn-play").setAttribute("aria-label", s.playing ? "Pause" : "Play");
 
-  // track text + art
   if (!prev || prev.current?.id !== t?.id) {
     $("#np-title").textContent = t ? t.title : "Nothing playing";
-    $("#np-artist").textContent = t ? artists(t) : "Pick a song to start";
+    $("#np-artist").innerHTML = t
+      ? (t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}">${esc(artists(t))}</a>` : esc(artists(t)))
+      : "Pick a song to start";
     $("#bar-title").textContent = t ? t.title : "Nothing playing";
     $("#bar-artist").textContent = t ? artists(t) : "";
     for (const id of ["#np-art", "#bar-art"]) {
@@ -297,50 +200,30 @@ function render(prev) {
       if (t?.cover) img.src = t.cover;
     }
     $("#np-blank").hidden = !!t?.cover;
-    $("#np-like").disabled = !t;
-    $("#np-radio").disabled = !t || t.source !== "youtube";
+    $("#np-like").disabled = $("#np-more").disabled = !t;
     document.title = t ? `${t.title} · Pulsar` : "Pulsar";
-    $$(".row").forEach((row) => {
-      const name = row.parentElement.dataset.list;
-      row.classList.toggle("is-current", lists[name]?.[Number(row.dataset.i)]?.id === t?.id);
-    });
+    views.highlight(t?.id);
     updateMediaSession(t);
   }
-  refreshLikeButtons();
+  $("#np-like").setAttribute("aria-pressed", String(!!t && store.liked.has(t.id)));
 
-  // repeat
   $("#btn-repeat").dataset.mode = s.repeat;
   $("#btn-repeat").setAttribute("aria-label", `Repeat: ${s.repeat}`);
-
-  // volume (don't fight the slider while it's being dragged)
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
 
-  // speaker
   const out = s.output;
   const here = out?.id === clientId;
-  const line = $("#device-line");
-  line.textContent = !out ? "No speaker picked" : here ? "Playing on this device" : `Playing on ${out.name}`;
-  line.classList.toggle("is-elsewhere", !!out && !here);
+  $("#device-line").textContent = !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`;
   $("#btn-device").classList.toggle("is-elsewhere", !!out && !here);
 
-  // seek range
   seek.max = t?.duration || 1;
   seek.disabled = !t;
-
   renderQueue();
 }
 
-function renderQueue() {
-  const s = state;
-  const q = $("#queue");
-  if (!s.queue.length) { q.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
-  q.innerHTML = s.queue.map((t, i) => `
-    <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}">
-      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
-      <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from queue"><svg><use href="#i-x"/></svg></button>
-    </li>`).join("");
-  q.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
-}
+store.onChange((what) => {
+  if (what === "likes" && state) $("#np-like").setAttribute("aria-pressed", String(!!state.current && store.liked.has(state.current.id)));
+});
 
 function currentPosition() {
   if (!state?.current) return 0;
@@ -377,19 +260,12 @@ if ("mediaSession" in navigator) {
 // ---------- keyboard ----------
 document.addEventListener("keydown", (e) => {
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === "/") { e.preventDefault(); go("search"); $("#search-input").focus(); }
-  else if (e.key === " " && !e.target.closest("button, .row")) { e.preventDefault(); $("#btn-play").click(); }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || $("dialog[open]")) return;
+  if (e.key === "/") { e.preventDefault(); location.hash = "#/search"; setTimeout(() => $("#search-input")?.focus(), 0); }
+  else if (e.key === " " && !e.target.closest("button, a, .row, .card")) { e.preventDefault(); $("#btn-play").click(); }
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
-  else if (e.key === "l") toggleLike(state?.current);
-});
-
-// ---------- auth ----------
-window.addEventListener("pulsar:locked", () => { const d = $("#token-dialog"); if (!d.open) d.showModal(); });
-$("#token-form").addEventListener("submit", () => {
-  setToken($("#token-input").value.trim());
-  location.reload();
+  else if (e.key === "l") store.toggleLike(state?.current);
 });
 
 // ---------- live connection ----------
@@ -407,15 +283,22 @@ function onEvent(msg) {
   }
 }
 
+window.addEventListener("pulsar:locked", async () => {
+  if ($("#prompt-dialog").open) return;
+  const t = await ask({ title: "This Pulsar is locked", text: "Enter the token from pulsar.toml on the computer running Pulsar.", value: "", ok: "Unlock" });
+  if (t) { setToken(t); location.reload(); }
+});
+
 let wasDown = false;
 async function start() {
   const info = await api("/api/info").catch(() => null);
-  if (!info) return; // locked: the dialog is up
+  if (!info) return; // locked: the token prompt is up
+  await store.refreshLibrary();
+  route();
   connectEvents(onEvent, (up) => {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
   });
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-
-go("search");
 start();

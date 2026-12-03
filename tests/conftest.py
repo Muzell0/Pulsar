@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import subprocess
 import time
@@ -30,6 +31,12 @@ class FakeYouTube:
             return []
         if query == "boom":
             raise SourceError("search exploded")
+        if query.endswith(" Artist"):  # import matching: "<title> <artist>" finds that song
+            title = query[: -len(" Artist")]
+            return [yt_track("m" + title.replace(" ", ""), title, "Artist", duration=200),
+                    yt_track("c" + title.replace(" ", ""), f"{title} (Karaoke)", "Covers Inc", duration=300)]
+        if query.startswith("Unfindable"):
+            return [yt_track("zz", "Something else entirely", "Random")]
         return [yt_track(f"s{i}", f"{query} {i}") for i in range(min(limit, 3))]
 
     async def radio(self, track_id, limit=25):
@@ -45,10 +52,39 @@ class FakeYouTube:
         )
 
     def prefetch(self, track_id):
+        asyncio.get_running_loop()  # like the real one: must be called on the event loop
         self.prefetched.append(track_id)
 
     def forget(self, track_id):
         self.forgotten.append(track_id)
+
+    async def song(self, vid):
+        return yt_track(vid, "Pasted video")
+
+    async def playlist(self, pid, limit=300):
+        return {"id": pid, "name": "Gym mix", "author": "me", "description": "", "cover": None,
+                "tracks": [yt_track(f"p{i}", f"Gym {i}").model_dump() for i in range(4)]}
+
+    async def home(self, limit=8):
+        return [{"title": "Quick picks", "items": [{"type": "song", "title": "Hit", "subtitle": "A", "cover": None,
+                                                     "track": yt_track("h1", "Hit").model_dump()}]}]
+
+    async def artist(self, cid):
+        return {"id": cid, "name": "Artist", "description": "", "cover": None,
+                "songs": [yt_track("a1", "Top song").model_dump()], "albums": [], "singles": [], "related": []}
+
+    async def album(self, bid):
+        return {"id": bid, "name": "LP", "kind": "Album", "year": "2024", "artists": ["A"], "artist_id": None,
+                "cover": None, "tracks": [yt_track("b1", "Track 1").model_dump()]}
+
+
+class FakeSoundCloud:
+    async def search(self, query, limit=20):
+        return [Track(id=f"sc:{100 + i}", source="soundcloud", title=f"{query} sc {i}", artists=["dj"]) for i in range(2)]
+
+    async def from_url(self, url):
+        tracks = [Track(id=f"sc:{200 + i}", source="soundcloud", title=f"Set song {i}", artists=["dj"]) for i in range(3)]
+        return ("Late night set", tracks) if "/sets/" in url else (None, tracks[:1])
 
 
 def make_tone(path: Path, title: str, artist: str, album: str, seconds: int = 2) -> None:
@@ -73,7 +109,7 @@ def music_dir(tmp_path):
 
 @pytest.fixture
 def settings(tmp_path, music_dir):
-    return Settings(music_dirs=[music_dir], data_dir=tmp_path / "data")
+    return Settings(music_dirs=[music_dir], data_dir=tmp_path / "data", path=tmp_path / "pulsar.toml")
 
 
 @pytest.fixture
@@ -83,7 +119,7 @@ def fake_yt():
 
 @pytest.fixture
 def client(settings, fake_yt):
-    app = create_app(settings, youtube=fake_yt, scan_on_start=False)
+    app = create_app(settings, youtube=fake_yt, soundcloud=FakeSoundCloud(), scan_on_start=False)
     with TestClient(app) as c:
         c.post("/api/library/rescan")
         yield c

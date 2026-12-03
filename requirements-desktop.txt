@@ -1,0 +1,8 @@
+# Extra pieces for the desktop app (Pulsar.exe). Installed by build.bat / run-app.bat.
+-r requirements.txt
+pywebview>=5.0
+pystray>=0.19
+pillow>=10.0
+# Helper programs bundled into the app, so nothing needs installing by hand
+deno>=2.3
+imageio-ffmpeg>=0.5

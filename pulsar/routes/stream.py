@@ -14,6 +14,9 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from ..cache import DownloadError
+from ..cache import mime_for as cache_mime
+from ..models import Track
 from ..sources import local
 from ..sources.youtube import SourceError
 
@@ -32,9 +35,30 @@ async def stream(track_id: str, request: Request):
         if not path:
             raise HTTPException(404, "Not in your library")
         return FileResponse(path, media_type=local.mime_for(path))
+
+    # Downloaded songs play from disk, whatever service they came from.
+    saved = app.downloads.path_for(track_id)
+    if saved:
+        return FileResponse(saved, media_type=cache_mime(saved))
+
     if track_id.startswith("yt:"):
         return await _proxy_youtube(request, track_id)
+    if track_id.startswith("sc:") and track_id[3:].isdigit():
+        track = _known_track(app, track_id)
+        try:
+            path = await app.downloads.ensure(track)
+        except DownloadError as e:
+            raise HTTPException(502, str(e))
+        return FileResponse(path, media_type=cache_mime(path))
     raise HTTPException(400, "Unknown track source")
+
+
+def _known_track(app, track_id: str) -> Track:
+    """Full details if the song is queued, otherwise just enough to fetch it."""
+    for t in app.player.queue:
+        if t.id == track_id:
+            return t
+    return Track(id=track_id, source="soundcloud", title=track_id)
 
 
 async def _proxy_youtube(request: Request, track_id: str):

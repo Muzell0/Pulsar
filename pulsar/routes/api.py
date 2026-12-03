@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from ..models import Track
 from ..sources import local
+from ..sources.soundcloud import SoundCloudError
 from ..sources.youtube import SourceError
 
 router = APIRouter(prefix="/api")
@@ -28,9 +29,14 @@ def _state(request: Request):
 # ---- search & discovery ------------------------------------------------------
 @router.get("/search")
 async def search(request: Request, q: str = Query(min_length=1, max_length=200), kind: str = "songs"):
+    """kind: songs (YouTube Music), videos (all of YouTube), soundcloud."""
+    st = _state(request)
     try:
-        tracks = await _state(request).youtube.search(q, kind=kind)
-    except SourceError as e:
+        if kind == "soundcloud":
+            tracks = await st.soundcloud.search(q)
+        else:
+            tracks = await st.youtube.search(q, kind=kind)
+    except (SourceError, SoundCloudError) as e:
         raise HTTPException(502, str(e))
     return {"tracks": _with_likes(request, tracks)}
 
@@ -46,7 +52,7 @@ async def radio(track_id: str, request: Request):
 
 # ---- library -----------------------------------------------------------------
 @router.get("/library")
-def library(request: Request, q: str = "", limit: int = Query(500, le=5000), offset: int = 0):
+async def library(request: Request, q: str = "", limit: int = Query(500, le=5000), offset: int = 0):
     db = _state(request).db
     return {"tracks": _with_likes(request, db.local_tracks(q, limit, offset)), "total": db.local_count()}
 
@@ -59,30 +65,31 @@ async def rescan(request: Request):
 
 
 @router.get("/likes")
-def likes(request: Request):
+async def likes(request: Request):
     return {"tracks": _with_likes(request, _state(request).db.likes())}
 
 
 @router.put("/likes")
-def like(track: Track, request: Request):
+async def like(track: Track, request: Request):
     _state(request).db.like(track)
     return {"ok": True}
 
 
 @router.delete("/likes/{track_id}")
-def unlike(track_id: str, request: Request):
+async def unlike(track_id: str, request: Request):
     _state(request).db.unlike(track_id)
     return {"ok": True}
 
 
 @router.get("/recent")
-def recent(request: Request, limit: int = Query(50, le=500)):
+async def recent(request: Request, limit: int = Query(50, le=500)):
     return {"tracks": _with_likes(request, _state(request).db.recent(limit))}
 
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
-    liked = _state(request).db.liked_ids()
-    return [{**t.model_dump(), "liked": t.id in liked} for t in tracks]
+    db = _state(request).db
+    liked, saved = db.liked_ids(), db.downloaded_ids()
+    return [{**t.model_dump(), "liked": t.id in liked, "downloaded": t.id in saved} for t in tracks]
 
 
 # ---- player ------------------------------------------------------------------
@@ -128,72 +135,72 @@ def _run(fn, *args, **kwargs):
 
 
 @router.get("/player")
-def player_state(request: Request):
+async def player_state(request: Request):
     return _state(request).player.snapshot()
 
 
 @router.post("/player/play")
-def play(body: PlayBody, request: Request, client: str | None = Client):
+async def play(body: PlayBody, request: Request, client: str | None = Client):
     _run(_state(request).player.play, body.tracks, body.start, requester=client)
     return _ack(request)
 
 
 @router.post("/player/next-up")
-def play_next(body: TracksBody, request: Request, client: str | None = Client):
+async def play_next(body: TracksBody, request: Request, client: str | None = Client):
     _run(_state(request).player.play_next, body.tracks, requester=client)
     return _ack(request)
 
 
 @router.post("/player/add")
-def add(body: TracksBody, request: Request, client: str | None = Client):
+async def add(body: TracksBody, request: Request, client: str | None = Client):
     _run(_state(request).player.add, body.tracks, requester=client)
     return _ack(request)
 
 
 @router.post("/player/jump")
-def jump(body: IndexBody, request: Request, client: str | None = Client):
+async def jump(body: IndexBody, request: Request, client: str | None = Client):
     _run(_state(request).player.jump, body.index, requester=client)
     return _ack(request)
 
 
 @router.post("/player/remove")
-def remove(body: IndexBody, request: Request):
+async def remove(body: IndexBody, request: Request):
     _run(_state(request).player.remove, body.index)
     return _ack(request)
 
 
 @router.post("/player/move")
-def move(body: MoveBody, request: Request):
+async def move(body: MoveBody, request: Request):
     _run(_state(request).player.move, body.src, body.dst)
     return _ack(request)
 
 
 @router.post("/player/clear")
-def clear(request: Request):
+async def clear(request: Request):
     _state(request).player.clear()
     return _ack(request)
 
 
 @router.post("/player/shuffle")
-def shuffle(request: Request):
+async def shuffle(request: Request):
     _state(request).player.shuffle_upcoming()
     return _ack(request)
 
 
 @router.post("/player/seek")
-def seek(body: ValueBody, request: Request):
+async def seek(body: ValueBody, request: Request):
     _state(request).player.seek(body.value)
     return _ack(request)
 
 
 @router.post("/player/volume")
-def volume(body: ValueBody, request: Request):
+async def volume(body: ValueBody, request: Request):
     _state(request).player.set_volume(body.value)
     return _ack(request)
 
 
 @router.post("/player/repeat")
-def repeat(body: RepeatBody, request: Request):
+async def repeat(body: RepeatBody, request: Request):
     _run(_state(request).player.set_repeat, body.mode)
     return _ack(request)
 
@@ -203,7 +210,7 @@ class OutputBody(BaseModel):
 
 
 @router.post("/player/output")
-def output(request: Request, body: OutputBody | None = None, client: str | None = Client):
+async def output(request: Request, body: OutputBody | None = None, client: str | None = Client):
     target = (body.client if body else None) or client
     if not target:
         raise HTTPException(400, "Say which device should play (client id)")
@@ -212,14 +219,14 @@ def output(request: Request, body: OutputBody | None = None, client: str | None 
 
 
 @router.post("/player/report")
-def report(body: ReportBody, request: Request, client: str | None = Client):
+async def report(body: ReportBody, request: Request, client: str | None = Client):
     if client:
         _state(request).player.report(client, body.position, body.playing)
     return {"ok": True}
 
 
 @router.post("/player/ended")
-def ended(request: Request, client: str | None = Client):
+async def ended(request: Request, client: str | None = Client):
     if client:
         _state(request).player.ended(client)
     return {"ok": True}
@@ -227,7 +234,7 @@ def ended(request: Request, client: str | None = Client):
 
 # Must stay below every other /player/<name> route, since it matches any name.
 @router.post("/player/{action}")
-def transport(action: str, request: Request, client: str | None = Client):
+async def transport(action: str, request: Request, client: str | None = Client):
     p = _state(request).player
     actions = {
         "toggle": lambda: p.toggle(client),
@@ -288,7 +295,7 @@ async def play_query(body: QueryBody, request: Request, client: str | None = Cli
 
 
 @router.get("/now-playing")
-def now_playing(request: Request):
+async def now_playing(request: Request):
     p = _state(request).player
     t = p.current
     if not t:

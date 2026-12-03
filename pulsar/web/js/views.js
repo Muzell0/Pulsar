@@ -1,0 +1,604 @@
+// Every page in the main panel. The router in main.js calls render(route).
+
+import { api, post } from "./api.js";
+import {
+  $, $$, esc, artists, plural, totalTime, toast, attempt, ask, confirmBox,
+  coverHTML, trackRowsHTML, cardHTML,
+} from "./ui.js";
+import * as store from "./store.js";
+
+let ctx;            // { play, trackMenu, currentId, go }
+let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
+let pageToken = 0;  // ignore slow responses for pages we already left
+
+export function init(context) {
+  ctx = context;
+  store.onChange((what) => {
+    if (what === "likes" || what === "downloads") mounted.forEach((m) => m.refresh());
+    if (what === "library") renderLibraryList();
+  });
+}
+
+export function highlight(currentId) {
+  $$(".row").forEach((row) => {
+    const list = mounted.find((m) => m.el.contains(row));
+    const t = list?.tracks[Number(row.dataset.i)];
+    row.classList.toggle("is-current", !!t && t.id === currentId);
+  });
+}
+
+// ---------- track lists ----------
+class TrackList {
+  constructor(el, tracks, opts = {}) {
+    this.el = el;
+    this.tracks = tracks;
+    this.opts = opts;
+    el.classList.add("tracks");
+    this.render();
+    el.addEventListener("click", (e) => this.onClick(e));
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.classList.contains("row")) { e.preventDefault(); this.playAt(Number(e.target.dataset.i)); }
+    });
+    el.addEventListener("contextmenu", (e) => {
+      const row = e.target.closest(".row");
+      if (!row) return;
+      e.preventDefault();
+      this.menu(row, Number(row.dataset.i), { x: e.clientX, y: e.clientY });
+    });
+    if (opts.onMove) this.enableDrag();
+    mounted.push(this);
+  }
+
+  render() {
+    if (!this.tracks.length) {
+      this.el.innerHTML = `<p class="empty">${this.opts.empty ?? "Nothing here yet."}</p>`;
+      return;
+    }
+    this.el.innerHTML = trackRowsHTML(this.tracks, {
+      currentId: ctx.currentId(), liked: store.liked, saved: store.saved, draggable: !!this.opts.onMove,
+    });
+  }
+
+  refresh() {
+    $$(".row", this.el).forEach((row) => {
+      const t = this.tracks[Number(row.dataset.i)];
+      if (!t) return;
+      $(".like", row).setAttribute("aria-pressed", String(store.liked.has(t.id)));
+      const src = $(".src", row);
+      if (store.saved.has(t.id) && !src.classList.contains("dl")) this.render();
+    });
+  }
+
+  playAt(i) { ctx.play(this.tracks, i); }
+
+  menu(anchor, i, at) {
+    ctx.trackMenu(anchor, this.tracks[i], {
+      at,
+      extra: this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(i) }] : [],
+    });
+  }
+
+  onClick(e) {
+    if (e.target.closest("[data-stop]")) return; // artist/album links navigate instead
+    const row = e.target.closest(".row");
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "like") return store.toggleLike(this.tracks[i]);
+    if (act === "more") return this.menu(e.target.closest("[data-act]"), i);
+    this.playAt(i);
+  }
+
+  enableDrag() {
+    let from = null;
+    this.el.addEventListener("dragstart", (e) => {
+      const row = e.target.closest(".row");
+      if (!row) return;
+      from = Number(row.dataset.i);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    this.el.addEventListener("dragover", (e) => {
+      const row = e.target.closest(".row");
+      if (from === null || !row) return;
+      e.preventDefault();
+      $$(".drop-before", this.el).forEach((r) => r.classList.remove("drop-before"));
+      row.classList.add("drop-before");
+    });
+    this.el.addEventListener("drop", (e) => {
+      const row = e.target.closest(".row");
+      $$(".drop-before", this.el).forEach((r) => r.classList.remove("drop-before"));
+      if (from === null || !row) return;
+      e.preventDefault();
+      let to = Number(row.dataset.i);
+      if (to > from) to -= 1;
+      if (to !== from) this.opts.onMove(from, to);
+      from = null;
+    });
+    this.el.addEventListener("dragend", () => { from = null; $$(".drop-before", this.el).forEach((r) => r.classList.remove("drop-before")); });
+  }
+}
+
+function shuffled(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Hero header + action row shared by playlists, albums, Liked Songs, etc.
+function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = false, tint }) {
+  return `<header class="hero" style="--tint:${tint ?? "#3b2a8a"}">
+    ${coverHtml}
+    <div class="hero-text">
+      <p class="hero-kind">${esc(kind)}</p>
+      <h1 ${editable ? 'data-editable title="Rename"' : ""}>${esc(title)}</h1>
+      ${desc ? `<p class="hero-desc">${esc(desc)}</p>` : ""}
+      <p class="hero-meta">${meta}</p>
+    </div>
+  </header>`;
+}
+
+function actionsHTML({ save = false, saved = false, download = true, more = false } = {}) {
+  return `<div class="actions">
+    <button class="big-play" data-act="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+    <button class="icon-btn" data-act="shuffle" aria-label="Shuffle play" title="Shuffle play"><svg><use href="#i-shuffle"/></svg></button>
+    ${save ? `<button class="icon-btn${saved ? " on" : ""}" data-act="save" aria-label="Save to Your Library" title="Save to Your Library"><svg><use href="#i-plus"/></svg></button>` : ""}
+    ${download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
+    ${more ? `<button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>` : ""}
+  </div>`;
+}
+
+function wireActions(root, getTracks, handlers = {}) {
+  root.querySelector(".actions")?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const tracks = getTracks();
+    const act = b.dataset.act;
+    if (handlers[act]) return handlers[act](b);
+    if (!tracks.length) return toast("Nothing to play here yet");
+    if (act === "play") ctx.play(tracks, 0);
+    if (act === "shuffle") ctx.play(shuffled(tracks), 0);
+    if (act === "download") store.download(tracks);
+  });
+}
+
+function shelfHTML(title, cards) {
+  if (!cards.length) return "";
+  return `<h2 class="shelf-title">${esc(title)}</h2><div class="shelf">${cards.map(cardHTML).join("")}</div>`;
+}
+
+function wireCards(root, cardLists) {
+  // cardLists: one array per .shelf/.grid-cards in document order
+  $$(".shelf, .grid-cards", root).forEach((shelf, si) => {
+    const cards = cardLists[si] ?? [];
+    const open = (card, playIt) => {
+      const c = cards[Number(card.dataset.i)];
+      if (!c) return;
+      if (c.type === "song" && c.track) return ctx.play(cards.filter((x) => x.type === "song" && x.track).map((x) => x.track), cards.filter((x) => x.type === "song" && x.track).indexOf(c));
+      if (playIt) return playCollection(c);
+      if (card.dataset.href) location.hash = card.dataset.href;
+    };
+    shelf.addEventListener("click", (e) => {
+      const card = e.target.closest(".card");
+      if (card) open(card, !!e.target.closest("[data-act=card-play]"));
+    });
+    shelf.addEventListener("keydown", (e) => {
+      const card = e.target.closest(".card");
+      if (card && e.key === "Enter") open(card, false);
+    });
+  });
+}
+
+async function playCollection(c) {
+  const url = { album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type];
+  if (!url) return;
+  const data = await attempt(() => api(url));
+  if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), 0);
+}
+
+// ---------- the router ----------
+export async function render(route) {
+  const main = $("#main");
+  const token = ++pageToken;
+  mounted = [];
+  const [name, ...rest] = route;
+  const arg = decodeURIComponent(rest.join("/"));
+  const page = PAGES[name] ?? PAGES.home;
+  if (name !== "search") main.innerHTML = `<div class="page-loading">Loading…</div>`;
+  main.scrollTop = 0;
+  try {
+    await page(main, arg, () => token === pageToken);
+  } catch (e) {
+    if (token === pageToken) main.innerHTML = `<p class="empty" style="padding-top:28px">${esc(e.message || "Something went wrong loading this page.")}</p>`;
+  }
+  renderLibraryList();
+}
+
+const PAGES = {
+  async home(main, _, alive) {
+    const data = await api("/api/home");
+    if (!alive()) return;
+    store.absorb(data.recent);
+    const hour = new Date().getHours();
+    const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    const s = store.summary;
+    const tiles = [
+      { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs" },
+      ...(s.downloads ? [{ href: "#/downloads", cover: coverHTML(null, { kind: "saved" }), name: "Downloads" }] : []),
+      ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files" }] : []),
+      ...s.playlists.slice(0, 5).map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name })),
+    ].slice(0, 8);
+
+    const recentCards = data.recent.map((t) => ({ type: "song", title: t.title, subtitle: artists(t), cover: t.cover, track: t }));
+    const sections = data.sections.map((sec) => ({ title: sec.title, cards: sec.items }));
+    const cardLists = [recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
+
+    main.innerHTML = `<div class="page">
+      <h1 class="greeting">${greeting}</h1>
+      <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      ${shelfHTML("Recently played", recentCards)}
+      ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
+      ${data.error ? `<p class="empty" style="padding-left:0">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
+      ${!recentCards.length && !sections.length && !data.error ? `<p class="empty" style="padding-left:0">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
+    </div>`;
+    wireCards(main, cardLists);
+  },
+
+  async search(main) {
+    {
+      main.innerHTML = `
+        <form class="search" role="search" id="search-form">
+          <label class="search-box"><svg><use href="#i-search"/></svg>
+            <input id="search-input" type="search" placeholder="What do you want to play? Or paste a link" autocomplete="off" aria-label="Search">
+          </label>
+        </form>
+        <div class="chips" role="group" aria-label="Search in">
+          <button class="chip" data-kind="songs" aria-pressed="true"><svg><use href="#i-yt"/></svg>Songs</button>
+          <button class="chip" data-kind="videos" aria-pressed="false"><svg><use href="#i-yt"/></svg>YouTube videos</button>
+          <button class="chip" data-kind="soundcloud" aria-pressed="false"><svg><use href="#i-sc"/></svg>SoundCloud</button>
+        </div>
+        <div id="search-results"><p class="empty">Search YouTube Music, YouTube or SoundCloud. Paste any YouTube, SoundCloud or Spotify link to open or import it. Press <b>/</b> from anywhere to jump here.</p></div>`;
+      const input = $("#search-input");
+      $("#search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
+      $$(".chip", main).forEach((c) => c.addEventListener("click", () => {
+        searchState.kind = c.dataset.kind;
+        $$(".chip", main).forEach((x) => x.setAttribute("aria-pressed", String(x === c)));
+        if (input.value.trim()) runSearch();
+      }));
+      input.value = searchState.q;
+      $$(".chip", main).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.kind === searchState.kind)));
+      if (searchState.tracks.length) showResults();
+    }
+    $("#search-input").focus();
+  },
+
+  async library(main) {
+    const s = store.summary;
+    const cards = [
+      { type: "link", href: "#/liked", title: "Liked Songs", subtitle: plural(s.liked, "song"), kind: "liked" },
+      { type: "link", href: "#/downloads", title: "Downloads", subtitle: plural(s.downloads, "song"), kind: "saved" },
+      ...(s.local ? [{ type: "link", href: "#/local", title: "Local files", subtitle: plural(s.local, "song"), kind: "local" }] : []),
+      ...s.playlists.map((p) => ({ type: "mine", id: p.id, title: p.name, subtitle: `Playlist, ${plural(p.count, "song")}`, covers: p.covers })),
+    ];
+    main.innerHTML = `<div class="page">
+      <div class="pane-row" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+        <h1 class="greeting" style="margin:0 auto 0 0">Your Library</h1>
+        <button class="ghost" id="lib-new">New playlist</button>
+        <a class="ghost" href="#/import">Import</a>
+      </div>
+      <div class="grid-cards">${cards.map((c, i) => c.type === "link"
+        ? `<a class="card" href="${c.href}"><div class="card-art">${coverHTML(null, { kind: c.kind })}</div><div class="card-title">${esc(c.title)}</div><div class="card-sub">${esc(c.subtitle)}</div></a>`
+        : cardHTML(c, i)).join("")}</div>
+    </div>`;
+    $("#lib-new").addEventListener("click", async () => { const id = await store.createPlaylist(); if (id) location.hash = `#/playlist/${id}`; });
+    wireCards(main, [cards]);
+  },
+
+  async liked(main, _, alive) {
+    const { tracks } = await api("/api/likes");
+    if (!alive()) return;
+    store.absorb(tracks);
+    main.innerHTML = heroHTML({ kind: "Playlist", title: "Liked Songs", coverHtml: coverHTML(null, { kind: "liked" }), meta: `${plural(tracks.length, "song")}${totalTime(tracks) ? `, ${totalTime(tracks)}` : ""}`, tint: "#5b3cc4" })
+      + actionsHTML() + `<div id="list"></div>`;
+    new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song." });
+    wireActions(main, () => tracks);
+  },
+
+  async downloads(main, _, alive) {
+    const { tracks } = await api("/api/downloads");
+    if (!alive()) return;
+    store.absorb(tracks);
+    main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}. These play without internet.`, tint: "#1d6f7d" })
+      + actionsHTML({ download: false }) + `<div id="list"></div>`;
+    new TrackList($("#list"), tracks, { empty: "Download songs, albums or playlists with the download button and they'll play offline." });
+    wireActions(main, () => tracks);
+  },
+
+  async local(main, _, alive) {
+    const { tracks, total } = await api("/api/library?limit=5000");
+    if (!alive()) return;
+    store.absorb(tracks);
+    main.innerHTML = heroHTML({ kind: "Your files", title: "Local files", coverHtml: coverHTML(null, { kind: "local" }), meta: plural(total, "song") })
+      + actionsHTML({ download: false, more: true }) + `<div id="list"></div>`;
+    new TrackList($("#list"), tracks, { empty: "Add your music folders to <b>music_dirs</b> in pulsar.toml, then choose Rescan folders from the menu." });
+    wireActions(main, () => tracks, {
+      "page-more": (b) => ctx.menu(b, [{ text: "Rescan folders", icon: "i-folder", run: async () => {
+        const r = await attempt(() => post("/api/library/rescan"));
+        if (r) { toast(`Found ${plural(r.total, "song")}`); store.refreshLibrary(); ctx.go(); }
+      } }]),
+    });
+  },
+
+  async playlist(main, id, alive) {
+    const p = await api(`/api/playlists/${encodeURIComponent(id)}`);
+    if (!alive()) return;
+    store.absorb(p.tracks);
+    const origin = { spotify: "Imported from Spotify", youtube: "Imported from YouTube", soundcloud: "Imported from SoundCloud" }[p.origin];
+    main.innerHTML = heroHTML({
+      kind: "Playlist", title: p.name, coverHtml: coverHTML(p.covers), desc: p.description, editable: true,
+      meta: [plural(p.count, "song"), totalTime(p.tracks), origin].filter(Boolean).join(", "),
+    }) + actionsHTML({ more: true }) + `<div id="list"></div>`;
+    const reload = () => ctx.go();
+    new TrackList($("#list"), p.tracks, {
+      empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
+      onRemove: async (i) => { await attempt(() => post(`/api/playlists/${id}/remove`, { index: i })); store.refreshLibrary(); reload(); },
+      onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
+    });
+    const rename = async () => {
+      const name = await ask({ title: "Rename playlist", value: p.name });
+      if (name && name !== p.name) { await attempt(() => api(`/api/playlists/${id}`, { method: "PATCH", body: { name } })); store.refreshLibrary(); reload(); }
+    };
+    $(".hero h1", main).addEventListener("click", rename);
+    wireActions(main, () => p.tracks, {
+      "page-more": (b) => ctx.menu(b, [
+        { text: "Rename", run: rename },
+        { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) },
+        { sep: true },
+        { text: "Delete playlist", icon: "i-x", run: async () => {
+          if (!await confirmBox(`Delete ${p.name}?`, "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
+          await attempt(() => api(`/api/playlists/${id}`, { method: "DELETE" }));
+          await store.refreshLibrary();
+          location.hash = "#/library";
+          toast(`Deleted ${p.name}`);
+        } },
+      ]),
+    });
+  },
+
+  async album(main, id, alive) {
+    const a = await api(`/api/album/${encodeURIComponent(id)}`);
+    if (!alive()) return;
+    store.absorb(a.tracks);
+    const by = a.artist_id ? `<a href="#/artist/${esc(a.artist_id)}"><b>${esc(a.artists.join(", "))}</b></a>` : `<b>${esc(a.artists.join(", "))}</b>`;
+    main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
+      + actionsHTML({ save: true }) + `<div id="list"></div>`;
+    new TrackList($("#list"), a.tracks);
+    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks) });
+  },
+
+  async ytplaylist(main, id, alive) {
+    const p = await api(`/api/ytplaylist/${encodeURIComponent(id)}`);
+    if (!alive()) return;
+    store.absorb(p.tracks);
+    main.innerHTML = heroHTML({ kind: "Playlist on YouTube", title: p.name, coverHtml: coverHTML(p.cover), desc: p.description, meta: [p.author && `<b>${esc(p.author)}</b>`, plural(p.tracks.length, "song"), totalTime(p.tracks)].filter(Boolean).join(", ") })
+      + actionsHTML({ save: true }) + `<div id="list"></div>`;
+    new TrackList($("#list"), p.tracks);
+    wireActions(main, () => p.tracks, { save: () => saveCopy(p.name, p.tracks) });
+  },
+
+  async artist(main, id, alive) {
+    const a = await api(`/api/artist/${encodeURIComponent(id)}`);
+    if (!alive()) return;
+    store.absorb(a.songs);
+    main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
+      + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio")
+      + `<h2 class="shelf-title" style="margin:4px 26px 12px">Popular</h2><div id="list"></div>
+         <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
+    new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
+    wireActions(main, () => a.songs, { radio: () => a.songs[0] && ctx.radio(a.songs[0]) });
+    wireCards(main, [a.albums, a.singles, a.related].filter((l) => l.length));
+  },
+
+  async import(main, _, alive) {
+    main.innerHTML = `<div class="page">
+      <h1 class="greeting">Bring your music</h1>
+      <section class="block">
+        <h2>Paste a link</h2>
+        <p>YouTube or YouTube Music videos and playlists, SoundCloud songs and sets, or public Spotify playlists and albums. Playlists get saved to Your Library.</p>
+        <form class="inline-form" id="link-form">
+          <input id="link-input" type="url" required placeholder="https://open.spotify.com/playlist/..." aria-label="Link">
+          <button class="pill">Import</button>
+        </form>
+      </section>
+      <section class="block">
+        <h2>Your whole Spotify library</h2>
+        <p>Spotify only gives full libraries (every liked song and private playlist) through its data download. It's free and takes a few days.</p>
+        <ol>
+          <li>Open <b>spotify.com/account/privacy</b> and request <b>Account data</b>.</li>
+          <li>When Spotify emails you, download the zip.</li>
+          <li>Drop the zip (or YourLibrary.json and the Playlist files) here. CSV exports from Exportify or TuneMyMusic work too.</li>
+        </ol>
+        <label class="drop" id="drop"><b>Choose files or drop them here</b><span>.zip, .json or .csv</span>
+          <input type="file" id="file-input" multiple accept=".zip,.json,.csv" hidden></label>
+      </section>
+      <section class="block" id="jobs-block" hidden><h2>Imports</h2><div id="jobs"></div></section>
+    </div>`;
+
+    $("#link-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      openLink($("#link-input").value.trim());
+    });
+    const input = $("#file-input"), drop = $("#drop");
+    input.addEventListener("change", () => upload([...input.files]));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]); });
+    pollJobs(alive);
+  },
+};
+
+PAGES.settings = async function settings(main, _, alive) {
+  const st = await api("/api/settings");
+  if (!alive()) return;
+  const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
+  const lock = st.editable ? "" : " disabled";
+  main.innerHTML = `<div class="page">
+    <h1 class="greeting">Settings</h1>
+    ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
+    <section class="block">
+      <h2>Music folders</h2>
+      <p>Pulsar plays every song in these folders and their subfolders. One folder per line.</p>
+      <textarea id="set-dirs" spellcheck="false"${lock}>${esc(st.music_dirs.join("\n"))}</textarea>
+      <div class="settings-row"><button class="pill" id="save-dirs"${lock}>Save and rescan</button></div>
+    </section>
+    <section class="block">
+      <h2>Sound quality</h2>
+      <p>Compatible plays on every device, iPhone included. Best quality picks the highest bitrate YouTube offers, which some iPhones can't play.</p>
+      <div class="chips" style="padding:0">
+        <button class="chip" data-q="compat" aria-pressed="${st.audio_quality === "compat"}"${lock}>Compatible</button>
+        <button class="chip" data-q="best" aria-pressed="${st.audio_quality === "best"}"${lock}>Best quality</button>
+      </div>
+    </section>
+    <section class="block">
+      <h2>Your phone and other devices</h2>
+      <p>Let your phone, laptop or Stella reach this Pulsar over your Wi-Fi or Tailscale. They share one queue, and you can move the music between them.</p>
+      <label class="switch"><input type="checkbox" id="set-share" ${st.share ? "checked" : ""}${lock}>Use Pulsar on other devices</label>
+      ${st.share && st.listening_on === "local" ? `<p style="margin-top:12px"><b>Restart Pulsar</b> to finish turning this on.</p>` : ""}
+      ${st.share && st.pair_url && st.listening_on === "shared" ? `<div class="pair">
+        <img src="/api/settings/pair.svg?${Date.now()}" alt="QR code to open Pulsar on your phone">
+        <div>
+          <p>Scan this with your phone's camera. On iPhone, tap <b>Share</b> then <b>Add to Home Screen</b> to get the Pulsar app icon.</p>
+          <p>Or open <code>${esc(st.pair_url)}</code></p>
+          <button class="ghost small" id="new-token">Sign out other devices</button>
+        </div>
+      </div>` : ""}
+    </section>
+    <section class="block">
+      <h2>Helpers</h2>
+      ${status(st.tools.deno, "YouTube unlocker (Deno) is ready", "YouTube unlocker (Deno) is missing. Reinstall Pulsar, or run: winget install DenoLand.Deno")}
+      ${status(st.tools.ffmpeg, "SoundCloud converter (ffmpeg) is ready", "SoundCloud converter (ffmpeg) is missing. SoundCloud songs won't play.")}
+      ${st.config_path ? `<p style="margin-top:12px">Settings file: <code>${esc(st.config_path)}</code><br>Downloads and library: <code>${esc(st.data_dir)}</code></p>` : ""}
+    </section>
+  </div>`;
+
+  const save = async (body, msg) => {
+    const r = await attempt(() => api("/api/settings", { method: "PUT", body }));
+    if (!r) return;
+    toast(r.restart_needed ? "Saved. Restart Pulsar to apply." : msg);
+    ctx.go();
+  };
+  $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
+  $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
+  $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
+  $("#new-token")?.addEventListener("click", async () => {
+    if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
+    save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");
+  });
+};
+
+// ---------- search ----------
+const searchState = { q: "", kind: "songs", tracks: [] };
+let searchSeq = 0;
+
+async function runSearch() {
+  const q = $("#search-input").value.trim();
+  if (!q) return;
+  if (/^(https?:\/\/|spotify:)/i.test(q)) return openLink(q);
+  searchState.q = q;
+  const seq = ++searchSeq;
+  $("#search-results").innerHTML = `<div class="tracks">${'<div class="row" style="height:54px;background:var(--deep);margin-bottom:4px"></div>'.repeat(6)}</div>`;
+  const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchState.kind}`));
+  if (seq !== searchSeq || !$("#search-results")) return;
+  searchState.tracks = store.absorb(data?.tracks ?? []);
+  if (!data) { $("#search-results").innerHTML = `<p class="empty">Search didn't go through. Try again in a moment.</p>`; return; }
+  showResults();
+}
+
+function showResults() {
+  const where = { songs: "YouTube Music", videos: "YouTube", soundcloud: "SoundCloud" }[searchState.kind];
+  mounted = mounted.filter((m) => m.el.id !== "search-results");
+  new TrackList($("#search-results"), searchState.tracks, {
+    empty: `Nothing on ${where} for "${esc(searchState.q)}". Try fewer words or another source.`,
+  });
+}
+
+// ---------- links & imports ----------
+export async function openLink(url) {
+  toast("Opening link…");
+  const r = await attempt(() => post("/api/import/link", { url }));
+  if (!r) return;
+  if (r.kind === "tracks") {
+    store.absorb(r.tracks);
+    ctx.play(r.tracks, 0);
+    toast(r.tracks.length === 1 ? `Playing ${r.tracks[0].title}` : `Playing ${plural(r.tracks.length, "song")}`);
+  } else if (r.kind === "playlist") {
+    await store.refreshLibrary();
+    location.hash = `#/playlist/${r.id}`;
+    toast(`Saved to Your Library with ${plural(r.count, "song")}`);
+  } else if (r.kind === "album" || r.kind === "artist") {
+    location.hash = `#/${r.kind}/${r.id}`;
+  } else if (r.kind === "job") {
+    toast(`Matching ${plural(r.job.total, "song")} from Spotify…`);
+    location.hash = "#/import";
+  }
+}
+
+async function upload(files) {
+  if (!files.length) return;
+  const form = new FormData();
+  files.forEach((f) => form.append("files", f, f.name));
+  toast("Reading your Spotify files…");
+  const r = await attempt(() => api("/api/import/spotify-export", { method: "POST", form }));
+  if (r) toast(`Found ${plural(r.liked, "liked song")} and ${plural(r.playlists, "playlist")}. Matching them now.`);
+}
+
+let jobTimer;
+async function pollJobs(alive) {
+  clearTimeout(jobTimer);
+  if (!alive()) return;
+  const data = await api("/api/import/jobs").catch(() => null);
+  const el = $("#jobs");
+  if (!el || !data) return;
+  $("#jobs-block").hidden = !data.jobs.length;
+  el.innerHTML = data.jobs.map((j) => {
+    const pct = j.total ? Math.round((j.done / j.total) * 100) : 100;
+    const status = j.status === "running" ? `${j.done} of ${j.total}`
+      : j.status === "failed" ? `Stopped: ${esc(j.error ?? "unknown error")}`
+      : `Done. Found ${j.matched} of ${j.total}${j.liked_added ? `, ${j.liked_added} added to Liked Songs` : ""}`;
+    const links = j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
+    const missed = j.missed_count ? `<details><summary>${plural(j.missed_count, "song")} not found on YouTube Music</summary><ul>${j.missed.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
+    return `<div class="job"><div class="job-top">${esc(j.label)}<span>${status}</span></div>
+      <div class="progress"><i style="width:${pct}%"></i></div>${links ? `<p style="margin:6px 0">${links}</p>` : ""}${missed}</div>`;
+  }).join("");
+  const running = data.jobs.some((j) => j.status === "running");
+  if (data.jobs.some((j) => j.status === "done")) store.refreshLibrary();
+  if (running) jobTimer = setTimeout(() => pollJobs(alive), 1200);
+}
+
+async function saveCopy(name, tracks) {
+  if (!tracks.length) return;
+  const r = await attempt(() => post("/api/playlists", { name, tracks: tracks.map(store.clean) }));
+  if (!r) return;
+  await store.refreshLibrary();
+  toast(`Saved ${name} to Your Library`);
+}
+
+// ---------- Your Library sidebar ----------
+export function renderLibraryList() {
+  const ul = $("#lib-list");
+  if (!ul) return;
+  const s = store.summary;
+  const q = ($("#lib-filter")?.value ?? "").trim().toLowerCase();
+  const items = [
+    { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs", sub: `Playlist, ${plural(s.liked, "song")}` },
+    { href: "#/downloads", cover: coverHTML(null, { kind: "saved" }), name: "Downloads", sub: plural(s.downloads, "song") },
+    ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files", sub: plural(s.local, "song") }] : []),
+    ...s.playlists.map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name, sub: `Playlist, ${plural(p.count, "song")}`, id: p.id })),
+  ].filter((it) => !q || it.name.toLowerCase().includes(q));
+  const here = location.hash || "#/home";
+  ul.innerHTML = items.map((it) => `<li><a class="lib-item" href="${it.href}"${it.href === here ? ' aria-current="page"' : ""}${it.id ? ` data-pid="${it.id}"` : ""} title="${esc(it.name)}">
+    ${it.cover}<div class="li-text"><div class="li-name">${esc(it.name)}</div><div class="li-sub">${esc(it.sub)}</div></div></a></li>`).join("")
+    || `<li class="empty" style="padding:8px">No matches</li>`;
+}

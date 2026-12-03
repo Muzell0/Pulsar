@@ -1,119 +1,110 @@
 # Pulsar
 
-Your own music player. It streams from YouTube Music, plays your local files, and runs as a small
-server on your PC, so a browser tab, your phone, and Stella can all control the same queue.
+One music app instead of five. Pulsar plays YouTube Music, YouTube videos (the Musi way) and
+SoundCloud, imports your Spotify library, plays your own music files, and saves anything for offline.
+It runs as a Windows app, as an app on your phone's home screen, and Stella can control it by voice.
+All of them share one queue, and you can move the music between devices mid-song.
 
-Phase 1: the core. Search, local library, a server-side queue, live sync between devices,
-switching which device plays, likes, history, and a voice-assistant API.
+## Install on Windows
 
-## Start it (Windows)
+1. Install Python 3.11 or newer once: `winget install Python.Python.3.11`
+2. Double-click **`build.bat`**. It takes a few minutes the first time, then puts **Pulsar** on your
+   Start menu and desktop.
+3. Open Pulsar. In **Settings**, add your music folders.
 
-1. Install Python 3.11+ if you don't have it, and Deno for YouTube playback:
-   ```
-   winget install Python.Python.3.11
-   winget install DenoLand.Deno
-   ```
-2. Double-click `run.bat`. The first run sets up a `.venv`, installs everything, copies
-   `pulsar.example.toml` to `pulsar.toml`, and opens the player in your browser.
-3. Point `music_dirs` in `pulsar.toml` at your music folders, then hit **Rescan folders** in Library.
+Everything Pulsar needs comes inside the app, including Deno (unlocks YouTube streams) and ffmpeg
+(turns SoundCloud streams into playable files), so there's nothing else to install. The app is
+about 250 MB because of those two helpers.
 
-macOS/Linux: `./run.sh`. Manual: `pip install -r requirements.txt` then `python -m pulsar --open`.
+Your settings, library and downloads live in `%APPDATA%\Pulsar`, so rebuilding or updating never
+touches them.
 
-Keys: <kbd>/</kbd> search, <kbd>Space</kbd> play/pause, <kbd>N</kbd> next, <kbd>P</kbd> previous, <kbd>L</kbd> like.
-Media keys and the Windows/phone lock-screen controls work too.
+Other ways to run it:
+- `run-app.bat` runs the desktop app straight from the source code (handy while changing things).
+- `run.bat` runs Pulsar in your browser instead of its own window.
+- macOS/Linux: `./run.sh`, or `pip install -r requirements-desktop.txt` then `python -m pulsar.desktop`.
 
-## Use it from your phone
+## Put it on your phone
 
-1. In `pulsar.toml` set `host = "0.0.0.0"` and a long random `token`.
-2. With Tailscale on both devices, open `http://<pc-tailscale-name>:8765/?token=<token>` on the phone
-   once. The token is remembered and removed from the address bar.
-3. The phone is now a remote. Tap the speaker button and pick **iPhone (this one)** to move the
-   music to the phone mid-song, or pick the PC to send it back.
+1. In Pulsar's **Settings**, turn on **Use Pulsar on other devices**, then restart Pulsar.
+2. Scan the QR code with your phone's camera. It works over home Wi-Fi, or anywhere with Tailscale
+   on both devices.
+3. On iPhone: **Share**, then **Add to Home Screen**. Pulsar now opens full-screen with its own icon.
+
+The phone can be a remote (music plays on the PC) or the speaker: tap the speaker button in the
+player bar and pick a device. **Sign out other devices** in Settings makes a new code if a phone gets
+lost. Settings can only be changed on the PC itself.
+
+## What it does
+
+| Instead of | In Pulsar |
+| --- | --- |
+| Spotify | Spotify-style Home, Your Library, playlists, Liked Songs, artist and album pages. Import public Spotify playlists by link, or your whole library (every liked song and private playlist) from Spotify's data download. |
+| YouTube Music | Search songs, Home recommendations, artist/album pages, song radio |
+| Musi / YouTube | Search all of YouTube, paste any video or playlist link, save YouTube playlists to your library |
+| SoundCloud | Search SoundCloud, paste track or set links |
+| A local player | Plays your MP3, FLAC, M4A, OGG, Opus and WAV files with their cover art |
+| Offline mode | Download any song, album or playlist. Downloads play with no internet. |
+
+**Importing your whole Spotify library.** Spotify's API now needs a Premium developer account and
+only allows five users per app, so Pulsar doesn't log in to Spotify. Instead: request **Account data**
+at spotify.com/account/privacy, wait for the email (usually a few days), and drop the zip on the
+**Import** page. Pulsar matches each song to YouTube Music in the background and shows anything it
+couldn't find. CSV exports from Exportify or TuneMyMusic work too.
+
+Keys: <kbd>/</kbd> search, <kbd>Space</kbd> play/pause, <kbd>N</kbd> next, <kbd>P</kbd> previous,
+<kbd>L</kbd> like. Right-click any song for its menu. Drag songs to reorder playlists and the queue.
+Media keys and the Windows and lock-screen controls work. Closing the window keeps the music playing
+in the tray.
 
 ## Hook up Stella
 
 `examples/stella_music.py` is ready to copy into StellaAI. It has `play`, `play_next`, `queue`,
-`pause`, `resume`, `skip`, `previous`, `set_volume` and `now_playing`, plus `TOOLS` (function
-schemas for Qwen through Ollama) and `FUNCTIONS` (name to function). Every call returns a sentence
-Stella can say out loud, like "Playing Gravity Well by Ashfall."
-
-If Stella asks for music and no Pulsar tab is open, the song is queued and she says so.
+`pause`, `resume`, `skip`, `previous`, `set_volume` and `now_playing`, plus `TOOLS` (function schemas
+for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 
 ## How it works
 
 ```
- browser tab ─┐                         ┌─ YouTube Music (ytmusicapi search, yt-dlp streams)
- phone ───────┼── HTTP + live events ── Pulsar server ─┼─ your music folders (mutagen tags)
- Stella ──────┘                         └─ SQLite: library index, likes, history
+ desktop window ─┐                          ┌─ YouTube Music / YouTube (ytmusicapi, yt-dlp + Deno)
+ phone app ──────┼── HTTP + live events ── Pulsar ─┼─ SoundCloud (yt-dlp + ffmpeg, cached to disk)
+ Stella ─────────┘                          ├─ your music folders
+                                            └─ SQLite: library, playlists, likes, downloads, history
 ```
 
-- The **queue lives on the server** (`pulsar/player.py`), not in a tab. Every device gets live
-  updates over Server-Sent Events, so they all show the same thing.
-- Exactly **one device is the speaker**. The rest are remotes. Switching hands the song over at the
-  same second.
-- **YouTube audio is proxied** through Pulsar in 4 MB range slices. Stream links are cached until just
-  before YouTube expires them, re-resolved automatically on a 403, and the next song in the queue is
-  resolved ahead of time so skips start fast.
-- **No outside servers** besides YouTube itself. Fonts are bundled, nothing phones home.
-
-### Layout
+- **The queue lives in Pulsar, not in a window.** Every device gets live updates and shows the same
+  thing. One device is the speaker; the rest are remotes.
+- **YouTube audio is proxied** in 4 MB slices. Stream links are cached until just before they expire,
+  refreshed automatically when YouTube rejects one, and the next song is resolved ahead of time.
+- **SoundCloud** only serves HLS streams now, so songs are fetched whole (a second or two) and
+  cached. Up to 1 GB of that cache is kept; your Downloads are never removed.
+- **Nothing phones home.** Fonts and icons are bundled. The only outside servers are the music
+  services themselves.
 
 | Path | What's in it |
 | --- | --- |
-| `pulsar/player.py` | Queue, transport, speaker selection, event broadcasting |
-| `pulsar/sources/youtube.py` | Search, radio, stream resolving and caching |
-| `pulsar/sources/local.py` | Folder scanning, tags, cover art |
-| `pulsar/routes/api.py` | JSON API and the live event stream |
-| `pulsar/routes/stream.py` | Audio delivery (files and the YouTube proxy) |
-| `pulsar/db.py` | SQLite storage |
-| `pulsar/web/` | The player UI (plain HTML/CSS/JS modules, no build step) |
-| `examples/stella_music.py` | Voice assistant tools |
+| `pulsar/player.py` | Queue, transport, speaker selection, live events |
+| `pulsar/sources/` | YouTube, SoundCloud, local files, and the bundled helper lookup |
+| `pulsar/cache.py` | Downloads and the SoundCloud cache |
+| `pulsar/importers.py` | Spotify links, Spotify data export, CSV, and song matching |
+| `pulsar/routes/` | The API (player, library, settings, streaming) |
+| `pulsar/web/` | The app UI (plain HTML/CSS/JS modules, no build step) |
+| `pulsar/desktop.py` | The desktop window and tray icon |
+| `pulsar.spec`, `build.bat` | Packaging into Pulsar.exe |
 | `tests/` | `python -m pytest` (no internet needed) |
-
-## API cheat sheet
-
-All under `/api`. Send `X-Pulsar-Token` if you set a token, and `X-Pulsar-Client` to say which device is asking.
-
-| Call | Does |
-| --- | --- |
-| `GET /search?q=&kind=songs\|videos` | Search YouTube Music |
-| `GET /radio/{id}` | Songs similar to a YouTube track |
-| `GET /library?q=` · `POST /library/rescan` | Local files |
-| `GET /likes` · `PUT /likes` (track) · `DELETE /likes/{id}` | Liked songs |
-| `GET /recent` | Play history |
-| `GET /player` | Full player state |
-| `POST /player/play` `{tracks, start}` | Replace the queue and play |
-| `POST /player/next-up` · `/player/add` `{tracks}` | Play next / add to the end |
-| `POST /player/toggle\|pause\|resume\|next\|previous` | Transport |
-| `POST /player/seek\|volume` `{value}` · `/player/repeat` `{mode}` | Position, volume (0 to 1), repeat off/all/one |
-| `POST /player/jump\|remove` `{index}` · `/player/move` `{src,dst}` · `/player/shuffle\|clear` | Queue editing |
-| `POST /player/output` `{client}` | Choose the speaker device |
-| `POST /play-query` `{query, mode, radio}` | "Play X" in one call (for assistants) |
-| `GET /now-playing` | What's on, as a sentence |
-| `GET /events?client=&name=` | Live updates (Server-Sent Events) |
 
 ## When YouTube breaks something
 
-YouTube changes things every few weeks. Almost every fix is:
+YouTube changes things every few weeks. Almost every fix is updating yt-dlp and rebuilding:
 
 ```
-.venv\Scripts\python -m pip install -U "yt-dlp[default]" ytmusicapi
+.build-venv\Scripts\python -m pip install -U "yt-dlp[default]" ytmusicapi
+build.bat
 ```
-
-If songs fail with a warning about a JavaScript runtime, install Deno (`winget install DenoLand.Deno`)
-and restart Pulsar. Node 22+ works as a backup.
-
-## Roadmap
-
-- **Phase 2:** download liked songs to disk (plays even when YouTube is down), playlists, synced
-  lyrics from LRCLIB with a local Whisper fallback when no lyrics exist, EQ and effects with Web Audio,
-  drag to reorder the queue.
-- **Phase 3:** desktop app wrapper (Tauri), Discord status, Last.fm scrobbling, playlist import.
-- **Phase 4:** Stella as DJ (vibe playlists from a sentence using the local LLM), library on the NAS.
 
 ## Notes
 
-Streaming from YouTube without ads goes against YouTube's terms of service. Pulsar is a personal
-tool; keep it that way.
+Streaming from YouTube and SoundCloud without ads goes against their terms of service. Pulsar is a
+personal tool; keep it that way.
 
 Fonts: Unbounded and Instrument Sans, both under the SIL Open Font License (`pulsar/web/fonts`).
