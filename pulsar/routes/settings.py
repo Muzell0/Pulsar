@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from ..config import save_settings
 from ..sources import local, tools
 from ..sources.youtube import FORMATS
+from ..whisper import MODELS
 
 router = APIRouter(prefix="/api/settings")
 LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
@@ -62,6 +63,8 @@ def get_settings(request: Request):
         "editable": here,
         "music_dirs": [str(p) for p in st.music_dirs],
         "audio_quality": st.audio_quality,
+        "whisper_model": st.whisper_model,
+        "whisper_installed": request.app.state.whisper._installed,
         "share": st.shared,
         "port": st.port,
         "config_path": str(st.path) if here and st.path else None,
@@ -76,6 +79,7 @@ def get_settings(request: Request):
 class SettingsIn(BaseModel):
     music_dirs: list[str] | None = Field(default=None, max_length=50)
     audio_quality: str | None = None
+    whisper_model: str | None = None
     share: bool | None = None
     new_token: bool = False
 
@@ -101,6 +105,11 @@ async def put_settings(body: SettingsIn, request: Request):
         if hasattr(app.youtube, "format"):
             app.youtube.format = FORMATS[body.audio_quality]
         app.downloads.format = "bestaudio[ext=m4a]/bestaudio" if body.audio_quality == "compat" else "bestaudio/best"
+
+    if body.whisper_model is not None:
+        if body.whisper_model not in MODELS:
+            raise HTTPException(400, "Whisper model must be off, base, small or medium")
+        st.whisper_model = body.whisper_model
 
     if body.share is not None:
         st.host = "0.0.0.0" if body.share else "127.0.0.1"

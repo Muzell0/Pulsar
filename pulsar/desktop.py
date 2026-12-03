@@ -24,6 +24,7 @@ import uvicorn
 from . import __version__
 from .app import create_app
 from .config import load_settings, save_settings
+from .updater import relaunch, wait_for_port
 
 log = logging.getLogger("pulsar.desktop")
 
@@ -61,9 +62,12 @@ def main() -> None:
         save_settings(settings)  # first run: create a settings file the app can update
     local = f"http://127.0.0.1:{settings.port}"
     server = None
+    wait_for_port(settings.host, settings.port)  # after an update restart, let the old copy exit
+    app = None
 
     if _port_free(settings.host, settings.port):
-        config = uvicorn.Config(create_app(settings), host=settings.host, port=settings.port, log_level="warning")
+        app = create_app(settings)
+        config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning")
         server = uvicorn.Server(config)
         threading.Thread(target=server.run, name="pulsar-server", daemon=True).start()
         for _ in range(100):  # wait up to ~10 s for the server
@@ -90,8 +94,19 @@ def main() -> None:
         return False
 
     window.events.closing += on_closing
+    window.events.shown += lambda: _set_window_icon(window)
 
     tray = _start_tray(window, local, quitting)
+
+    if app is not None:
+        def restart():
+            relaunch("pulsar.desktop")
+            quitting.set()
+            if tray:
+                tray.stop()
+            window.destroy()
+
+        app.state.updater.restart = restart
 
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
@@ -99,6 +114,21 @@ def main() -> None:
         tray.stop()
     if server:
         server.should_exit = True
+
+
+def _set_window_icon(window) -> None:
+    """Show Pulsar's icon (not Python's) on the window and taskbar."""
+    if os.name != "nt":
+        return
+    try:
+        from System import Action  # pythonnet, which pywebview uses on Windows
+        from System.Drawing import Icon
+
+        form = window.native
+        ico = str(_asset("icons", "pulsar.ico"))
+        form.Invoke(Action(lambda: setattr(form, "Icon", Icon(ico))))
+    except Exception as e:
+        log.debug("Couldn't set the window icon: %s", e)
 
 
 def _start_tray(window, local: str, quitting: threading.Event):

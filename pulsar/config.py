@@ -35,6 +35,8 @@ class Settings:
     # "compat" prefers AAC/m4a so every browser (including iPhone Safari) can play it.
     # "best" takes the highest bitrate stream, usually Opus/webm.
     audio_quality: str = "compat"
+    # Whisper model for making lyrics when none exist: off, base (fast), small, medium (best).
+    whisper_model: str = "small"
     # The file these settings came from (and get saved back to).
     path: Path | None = None
 
@@ -91,6 +93,11 @@ def load_settings(path: Path | None = None) -> Settings:
         if q not in ("compat", "best"):
             raise ValueError("audio_quality must be 'compat' or 'best'")
         s.audio_quality = q
+    if "whisper_model" in raw:
+        w = str(raw["whisper_model"]).lower()
+        if w not in ("off", "base", "small", "medium"):
+            raise ValueError("whisper_model must be off, base, small or medium")
+        s.whisper_model = w
     return s
 
 
@@ -109,6 +116,7 @@ def save_settings(s: Settings) -> Path:
         f"port = {int(s.port)}",
         f"token = {q(s.token)}",
         f"audio_quality = {q(s.audio_quality)}",
+        f"whisper_model = {q(s.whisper_model)}",
         f"data_dir = {q(s.data_dir)}",
         "",
     ]

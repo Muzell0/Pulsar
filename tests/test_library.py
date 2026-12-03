@@ -1,11 +1,9 @@
 import asyncio
 import io
 import json
-import shutil
 import zipfile
 
 import httpx
-import pytest
 
 from pulsar.importers import (Wanted, parse_export, parse_spotify_embed, parse_spotify_url, score)
 from pulsar.models import Track
@@ -38,21 +36,6 @@ def test_playlist_lifecycle(client):
 
 
 # ---- downloads -----------------------------------------------------------------------------
-@pytest.fixture
-def fake_downloader(client, music_dir, monkeypatch):
-    dl = client.app.state.downloads
-    calls = []
-
-    def fake(track):
-        calls.append(track.id)
-        dest = dl.folder / f"{track.id.replace(':', '_')}.mp3"
-        shutil.copy(music_dir / "Artist A" / "one.mp3", dest)
-        return str(dest), dest.stat().st_size
-
-    monkeypatch.setattr(dl, "_download_blocking", fake)
-    return calls
-
-
 def test_download_and_play_offline(client, fake_downloader):
     t = yt_track("dl", "Keep me").model_dump()
     assert client.post("/api/downloads", json={"tracks": [t]}).json() == {"queued": 1}

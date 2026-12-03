@@ -18,7 +18,10 @@ from .db import Database
 from .player import Player
 from .cache import Downloads
 from .importers import Importer
-from .routes import api, library, settings as settings_routes, stream
+from .lyrics import Lyrics
+from .updater import Updater
+from .whisper import WhisperMaker
+from .routes import api, library, lyrics as lyrics_routes, settings as settings_routes, stream, update
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
 from .sources.youtube import YouTubeSource
@@ -55,9 +58,13 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         app.state.http = httpx.AsyncClient(
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
         )
+        background = []
         if scan_on_start:
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, settings.music_dirs)
+            background.append(asyncio.create_task(app.state.updater.background()))
         yield
+        for task in background:
+            task.cancel()
         await app.state.http.aclose()
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
@@ -68,6 +75,10 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.soundcloud = sc
     app.state.downloads = downloads
     app.state.importer = Importer(db, yt)
+    app.state.updater = Updater()
+    app.state.lyrics = Lyrics(db, lambda: app.state.http)
+    app.state.whisper = WhisperMaker(db, downloads, settings)
+    app.state.lyrics.whisper = app.state.whisper
     app.state.player = player
 
     @app.middleware("http")
@@ -81,11 +92,15 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     @app.get("/api/info")
     def info():
-        return {"name": "Pulsar", "version": __version__, "auth": bool(settings.token), "tools": tools.status()}
+        up = app.state.updater.status
+        return {"name": "Pulsar", "version": __version__, "commit": up.commit, "auth": bool(settings.token),
+                "tools": tools.status(), "update_available": up.behind > 0}
 
     app.include_router(api.router)
     app.include_router(library.router)
     app.include_router(settings_routes.router)
+    app.include_router(update.router)
+    app.include_router(lyrics_routes.router)
     app.include_router(stream.router)
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app

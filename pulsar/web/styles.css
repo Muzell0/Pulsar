@@ -33,7 +33,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
 body {
   background: var(--void);
   color: var(--star);
@@ -61,6 +61,7 @@ svg { width: 1em; height: 1em; flex: none; }
   gap: var(--gap);
   padding: var(--gap) var(--gap) 0;
   height: 100dvh;
+  overflow: hidden;
 }
 .side { grid-area: side; display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .main { grid-area: main; }
@@ -300,6 +301,32 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .status-line.bad svg { color: var(--heart); }
 @media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
 
+/* ---------- lyrics ---------- */
+.lyrics-page { min-height: 100%; background: linear-gradient(180deg, color-mix(in srgb, var(--tint, #3b2a8a) 55%, var(--night)), var(--night) 85%); }
+.lyrics-head { display: flex; align-items: center; gap: 14px; padding: 22px 32px 6px; position: sticky; top: 0; z-index: 2;
+  background: color-mix(in srgb, var(--tint, #3b2a8a) 40%, var(--night)); }
+.lyrics-head .cover { width: 52px; border-radius: 6px; }
+.lyrics-head .meta { min-width: 0; margin-right: auto; }
+.lyrics-head b { display: block; font: 700 17px/1.25 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lyrics-head span { color: var(--haze); font-size: 13px; }
+.lyrics { padding: 28px 32px 45vh; max-width: 900px; }
+.lyric {
+  display: block; text-align: left; font: 700 clamp(22px, 2.6vw, 32px)/1.3 var(--body); letter-spacing: -.01em;
+  color: color-mix(in srgb, var(--star) 45%, transparent); padding: 6px 0; margin: 0; cursor: pointer; transition: color .2s, text-shadow .2s;
+}
+.lyric:hover { color: color-mix(in srgb, var(--star) 80%, transparent); }
+.lyric.past { color: color-mix(in srgb, var(--star) 72%, transparent); }
+.lyric.now { color: var(--star); text-shadow: 0 0 22px rgba(125, 243, 255, .35); }
+.lyric.gap { min-height: .6em; }
+.lyrics.plain .lyric { cursor: default; color: var(--star); font-size: clamp(18px, 2vw, 24px); }
+.lyrics-note { color: var(--haze); padding: 0 32px; font-size: 14px; }
+.lyrics-empty { padding: 60px 32px; max-width: 560px; }
+.lyrics-empty h2 { font: 700 26px/1.2 var(--display); margin: 0 0 10px; letter-spacing: -.02em; }
+.lyrics-empty p { color: var(--haze); margin: 0 0 18px; }
+#btn-lyrics[aria-current="page"] { color: var(--beam); }
+@media (max-width: 720px) { .lyrics, .lyrics-head { padding-left: 16px; padding-right: 16px; } }
+@media (prefers-reduced-motion: reduce) { .lyric { transition: none; } }
+
 /* ---------- now playing ---------- */
 .np { display: flex; flex-direction: column; min-height: 0; padding: 26px 18px 0; overflow: hidden; }
 .orb { position: relative; width: 200px; aspect-ratio: 1; margin: 14px auto 28px; isolation: isolate; flex: none; }
@@ -334,7 +361,7 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .np-actions { display: flex; justify-content: center; gap: 6px; margin: 10px 0 14px; }
 .queue-head { display: flex; align-items: center; gap: 8px; padding: 14px 4px 8px; border-top: 1px solid var(--line); }
 .queue-head h3 { font: 600 14px var(--display); margin: 0 auto 0 0; }
-.queue { list-style: none; margin: 0 -10px; padding: 0 0 20px; overflow-y: auto; min-height: 0; flex: 1; }
+.queue { position: relative; list-style: none; margin: 0 -10px; padding: 0 0 20px; overflow-y: auto; min-height: 0; flex: 1; }
 .q-item {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) 30px; gap: 10px; align-items: center;
   padding: 6px 4px 6px 10px; border-radius: 8px; cursor: pointer;

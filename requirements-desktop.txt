@@ -6,3 +6,5 @@ pillow>=10.0
 # Helper programs bundled into the app, so nothing needs installing by hand
 deno>=2.3
 imageio-ffmpeg>=0.5
+# Lyrics made on your PC when no lyrics site has a song (model downloads on first use)
+faster-whisper>=1.1

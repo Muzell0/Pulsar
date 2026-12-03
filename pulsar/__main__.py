@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import webbrowser
 
 import uvicorn
 
 from .app import create_app
 from .config import load_settings
+from .updater import relaunch, wait_for_port
 
 
 def main() -> None:
@@ -33,9 +35,17 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     url = f"http://{'127.0.0.1' if settings.host in ('0.0.0.0', '::') else settings.host}:{settings.port}"
     print(f"\n  Pulsar is up at {url}\n")
-    if args.open:
+    if args.open and not os.environ.get("PULSAR_RESTARTED"):
         webbrowser.open(url + (f"/?token={settings.token}" if settings.token else ""))
-    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="warning")
+    wait_for_port(settings.host, settings.port)  # after an update restart
+    app = create_app(settings)
+
+    def restart():
+        relaunch("pulsar")
+        os._exit(0)
+
+    app.state.updater.restart = restart
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning")
 
 
 if __name__ == "__main__":

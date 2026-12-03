@@ -62,6 +62,14 @@ CREATE TABLE IF NOT EXISTS downloads (
     used_at   REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS lyrics (
+    track_id   TEXT PRIMARY KEY,
+    source     TEXT NOT NULL,                      -- lrclib | whisper | instrumental | none
+    synced     TEXT,                               -- LRC text with timestamps
+    plain      TEXT,
+    created_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
     rowid     INTEGER PRIMARY KEY AUTOINCREMENT,
     id        TEXT NOT NULL,
@@ -328,6 +336,24 @@ class Database:
         with self.conn() as c:
             rows = c.execute("SELECT id, path, size FROM downloads WHERE pinned = 0 ORDER BY used_at").fetchall()
         return sum(r["size"] for r in rows), [(r["id"], r["path"], r["size"]) for r in rows]
+
+
+    # ---- lyrics ----------------------------------------------------------------------
+    def get_lyrics(self, track_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT * FROM lyrics WHERE track_id = ?", (track_id,)).fetchone()
+            return dict(r) if r else None
+
+    def save_lyrics(self, track_id: str, source: str, synced: str | None, plain: str | None) -> None:
+        with self.conn() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO lyrics (track_id, source, synced, plain, created_at) VALUES (?, ?, ?, ?, ?)",
+                (track_id, source, synced, plain, time.time()),
+            )
+
+    def delete_lyrics(self, track_id: str) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
 
 
 def _playlist_row(r: sqlite3.Row) -> dict:

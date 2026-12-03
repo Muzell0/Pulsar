@@ -59,6 +59,9 @@ views.init({
   play, radio, trackMenu,
   menu: openMenu,
   currentId: () => state?.current?.id,
+  current: () => state?.current,
+  position: () => currentPosition(),
+  seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
   go: () => route(),
 });
 
@@ -69,6 +72,7 @@ function route() {
   const tab = ["home", "search", "library", "now", "settings"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   $$("[data-tab-link]").forEach((a) => (a.dataset.tabLink === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
   if (parts[0] === "now") return; // phone-only view, the panel is always rendered
   views.render(parts);
 }
@@ -100,6 +104,9 @@ $("#btn-shuffle").addEventListener("click", () => attempt(async () => { await po
 $("#btn-repeat").addEventListener("click", () => {
   const next = { off: "all", all: "one", one: "off" }[$("#btn-repeat").dataset.mode];
   attempt(() => post("/api/player/repeat", { mode: next }));
+});
+$("#btn-lyrics").addEventListener("click", (e) => {
+  if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
 });
 $("#q-clear").addEventListener("click", () => attempt(() => post("/api/player/clear")));
 $("#np-like").addEventListener("click", () => store.toggleLike(state?.current));
@@ -176,7 +183,11 @@ function renderQueue() {
       <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
       <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
     </li>`).join("");
-  queueEl.querySelector(".is-current")?.scrollIntoView({ block: "nearest" });
+  const cur = queueEl.querySelector(".is-current");
+  if (cur) { // keep the playing song in view without moving anything else
+    const top = cur.offsetTop; // .queue is position: relative
+    if (top < queueEl.scrollTop || top + cur.offsetHeight > queueEl.scrollTop + queueEl.clientHeight) queueEl.scrollTop = top - 8;
+  }
 }
 
 // ---------- drawing player state ----------
@@ -204,6 +215,7 @@ function render(prev) {
     document.title = t ? `${t.title} · Pulsar` : "Pulsar";
     views.highlight(t?.id);
     updateMediaSession(t);
+    if (prev && location.hash.startsWith("#/lyrics")) route(); // new song: show its lyrics
   }
   $("#np-like").setAttribute("aria-pressed", String(!!t && store.liked.has(t.id)));
 
@@ -295,6 +307,7 @@ async function start() {
   if (!info) return; // locked: the token prompt is up
   await store.refreshLibrary();
   route();
+  if (info.update_available) toast("A Pulsar update is ready. Install it from Settings.");
   connectEvents(onEvent, (up) => {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }

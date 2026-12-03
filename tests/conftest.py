@@ -123,3 +123,18 @@ def client(settings, fake_yt):
     with TestClient(app) as c:
         c.post("/api/library/rescan")
         yield c
+
+
+@pytest.fixture
+def fake_downloader(client, music_dir, monkeypatch):
+    dl = client.app.state.downloads
+    calls = []
+
+    def fake(track):
+        calls.append(track.id)
+        dest = dl.folder / f"{track.id.replace(':', '_')}.mp3"
+        shutil.copy(music_dir / "Artist A" / "one.mp3", dest)
+        return str(dest), dest.stat().st_size
+
+    monkeypatch.setattr(dl, "_download_blocking", fake)
+    return calls

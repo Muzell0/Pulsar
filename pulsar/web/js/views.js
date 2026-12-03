@@ -476,6 +476,18 @@ PAGES.settings = async function settings(main, _, alive) {
       </div>` : ""}
     </section>
     <section class="block">
+      <h2>Whisper lyrics</h2>
+      <p>When no lyrics site has a song, Whisper can listen to it on this PC and write timed lyrics. Bigger models hear singing better but take longer. Your graphics card is used if it can be, otherwise the processor.</p>
+      ${st.whisper_installed ? `<div class="chips" style="padding:0">
+        ${[["off", "Off"], ["base", "Fast"], ["small", "Balanced"], ["medium", "Most accurate"]].map(([v, label]) =>
+          `<button class="chip" data-w="${v}" aria-pressed="${st.whisper_model === v}"${lock}>${label}</button>`).join("")}
+      </div>` : `<p><b>Whisper isn't installed.</b> Update Pulsar (or run install.bat again) to add it.</p>`}
+    </section>
+    <section class="block" id="updates-block">
+      <h2>Updates</h2>
+      <div id="update-body"><p>Checking…</p></div>
+    </section>
+    <section class="block">
       <h2>Helpers</h2>
       ${status(st.tools.deno, "YouTube unlocker (Deno) is ready", "YouTube unlocker (Deno) is missing. Reinstall Pulsar, or run: winget install DenoLand.Deno")}
       ${status(st.tools.ffmpeg, "SoundCloud converter (ffmpeg) is ready", "SoundCloud converter (ffmpeg) is missing. SoundCloud songs won't play.")}
@@ -492,11 +504,165 @@ PAGES.settings = async function settings(main, _, alive) {
   $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
+  $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
+  renderUpdates(st.editable, alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
     save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");
   });
 };
+
+// ---------- updates ----------
+async function renderUpdates(editable, alive, refresh = false) {
+  const body = $("#update-body");
+  if (!body) return;
+  const u = refresh ? await attempt(() => post("/api/update/check")) : await api("/api/update").catch(() => null);
+  if (!u || !alive() || !$("#update-body")) return;
+  const version = u.commit ? `You're on version <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
+  if (u.mode === "exe") {
+    body.innerHTML = `<p>This copy was built with build.bat, so it can't update itself. Run <b>install.bat</b> once to get one-click updates from GitHub.</p>`;
+    return;
+  }
+  if (u.mode !== "git") {
+    body.innerHTML = `<p>Install Pulsar with <b>install.bat</b> to get one-click updates from GitHub.</p>`;
+    return;
+  }
+  const checked = u.last_checked ? `Last checked ${new Date(u.last_checked * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
+  if (u.behind > 0) {
+    body.innerHTML = `<p>${version} <b>An update is ready</b> with ${plural(u.behind, "change")}:</p>
+      <ul style="color:var(--haze);margin:0 0 16px;padding-left:20px">${u.incoming.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
+      <div class="settings-row"><button class="pill" id="update-now"${editable ? "" : " disabled"}>Update and restart</button></div>`;
+  } else {
+    body.innerHTML = `<p>${version} ${u.error ? `<br><b>Couldn't check:</b> ${esc(u.error)}` : `You're up to date. ${checked}`}</p>
+      <div class="settings-row"><button class="ghost" id="update-check"${editable ? "" : " disabled"}>Check for updates</button></div>`;
+  }
+  $("#update-check")?.addEventListener("click", () => {
+    body.querySelector("p").insertAdjacentHTML("beforeend", " Checking…");
+    renderUpdates(editable, alive, true);
+  });
+  $("#update-now")?.addEventListener("click", async () => {
+    body.innerHTML = `<p>Updating… this can take a minute if there are new packages.</p>`;
+    const r = await attempt(() => post("/api/update/apply"));
+    if (!r) return renderUpdates(editable, alive);
+    if (!r.will_restart) { toast("Updated. Restart Pulsar to use the new version."); return renderUpdates(editable, alive); }
+    body.innerHTML = `<p>Updated to <code>${esc(r.commit)}</code>. Restarting Pulsar…</p>`;
+    waitForRestart(r.commit);
+  });
+}
+
+function waitForRestart(commit) {
+  const started = Date.now();
+  const poll = async () => {
+    const info = await api("/api/info").catch(() => null);
+    if (info && info.commit === commit) return location.reload();
+    if (Date.now() - started > 60000) return toast("Pulsar is taking a while to restart. Open it again from the Start menu.");
+    setTimeout(poll, 1000);
+  };
+  setTimeout(poll, 2500);
+}
+
+// ---------- lyrics ----------
+let lyricsTimer = null;
+
+PAGES.lyrics = async function lyrics(main, _, alive) {
+  clearInterval(lyricsTimer);
+  const t = ctx.current();
+  if (!t) {
+    main.innerHTML = `<div class="lyrics-page"><div class="lyrics-empty"><h2>Lyrics</h2><p>Play something and its lyrics show up here.</p></div></div>`;
+    return;
+  }
+  const head = (note) => `<header class="lyrics-head">${coverHTML(t.cover)}<div class="meta"><b>${esc(t.title)}</b><span>${note}</span></div>
+    <button class="icon-btn" data-act="lyrics-more" aria-label="Lyrics options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></header>`;
+  const wrap = (inner) => `<div class="lyrics-page">${inner}</div>`;
+  main.innerHTML = wrap(head("Finding lyrics…"));
+
+  let data;
+  try {
+    data = await api("/api/lyrics", { method: "POST", body: store.clean(t) });
+  } catch (e) {
+    if (!alive()) return;
+    main.innerHTML = wrap(head(esc(t.artists.join(", "))) + `<div class="lyrics-empty"><h2>Lyrics didn't load</h2><p>${esc(e.message)}</p></div>`);
+    return;
+  }
+  if (!alive() || ctx.current()?.id !== t.id) return;
+
+  const sourceNote = data.source === "whisper"
+    ? "Made by Whisper on this PC, so a few words may be off"
+    : data.source === "lrclib" ? "Lyrics from LRCLIB" : esc(artists(t));
+  const job = data.job;
+
+  if (data.status === "synced") {
+    main.innerHTML = wrap(head(sourceNote) + `<div class="lyrics" id="lyrics">${data.lines.map((l, i) =>
+      l.text ? `<p class="lyric" data-i="${i}" data-t="${l.t}">${esc(l.text)}</p>` : `<p class="lyric gap" data-i="${i}" data-t="${l.t}"></p>`).join("")}</div>`);
+    followAlong(main, data.lines, alive);
+  } else if (data.status === "plain") {
+    main.innerHTML = wrap(head(`${sourceNote}. These aren't timed.`) + `<div class="lyrics plain">${(data.plain || "").split("\n").map((l) =>
+      `<p class="lyric">${esc(l) || "&nbsp;"}</p>`).join("")}</div>`);
+  } else if (data.status === "instrumental") {
+    main.innerHTML = wrap(head(esc(artists(t))) + `<div class="lyrics-empty"><h2>It's an instrumental</h2><p>No words in this one. Enjoy it.</p></div>`);
+  } else if (job && (job.status === "queued" || job.status === "running")) {
+    const pct = Math.round((job.progress || 0) * 100);
+    main.innerHTML = wrap(head(esc(artists(t))) + `<div class="lyrics-empty"><h2>Whisper is listening</h2>
+      <p>${esc(job.message || "Working")}${pct ? ` (${pct}%)` : ""}. Keep listening, the lyrics show up here when they're ready.</p>
+      <div class="progress"><i style="width:${pct}%"></i></div></div>`);
+    lyricsTimer = setTimeout(() => alive() && ctx.current()?.id === t.id && ctx.go(), 1500);
+  } else {
+    const failed = job?.status === "failed" ? `<p>Last try didn't work: ${esc(job.error)}</p>` : "";
+    const action = data.can_generate
+      ? `<button class="pill" id="make-lyrics">Make lyrics with Whisper</button>`
+      : `<p>Turn on <b>Whisper lyrics</b> in <a href="#/settings"><b>Settings</b></a> and Pulsar can write them by listening to the song.</p>`;
+    main.innerHTML = wrap(head(esc(artists(t))) + `<div class="lyrics-empty"><h2>No lyrics for this one yet</h2>
+      <p>Nobody has added lyrics for this song.${data.can_generate ? " Whisper can listen to it on your PC and write them, with timing. It takes about a minute." : ""}</p>${failed}${action}</div>`);
+    $("#make-lyrics")?.addEventListener("click", () => makeLyrics(t));
+  }
+
+  $("[data-act=lyrics-more]", main)?.addEventListener("click", (e) => ctx.menu(e.currentTarget, [
+    ...(data.can_generate && data.source !== "whisper" ? [{ text: "Wrong lyrics? Make them with Whisper", icon: "i-mic", run: async () => {
+      await attempt(() => api(`/api/lyrics/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
+      makeLyrics(t);
+    } }] : []),
+    { text: "Look them up again", run: async () => {
+      await attempt(() => api(`/api/lyrics/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
+      ctx.go();
+    } },
+  ]));
+};
+
+async function makeLyrics(t) {
+  const r = await attempt(() => post("/api/lyrics/generate", store.clean(t)));
+  if (r) { toast("Whisper is listening to the song"); ctx.go(); }
+}
+
+function followAlong(main, lines, alive) {
+  const box = $("#lyrics", main);
+  const rows = $$(".lyric", box);
+  let current = -1;
+  let userScrolledAt = 0;
+  const holdScroll = () => (userScrolledAt = performance.now());
+  main.addEventListener("wheel", holdScroll, { passive: true });
+  main.addEventListener("touchmove", holdScroll, { passive: true });
+  box.addEventListener("click", (e) => {
+    const p = e.target.closest(".lyric");
+    if (p) { ctx.seek(Number(p.dataset.t)); userScrolledAt = 0; }
+  });
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tick = () => {
+    if (!alive() || !box.isConnected) return clearInterval(lyricsTimer);
+    const pos = ctx.position() + 0.2; // show a line a hair early, like Spotify
+    let i = -1;
+    for (let k = 0; k < lines.length && lines[k].t <= pos; k++) i = k;
+    if (i === current) return;
+    current = i;
+    rows.forEach((r, k) => { r.classList.toggle("now", k === i); r.classList.toggle("past", k < i); });
+    if (i >= 0 && performance.now() - userScrolledAt > 3500) {
+      // Scroll only the main panel (scrollIntoView can nudge the whole window too).
+      const r = rows[i].getBoundingClientRect(), m = main.getBoundingClientRect();
+      main.scrollTo({ top: main.scrollTop + (r.top - m.top) - main.clientHeight / 2 + r.height / 2, behavior: reduce ? "auto" : "smooth" });
+    }
+  };
+  lyricsTimer = setInterval(tick, 150);
+  tick();
+}
 
 // ---------- search ----------
 const searchState = { q: "", kind: "songs", tracks: [] };

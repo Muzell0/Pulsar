@@ -7,21 +7,25 @@ All of them share one queue, and you can move the music between devices mid-song
 
 ## Install on Windows
 
-1. Install Python 3.11 or newer once: `winget install Python.Python.3.11`
-2. Double-click **`build.bat`**. It takes a few minutes the first time, then puts **Pulsar** on your
-   Start menu and desktop.
-3. Open Pulsar. In **Settings**, add your music folders.
+1. Download **`install.bat`** from this repo (or use the copy in any Pulsar zip) and double-click it.
+   It installs Git and Python if you don't have them, downloads Pulsar from GitHub into
+   `%LOCALAPPDATA%\Pulsar\app`, sets everything up, and puts **Pulsar** on your Start menu and desktop.
+   The first time, a GitHub sign-in window may pop up because the repo is private. Sign in once.
+2. Open Pulsar. In **Settings**, add your music folders.
 
-Everything Pulsar needs comes inside the app, including Deno (unlocks YouTube streams) and ffmpeg
-(turns SoundCloud streams into playable files), so there's nothing else to install. The app is
-about 250 MB because of those two helpers.
+**Updates:** Pulsar checks GitHub on its own every few hours. When there's an update, Settings shows
+what's new and an **Update and restart** button. It pulls the new code with git, installs any new
+packages, and restarts itself. No downloading files by hand.
 
-Your settings, library and downloads live in `%APPDATA%\Pulsar`, so rebuilding or updating never
-touches them.
+Everything Pulsar needs is installed with it, including Deno (unlocks YouTube streams), ffmpeg
+(converts SoundCloud streams) and Whisper (writes lyrics). Your settings, library and downloads live
+in `%APPDATA%\Pulsar`, separate from the app, so updates never touch them.
 
 Other ways to run it:
-- `run-app.bat` runs the desktop app straight from the source code (handy while changing things).
+- `run-app.bat` runs the desktop app from a folder you're editing (handy for trying changes).
 - `run.bat` runs Pulsar in your browser instead of its own window.
+- `build.bat` makes a standalone `Pulsar.exe` with no Python needed. That copy can't update itself,
+  so install.bat is the better choice for your own PCs.
 - macOS/Linux: `./run.sh`, or `pip install -r requirements-desktop.txt` then `python -m pulsar.desktop`.
 
 ## Put it on your phone
@@ -45,6 +49,7 @@ lost. Settings can only be changed on the PC itself.
 | SoundCloud | Search SoundCloud, paste track or set links |
 | A local player | Plays your MP3, FLAC, M4A, OGG, Opus and WAV files with their cover art |
 | Offline mode | Download any song, album or playlist. Downloads play with no internet. |
+| Lyrics | Synced lyrics that follow the song (tap a line to jump there). When no lyrics exist, Whisper listens on your PC and writes them. |
 
 **Importing your whole Spotify library.** Spotify's API now needs a Premium developer account and
 only allows five users per app, so Pulsar doesn't log in to Spotify. Instead: request **Account data**
@@ -87,19 +92,29 @@ for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 | `pulsar/sources/` | YouTube, SoundCloud, local files, and the bundled helper lookup |
 | `pulsar/cache.py` | Downloads and the SoundCloud cache |
 | `pulsar/importers.py` | Spotify links, Spotify data export, CSV, and song matching |
+| `pulsar/lyrics.py`, `pulsar/whisper.py` | LRCLIB lookups and Whisper-made lyrics |
+| `pulsar/updater.py`, `install.bat` | Install and one-click updates through git |
 | `pulsar/routes/` | The API (player, library, settings, streaming) |
 | `pulsar/web/` | The app UI (plain HTML/CSS/JS modules, no build step) |
 | `pulsar/desktop.py` | The desktop window and tray icon |
 | `pulsar.spec`, `build.bat` | Packaging into Pulsar.exe |
 | `tests/` | `python -m pytest` (no internet needed) |
 
+## Lyrics
+
+Lyrics come from [LRCLIB](https://lrclib.net), a free open lyrics database with timestamps. When it
+has nothing for a song, the lyrics view offers **Make lyrics with Whisper**: Whisper listens to the
+song on your PC (graphics card if possible, otherwise the processor) and writes timed lines in about a
+minute. Pick Fast, Balanced or Most accurate in Settings; the model downloads once the first time.
+Wrong lyrics? The lyrics menu can throw them away and have Whisper redo them.
+
 ## When YouTube breaks something
 
-YouTube changes things every few weeks. Almost every fix is updating yt-dlp and rebuilding:
+YouTube changes things every few weeks. Most fixes are a newer yt-dlp, which arrives as a normal
+Pulsar update. If you need it before then, from the app folder:
 
 ```
-.build-venv\Scripts\python -m pip install -U "yt-dlp[default]" ytmusicapi
-build.bat
+.venv\Scripts\python -m pip install -U "yt-dlp[default]" ytmusicapi
 ```
 
 ## Notes
