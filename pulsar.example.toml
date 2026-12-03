@@ -1,0 +1,20 @@
+# Copy this file to pulsar.toml and edit it. Everything here is optional.
+
+# Where your music files live. Subfolders are included.
+music_dirs = ["~/Music"]
+# music_dirs = ["C:/Users/angelo/Music", "D:/FLAC"]
+
+# 127.0.0.1 = only this computer can open Pulsar.
+# 0.0.0.0   = other devices (your phone over Tailscale or Wi-Fi) can too. Set a token first.
+host = "127.0.0.1"
+port = 8765
+
+# Shared secret for other devices. Open http://<this-pc>:8765/?token=<token> once on a device
+# and it's remembered there. Leave empty when host is 127.0.0.1.
+token = ""
+
+# "compat" = AAC streams that play everywhere, iPhone included. "best" = highest bitrate (usually Opus).
+audio_quality = "compat"
+
+# Database and cache folder (relative to this file).
+data_dir = "data"

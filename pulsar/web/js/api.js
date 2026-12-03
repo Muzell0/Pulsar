@@ -1,0 +1,82 @@
+// Talking to the Pulsar server: JSON calls, the live event stream, auth.
+
+const TOKEN_KEY = "pulsar.token";
+const CLIENT_KEY = "pulsar.client";
+const NAME_KEY = "pulsar.deviceName";
+
+// A token in the URL (?token=...) is saved once, then removed from the address bar.
+(() => {
+  const url = new URL(location.href);
+  const t = url.searchParams.get("token");
+  if (t) {
+    localStorage.setItem(TOKEN_KEY, t);
+    url.searchParams.delete("token");
+    history.replaceState(null, "", url);
+  }
+})();
+
+export const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
+export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
+
+// One id per tab (sessionStorage survives reloads but not duplicating the tab state across tabs).
+export const clientId = (() => {
+  let id = sessionStorage.getItem(CLIENT_KEY);
+  if (!id) {
+    id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+    sessionStorage.setItem(CLIENT_KEY, id);
+  }
+  return id;
+})();
+
+export const deviceName = (() => {
+  const saved = localStorage.getItem(NAME_KEY);
+  if (saved) return saved;
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua)) return "iPad";
+  if (/Android/.test(ua)) return "Android phone";
+  if (/Windows/.test(ua)) return "Windows PC";
+  if (/Mac OS X/.test(ua)) return "Mac";
+  if (/Linux/.test(ua)) return "Linux PC";
+  return "Browser";
+})();
+
+export class ApiError extends Error {}
+
+export async function api(path, { method = "GET", body } = {}) {
+  const headers = { "X-Pulsar-Client": clientId };
+  const token = getToken();
+  if (token) headers["X-Pulsar-Token"] = token;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET" && body === undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (res.status === 401) {
+    window.dispatchEvent(new Event("pulsar:locked"));
+    throw new ApiError("Pulsar is locked. Enter the token to continue.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
+    throw new ApiError(detail);
+  }
+  return data;
+}
+
+export const post = (path, body) => api(path, { method: "POST", body });
+
+export function streamUrl(trackId) {
+  const t = getToken();
+  return `/api/stream/${encodeURIComponent(trackId)}` + (t ? `?token=${encodeURIComponent(t)}` : "");
+}
+
+// Live updates. EventSource reconnects on its own after drops.
+export function connectEvents(onMessage, onStatus) {
+  const params = new URLSearchParams({ client: clientId, name: deviceName });
+  const t = getToken();
+  if (t) params.set("token", t);
+  const es = new EventSource(`/api/events?${params}`);
+  es.onmessage = (e) => onMessage(JSON.parse(e.data));
+  es.onopen = () => onStatus?.(true);
+  es.onerror = () => onStatus?.(false);
+  return es;
+}

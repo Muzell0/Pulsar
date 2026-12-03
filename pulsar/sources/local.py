@@ -1,0 +1,132 @@
+"""Local audio files: scan folders, read tags, pull out cover art.
+
+The scan is incremental: files whose modified-time hasn't changed are skipped,
+files that disappeared are dropped from the index.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+from pathlib import Path
+
+import mutagen
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3
+from mutagen.mp4 import MP4
+
+from ..db import Database
+
+log = logging.getLogger("pulsar.local")
+
+AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav"}
+FOLDER_COVERS = ("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "album.jpg")
+
+MIME = {
+    ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4", ".aac": "audio/aac",
+    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+}
+
+
+def track_id_for(path: Path) -> str:
+    digest = hashlib.sha1(str(path.resolve()).encode("utf-8")).hexdigest()[:16]
+    return f"local:{digest}"
+
+
+def scan(db: Database, music_dirs: list[Path]) -> dict:
+    """Index every audio file under music_dirs. Returns a small report."""
+    known = db.local_mtimes()
+    seen: set[str] = set()
+    rows: list[dict] = []
+    failed = 0
+
+    for root in music_dirs:
+        if not root.is_dir():
+            log.warning("Music folder not found, skipping: %s", root)
+            continue
+        for path in root.rglob("*"):
+            if path.suffix.lower() not in AUDIO_EXTS or not path.is_file():
+                continue
+            key = str(path.resolve())
+            seen.add(key)
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if known.get(key) == mtime:
+                continue
+            try:
+                rows.append(read_tags(path, mtime))
+            except Exception as e:  # a single broken file should never stop the scan
+                failed += 1
+                log.debug("Could not read %s: %s", path, e)
+            if len(rows) >= 200:
+                db.upsert_local(rows)
+                rows.clear()
+
+    db.upsert_local(rows)
+    gone = [p for p in known if p not in seen]
+    db.delete_local_paths(gone)
+    report = {"total": db.local_count(), "removed": len(gone), "unreadable": failed}
+    log.info("Library scan done: %s", report)
+    return report
+
+
+def read_tags(path: Path, mtime: float) -> dict:
+    audio = mutagen.File(path, easy=True)
+    tags = (audio.tags if audio is not None else None) or {}
+
+    def first(key: str) -> str | None:
+        v = tags.get(key)
+        return str(v[0]).strip() if v else None
+
+    artists: list[str] = []
+    for a in tags.get("artist", []) or []:
+        artists += [x.strip() for x in str(a).replace(";", "/").split("/") if x.strip()]
+
+    return {
+        "id": track_id_for(path),
+        "path": str(path.resolve()),
+        "mtime": mtime,
+        "title": first("title") or path.stem,
+        "artists": artists,
+        "album": first("album"),
+        "duration": float(audio.info.length) if audio is not None and audio.info else None,
+        "has_cover": int(find_cover(path) is not None),
+    }
+
+
+def find_cover(path: Path) -> tuple[bytes, str] | None:
+    """Embedded art first, then a cover image sitting in the same folder."""
+    try:
+        art = _embedded_cover(path)
+        if art:
+            return art
+    except Exception:
+        pass
+    for name in FOLDER_COVERS:
+        p = path.parent / name
+        if p.is_file():
+            return p.read_bytes(), "image/png" if p.suffix == ".png" else "image/jpeg"
+    return None
+
+
+def _embedded_cover(path: Path) -> tuple[bytes, str] | None:
+    ext = path.suffix.lower()
+    if ext == ".mp3":
+        tags = ID3(path)
+        for frame in tags.getall("APIC"):
+            return frame.data, frame.mime or "image/jpeg"
+    elif ext == ".flac":
+        pics = FLAC(path).pictures
+        if pics:
+            return pics[0].data, pics[0].mime or "image/jpeg"
+    elif ext in (".m4a", ".aac"):
+        covr = (MP4(path).tags or {}).get("covr")
+        if covr:
+            fmt = getattr(covr[0], "imageformat", 13)
+            return bytes(covr[0]), "image/png" if fmt == 14 else "image/jpeg"
+    return None
+
+
+def mime_for(path: str) -> str:
+    return MIME.get(Path(path).suffix.lower(), "application/octet-stream")

@@ -1,0 +1,341 @@
+"""JSON API: search, library, likes, player control, live events.
+
+Every player command accepts an optional `X-Pulsar-Client` header so Pulsar
+knows which device asked. Requests without it (Stella, scripts, curl) still
+work and play on the most recently opened Pulsar tab.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from ..models import Track
+from ..sources import local
+from ..sources.youtube import SourceError
+
+router = APIRouter(prefix="/api")
+
+
+def _state(request: Request):
+    return request.app.state
+
+
+# ---- search & discovery ------------------------------------------------------
+@router.get("/search")
+async def search(request: Request, q: str = Query(min_length=1, max_length=200), kind: str = "songs"):
+    try:
+        tracks = await _state(request).youtube.search(q, kind=kind)
+    except SourceError as e:
+        raise HTTPException(502, str(e))
+    return {"tracks": _with_likes(request, tracks)}
+
+
+@router.get("/radio/{track_id}")
+async def radio(track_id: str, request: Request):
+    try:
+        tracks = await _state(request).youtube.radio(track_id)
+    except SourceError as e:
+        raise HTTPException(502, str(e))
+    return {"tracks": _with_likes(request, tracks)}
+
+
+# ---- library -----------------------------------------------------------------
+@router.get("/library")
+def library(request: Request, q: str = "", limit: int = Query(500, le=5000), offset: int = 0):
+    db = _state(request).db
+    return {"tracks": _with_likes(request, db.local_tracks(q, limit, offset)), "total": db.local_count()}
+
+
+@router.post("/library/rescan")
+async def rescan(request: Request):
+    st = _state(request)
+    report = await asyncio.to_thread(local.scan, st.db, st.settings.music_dirs)
+    return report
+
+
+@router.get("/likes")
+def likes(request: Request):
+    return {"tracks": _with_likes(request, _state(request).db.likes())}
+
+
+@router.put("/likes")
+def like(track: Track, request: Request):
+    _state(request).db.like(track)
+    return {"ok": True}
+
+
+@router.delete("/likes/{track_id}")
+def unlike(track_id: str, request: Request):
+    _state(request).db.unlike(track_id)
+    return {"ok": True}
+
+
+@router.get("/recent")
+def recent(request: Request, limit: int = Query(50, le=500)):
+    return {"tracks": _with_likes(request, _state(request).db.recent(limit))}
+
+
+def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
+    liked = _state(request).db.liked_ids()
+    return [{**t.model_dump(), "liked": t.id in liked} for t in tracks]
+
+
+# ---- player ------------------------------------------------------------------
+class PlayBody(BaseModel):
+    tracks: list[Track] = Field(min_length=1, max_length=2000)
+    start: int = 0
+
+
+class TracksBody(BaseModel):
+    tracks: list[Track] = Field(min_length=1, max_length=2000)
+
+
+class IndexBody(BaseModel):
+    index: int
+
+
+class MoveBody(BaseModel):
+    src: int
+    dst: int
+
+
+class ValueBody(BaseModel):
+    value: float
+
+
+class RepeatBody(BaseModel):
+    mode: str
+
+
+class ReportBody(BaseModel):
+    position: float
+    playing: bool
+
+
+Client = Header(default=None, alias="X-Pulsar-Client")
+
+
+def _run(fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+    except (IndexError, ValueError, KeyError) as e:
+        raise HTTPException(400, str(e).strip("'\""))
+
+
+@router.get("/player")
+def player_state(request: Request):
+    return _state(request).player.snapshot()
+
+
+@router.post("/player/play")
+def play(body: PlayBody, request: Request, client: str | None = Client):
+    _run(_state(request).player.play, body.tracks, body.start, requester=client)
+    return _ack(request)
+
+
+@router.post("/player/next-up")
+def play_next(body: TracksBody, request: Request, client: str | None = Client):
+    _run(_state(request).player.play_next, body.tracks, requester=client)
+    return _ack(request)
+
+
+@router.post("/player/add")
+def add(body: TracksBody, request: Request, client: str | None = Client):
+    _run(_state(request).player.add, body.tracks, requester=client)
+    return _ack(request)
+
+
+@router.post("/player/jump")
+def jump(body: IndexBody, request: Request, client: str | None = Client):
+    _run(_state(request).player.jump, body.index, requester=client)
+    return _ack(request)
+
+
+@router.post("/player/remove")
+def remove(body: IndexBody, request: Request):
+    _run(_state(request).player.remove, body.index)
+    return _ack(request)
+
+
+@router.post("/player/move")
+def move(body: MoveBody, request: Request):
+    _run(_state(request).player.move, body.src, body.dst)
+    return _ack(request)
+
+
+@router.post("/player/clear")
+def clear(request: Request):
+    _state(request).player.clear()
+    return _ack(request)
+
+
+@router.post("/player/shuffle")
+def shuffle(request: Request):
+    _state(request).player.shuffle_upcoming()
+    return _ack(request)
+
+
+@router.post("/player/seek")
+def seek(body: ValueBody, request: Request):
+    _state(request).player.seek(body.value)
+    return _ack(request)
+
+
+@router.post("/player/volume")
+def volume(body: ValueBody, request: Request):
+    _state(request).player.set_volume(body.value)
+    return _ack(request)
+
+
+@router.post("/player/repeat")
+def repeat(body: RepeatBody, request: Request):
+    _run(_state(request).player.set_repeat, body.mode)
+    return _ack(request)
+
+
+class OutputBody(BaseModel):
+    client: str | None = None  # which device should play; defaults to the one asking
+
+
+@router.post("/player/output")
+def output(request: Request, body: OutputBody | None = None, client: str | None = Client):
+    target = (body.client if body else None) or client
+    if not target:
+        raise HTTPException(400, "Say which device should play (client id)")
+    _run(_state(request).player.set_output, target)
+    return _ack(request)
+
+
+@router.post("/player/report")
+def report(body: ReportBody, request: Request, client: str | None = Client):
+    if client:
+        _state(request).player.report(client, body.position, body.playing)
+    return {"ok": True}
+
+
+@router.post("/player/ended")
+def ended(request: Request, client: str | None = Client):
+    if client:
+        _state(request).player.ended(client)
+    return {"ok": True}
+
+
+# Must stay below every other /player/<name> route, since it matches any name.
+@router.post("/player/{action}")
+def transport(action: str, request: Request, client: str | None = Client):
+    p = _state(request).player
+    actions = {
+        "toggle": lambda: p.toggle(client),
+        "pause": p.pause,
+        "resume": lambda: p.resume(client),
+        "next": lambda: p.next(client),
+        "previous": p.previous,
+    }
+    if action not in actions:
+        raise HTTPException(404, f"Unknown action: {action}")
+    actions[action]()
+    return _ack(request)
+
+
+def _ack(request: Request) -> dict:
+    p = _state(request).player
+    return {"ok": True, "has_output": p.output is not None, "version": p.version}
+
+
+# ---- the Stella-friendly endpoints --------------------------------------------
+class QueryBody(BaseModel):
+    query: str = Field(min_length=1, max_length=200)
+    mode: str = "now"  # now | next | queue
+    radio: bool = False  # keep going with similar songs afterwards
+
+
+@router.post("/play-query")
+async def play_query(body: QueryBody, request: Request, client: str | None = Client):
+    """One call from a voice assistant: 'play <anything>'."""
+    st = _state(request)
+    try:
+        hits = await st.youtube.search(body.query, limit=5)
+    except SourceError as e:
+        raise HTTPException(502, str(e))
+    if not hits:
+        raise HTTPException(404, f"Couldn't find anything for '{body.query}'")
+    top = hits[0]
+    tracks = [top]
+    if body.radio:
+        try:
+            tracks += await st.youtube.radio(top.id)
+        except SourceError:
+            pass
+    p = st.player
+    if body.mode == "next":
+        p.play_next(tracks, requester=client)
+    elif body.mode == "queue":
+        p.add(tracks, requester=client)
+    else:
+        p.play(tracks, requester=client)
+    return {
+        "ok": True,
+        "track": top.model_dump(),
+        "queued": len(tracks),
+        "has_output": p.output is not None,
+        "say": _say(top, body.mode, p.output is not None),
+    }
+
+
+@router.get("/now-playing")
+def now_playing(request: Request):
+    p = _state(request).player
+    t = p.current
+    if not t:
+        return {"playing": False, "say": "Nothing's playing right now."}
+    verb = "Playing" if p.playing else "Paused on"
+    return {"playing": p.playing, "track": t.model_dump(), "say": f"{verb} {t.title} by {t.artist_line}."}
+
+
+def _say(t: Track, mode: str, has_output: bool) -> str:
+    if not has_output:
+        return f"Queued {t.title}, but no Pulsar tab is open to play it."
+    return {
+        "next": f"{t.title} by {t.artist_line} is up next.",
+        "queue": f"Added {t.title} by {t.artist_line} to the queue.",
+    }.get(mode, f"Playing {t.title} by {t.artist_line}.")
+
+
+# ---- live events (Server-Sent Events) -----------------------------------------
+@router.get("/events")
+async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60)):
+    player = _state(request).player
+    client = client[:64] or uuid.uuid4().hex
+    c = player.connect(client, name)
+
+    async def gen():
+        try:
+            yield _sse({"type": "hello", "client": c.id, "state": player.snapshot()})
+            while True:
+                try:
+                    msg = await asyncio.wait_for(c.queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    if await request.is_disconnected():
+                        break
+                    yield ": ping\n\n"
+                    continue
+                if msg.get("type") == "replaced":
+                    break
+                yield _sse(msg)
+        finally:
+            player.disconnect(c)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+def _sse(msg: dict) -> str:
+    return f"data: {json.dumps(msg, separators=(',', ':'))}\n\n"

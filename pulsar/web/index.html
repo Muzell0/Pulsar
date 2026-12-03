@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14112b">
+  <title>Pulsar</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div class="app" data-view="search">
+    <nav class="rail" aria-label="Sections">
+      <div class="brand" aria-hidden="true">
+        <svg viewBox="0 0 32 32" class="brand-mark"><use href="#i-pulsar"/></svg>
+        <span>Pulsar</span>
+      </div>
+      <button class="nav-btn" data-go="search" aria-current="page"><svg><use href="#i-search"/></svg><span>Search</span></button>
+      <button class="nav-btn" data-go="library"><svg><use href="#i-folder"/></svg><span>Library</span></button>
+      <button class="nav-btn" data-go="liked"><svg><use href="#i-heart"/></svg><span>Liked</span></button>
+      <button class="nav-btn" data-go="recent"><svg><use href="#i-clock"/></svg><span>Recent</span></button>
+      <button class="nav-btn only-narrow" data-go="now"><svg><use href="#i-pulsar"/></svg><span>Playing</span></button>
+    </nav>
+
+    <main class="view" id="view">
+      <section class="pane" data-pane="search">
+        <form class="search" id="search-form" role="search">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="search-input" type="search" placeholder="Songs, artists, albums" autocomplete="off" aria-label="Search YouTube Music">
+          <div class="seg" role="radiogroup" aria-label="Search for">
+            <button type="button" role="radio" aria-checked="true" data-kind="songs">Songs</button>
+            <button type="button" role="radio" aria-checked="false" data-kind="videos">Videos</button>
+          </div>
+        </form>
+        <div class="list" data-list="search">
+          <p class="empty">Search YouTube Music. Press <kbd>/</kbd> from anywhere to jump here.</p>
+        </div>
+      </section>
+
+      <section class="pane" data-pane="library" hidden>
+        <header class="pane-head">
+          <h1>Library</h1>
+          <input id="library-filter" type="search" placeholder="Filter your files" aria-label="Filter library">
+          <button class="ghost" id="rescan">Rescan folders</button>
+        </header>
+        <div class="list" data-list="library"></div>
+      </section>
+
+      <section class="pane" data-pane="liked" hidden>
+        <header class="pane-head"><h1>Liked</h1><button class="ghost" id="play-liked">Play all</button></header>
+        <div class="list" data-list="liked"></div>
+      </section>
+
+      <section class="pane" data-pane="recent" hidden>
+        <header class="pane-head"><h1>Recent</h1></header>
+        <div class="list" data-list="recent"></div>
+      </section>
+    </main>
+
+    <aside class="np" aria-label="Now playing">
+      <div class="orb" id="orb">
+        <div class="beam" aria-hidden="true"></div>
+        <img class="orb-art" id="np-art" alt="" hidden>
+        <div class="orb-blank" id="np-blank" aria-hidden="true"><svg><use href="#i-pulsar"/></svg></div>
+      </div>
+      <div class="np-meta">
+        <h2 class="np-title" id="np-title">Nothing playing</h2>
+        <p class="np-artist" id="np-artist">Pick a song to start</p>
+      </div>
+      <div class="np-actions">
+        <button class="icon-btn" id="np-like" aria-label="Like" aria-pressed="false" disabled><svg><use href="#i-heart"/></svg></button>
+        <button class="icon-btn" id="np-radio" aria-label="Start radio from this song" title="Start radio from this song" disabled><svg><use href="#i-radio"/></svg></button>
+      </div>
+      <div class="queue-head">
+        <h3>Up next</h3>
+        <button class="ghost small" id="q-shuffle">Shuffle</button>
+        <button class="ghost small" id="q-clear">Clear</button>
+      </div>
+      <ol class="queue" id="queue"></ol>
+    </aside>
+
+    <footer class="bar">
+      <div class="bar-track">
+        <img id="bar-art" alt="" hidden>
+        <div class="bar-text"><b id="bar-title">Nothing playing</b><span id="bar-artist"></span></div>
+      </div>
+      <div class="transport">
+        <div class="buttons">
+          <button class="icon-btn" id="btn-repeat" aria-label="Repeat: off" data-mode="off"><svg><use href="#i-repeat"/></svg><i class="one">1</i></button>
+          <button class="icon-btn" id="btn-prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
+          <button class="play-btn" id="btn-play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+          <button class="icon-btn" id="btn-next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+          <button class="icon-btn" id="btn-device" aria-label="Choose speaker" aria-haspopup="menu"><svg><use href="#i-speaker"/></svg></button>
+        </div>
+        <div class="seek">
+          <span id="t-pos">0:00</span>
+          <input type="range" id="seek" min="0" max="1" step="0.1" value="0" aria-label="Seek">
+          <span id="t-dur">0:00</span>
+        </div>
+      </div>
+      <div class="bar-side">
+        <span class="device-line" id="device-line">No speaker yet</span>
+        <label class="vol"><svg aria-hidden="true"><use href="#i-volume"/></svg><input type="range" id="volume" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></label>
+      </div>
+    </footer>
+  </div>
+
+  <div class="menu" id="menu" role="menu" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <button class="unlock" id="unlock" hidden>Pulsar wants to play on this device. Click to allow sound.</button>
+
+  <dialog id="token-dialog">
+    <form method="dialog" id="token-form">
+      <h2>This Pulsar is locked</h2>
+      <p>Enter the token from <code>pulsar.toml</code> on the computer running Pulsar.</p>
+      <input id="token-input" type="password" autocomplete="current-password" required aria-label="Token">
+      <button class="play-btn wide" value="ok">Unlock</button>
+    </form>
+  </dialog>
+
+  <audio id="audio" preload="auto"></audio>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-pulsar" viewBox="0 0 32 32"><circle cx="16" cy="16" r="5" fill="currentColor"/><path d="M16 1v8M16 23v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9-9.3C1.9 7.2 4.3 4 7.6 4c2 0 3.4 1.1 4.4 2.6C13 5.1 14.4 4 16.4 4c3.3 0 5.7 3.2 4.6 6.7-1.5 4.7-9 9.3-9 9.3z" fill="var(--heart-fill, none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 6.2v11.6a.9.9 0 0 0 1.4.75L15 12.75a.9.9 0 0 0 0-1.5L6.4 5.45A.9.9 0 0 0 5 6.2z" fill="currentColor"/><rect x="16.5" y="5" width="2.6" height="14" rx="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 6.2v11.6a.9.9 0 0 1-1.4.75L9 12.75a.9.9 0 0 1 0-1.5l8.6-5.8A.9.9 0 0 1 19 6.2z" fill="currentColor"/><rect x="4.9" y="5" width="2.6" height="14" rx="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 3.5 20 6.5l-3 3M4 11.5v-1a4 4 0 0 1 4-4h12M7 20.5l-3-3 3-3M20 12.5v1a4 4 0 0 1-4 4H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><rect x="5.5" y="2.5" width="13" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="14.5" r="3.3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="7" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18.5" cy="12" r="1.8" fill="currentColor"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </svg>
+</body>
+</html>
