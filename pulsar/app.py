@@ -87,7 +87,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     @app.middleware("http")
     async def require_token(request: Request, call_next):
         from_this_pc = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
-        if settings.token and request.url.path.startswith("/api") and not from_this_pc:
+        # /api/pair checks its own 6-digit code instead of the token.
+        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair":
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(api.router)
     app.include_router(library.router)
     app.include_router(settings_routes.router)
+    app.include_router(settings_routes.pair_router)
     app.include_router(update.router)
     app.include_router(lyrics_routes.router)
     app.include_router(spotify_routes.router)

@@ -19,8 +19,9 @@ packages, and restarts itself. Or switch on **Install updates automatically when
 No downloading files by hand.
 
 Everything Pulsar needs is installed with it, including Deno (unlocks YouTube streams), ffmpeg
-(converts SoundCloud streams) and Whisper (writes lyrics). Your settings, library and downloads live
-in `%APPDATA%\Pulsar`, separate from the app, so updates never touch them.
+(converts SoundCloud streams) and Whisper (writes lyrics). Your settings (`pulsar.toml`) and your
+library, downloads and Spotify login (`data\`) sit in the app folder, `%LOCALAPPDATA%\Pulsar\app`.
+Git is told to ignore them, so updates never touch them. Settings shows the exact paths at the bottom.
 
 Other ways to run it:
 - `run-app.bat` runs the desktop app from a folder you're editing (handy for trying changes).
@@ -35,6 +36,8 @@ Other ways to run it:
 2. Scan the QR code with your phone's camera. It works over home Wi-Fi, or anywhere with Tailscale
    on both devices.
 3. On iPhone: **Share**, then **Add to Home Screen**. Pulsar now opens full-screen with its own icon.
+   If any device asks for a code, type the 6-digit code shown under the QR code in Settings (it works
+   once and lasts 10 minutes).
 
 The phone can be a remote (music plays on the PC) or the speaker: tap the speaker button in the
 player bar and pick a device. **Sign out other devices** in Settings makes a new code if a phone gets

@@ -492,6 +492,7 @@ PAGES.settings = async function settings(main, _, alive) {
         <img src="/api/settings/pair.svg?${Date.now()}" alt="QR code to open Pulsar on your phone">
         <div>
           <p>Scan this with your phone's camera. On iPhone, tap <b>Share</b> then <b>Add to Home Screen</b> to get the Pulsar app icon.</p>
+          ${st.pair_code ? `<p>If a device asks for a code, type <b style="font:700 22px var(--display);letter-spacing:.12em;color:var(--star)">${esc(st.pair_code.slice(0, 3))} ${esc(st.pair_code.slice(3))}</b> <span style="font-size:13px">(works once, for 10 minutes)</span></p>` : ""}
           <p>Or open <code>${esc(st.pair_url)}</code></p>
           <button class="ghost small" id="new-token">Sign out other devices</button>
         </div>

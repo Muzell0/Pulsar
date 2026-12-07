@@ -297,8 +297,21 @@ function onEvent(msg) {
 
 window.addEventListener("pulsar:locked", async () => {
   if ($("#prompt-dialog").open) return;
-  const t = await ask({ title: "This Pulsar is locked", text: "Enter the token from pulsar.toml on the computer running Pulsar.", value: "", ok: "Unlock" });
-  if (t) { setToken(t); location.reload(); }
+  let note = "On your PC, open Pulsar's Settings. Under \"Your phone and other devices\" there's a 6-digit code. Type it here.";
+  for (;;) {
+    const v = await ask({ title: "Connect this device", text: note, value: "", ok: "Connect", placeholder: "6-digit code" });
+    if (!v) return;
+    const code = v.replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) { setToken(v.trim()); return location.reload(); } // a full token works too
+    try {
+      const res = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const data = await res.json();
+      if (res.ok) { setToken(data.token); return location.reload(); }
+      note = data.detail || "That code didn't work.";
+    } catch {
+      note = "Couldn't reach Pulsar. Is your PC on with Pulsar open?";
+    }
+  }
 });
 
 let wasDown = false;

@@ -9,6 +9,7 @@ import asyncio
 import io
 import secrets
 import socket
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -55,6 +56,19 @@ def _pair_url(request: Request) -> str | None:
     return f"http://{ips[0]}:{st.port}/?token={st.token}#/home"
 
 
+PAIR_CODE_LIFETIME = 10 * 60
+PAIR_MAX_TRIES = 5
+
+
+def pair_code(app_state) -> dict:
+    """A short code phones can type instead of the long token. Lasts 10 minutes."""
+    p = getattr(app_state, "pairing", None)
+    if not p or p["expires"] < time.time() or p["tries"] >= PAIR_MAX_TRIES:
+        p = {"code": f"{secrets.randbelow(1_000_000):06d}", "expires": time.time() + PAIR_CODE_LIFETIME, "tries": 0}
+        app_state.pairing = p
+    return p
+
+
 @router.get("")
 def get_settings(request: Request):
     st = request.app.state.settings
@@ -71,6 +85,7 @@ def get_settings(request: Request):
         "config_path": str(st.path) if here and st.path else None,
         "data_dir": str(st.data_dir) if here else None,
         "pair_url": _pair_url(request) if here else None,
+        "pair_code": pair_code(request.app.state)["code"] if here and st.shared else None,
         "addresses": _addresses() if here else [],
         "listening_on": request.app.state.listening_on,
         "tools": {k: bool(v) for k, v in tools.status().items()},
@@ -141,3 +156,41 @@ def pair_qr(request: Request):
     buf = io.BytesIO()
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+pair_router = APIRouter()
+
+
+class PairIn(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+
+
+@pair_router.post("/api/pair")
+def pair(body: PairIn, request: Request):
+    """Trade the 6-digit code from Settings for this Pulsar's token. Works without the token."""
+    st = request.app.state.settings
+    p = getattr(request.app.state, "pairing", None)
+    if not st.shared or not st.token or not p or p["expires"] < time.time() or p["tries"] >= PAIR_MAX_TRIES:
+        raise HTTPException(403, "That code expired. Open Settings on your PC for a fresh one.")
+    if not secrets.compare_digest(body.code, p["code"]):
+        p["tries"] += 1
+        left = PAIR_MAX_TRIES - p["tries"]
+        raise HTTPException(403, f"Wrong code. {left} tries left." if left else "Too many wrong tries. Open Settings on your PC for a new code.")
+    p["tries"] = PAIR_MAX_TRIES  # one use only
+    return {"token": st.token}
+
+
+@pair_router.get("/manifest.webmanifest")
+def manifest(request: Request, token: str = ""):
+    """The home-screen app's manifest. With the right token, the icon opens Pulsar already unlocked
+    (iPhone home-screen apps don't share Safari's storage)."""
+    import json
+    from pathlib import Path
+
+    from fastapi.responses import JSONResponse
+
+    data = json.loads((Path(__file__).resolve().parent.parent / "web" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    st = request.app.state.settings
+    if token and st.token and secrets.compare_digest(token, st.token):
+        data["start_url"] = f"./?token={token}#/home"
+    return JSONResponse(data, media_type="application/manifest+json", headers={"Cache-Control": "no-store"})

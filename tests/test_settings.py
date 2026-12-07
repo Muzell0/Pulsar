@@ -38,3 +38,47 @@ def test_this_computer_never_needs_the_token(client, settings):
     remote = TestClient(client.app, client=("100.64.0.7", 50000))
     r = remote.put("/api/settings", json={"audio_quality": "best"}, headers={"X-Pulsar-Token": "secret-token"})
     assert r.status_code == 403
+
+
+def test_phone_pairing_with_code(client, settings):
+    local = TestClient(client.app, client=("127.0.0.1", 50000))
+    phone = TestClient(client.app, client=("192.168.1.50", 50000))
+    # no sharing yet: no code, pairing refused
+    assert local.get("/api/settings").json()["pair_code"] is None
+    assert phone.post("/api/pair", json={"code": "123456"}).status_code == 403
+
+    local.put("/api/settings", json={"share": True})
+    code = local.get("/api/settings").json()["pair_code"]
+    assert len(code) == 6 and code.isdigit()
+    assert phone.get("/api/settings").status_code == 401  # a phone can't even read settings without the token
+    assert phone.get("/api/player").status_code == 401
+
+    wrong = "000000" if code != "000000" else "111111"
+    r = phone.post("/api/pair", json={"code": wrong})
+    assert r.status_code == 403 and "4 tries left" in r.json()["detail"]
+    token = phone.post("/api/pair", json={"code": code}).json()["token"]
+    assert token == settings.token
+    assert phone.get("/api/player", headers={"X-Pulsar-Token": token}).status_code == 200
+    # one use only
+    assert phone.post("/api/pair", json={"code": code}).status_code == 403
+
+
+def test_pair_code_locks_after_five_misses(client):
+    local = TestClient(client.app, client=("127.0.0.1", 50000))
+    phone = TestClient(client.app, client=("192.168.1.50", 50000))
+    local.put("/api/settings", json={"share": True})
+    code = local.get("/api/settings").json()["pair_code"]
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        phone.post("/api/pair", json={"code": wrong})
+    assert phone.post("/api/pair", json={"code": code}).status_code == 403  # burned, guessing is pointless
+    fresh = local.get("/api/settings").json()["pair_code"]
+    assert phone.post("/api/pair", json={"code": fresh}).status_code == 200  # the PC hands out a new one
+
+
+def test_manifest_opens_home_screen_app_unlocked(client, settings):
+    plain = client.get("/manifest.webmanifest").json()
+    assert plain["start_url"] == "./#/home" and plain["name"] == "Pulsar"
+    settings.token = "tok-123"
+    assert client.get("/manifest.webmanifest?token=wrong").json()["start_url"] == "./#/home"
+    assert client.get("/manifest.webmanifest?token=tok-123").json()["start_url"] == "./?token=tok-123#/home"

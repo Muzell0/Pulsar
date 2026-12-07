@@ -16,6 +16,14 @@ const NAME_KEY = "pulsar.deviceName";
 })();
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
+
+// iPhone home-screen apps don't share Safari's storage, so the icon has to open
+// Pulsar with the token in its address. Point the manifest at a copy that does.
+(() => {
+  const t = getToken();
+  const link = document.querySelector('link[rel="manifest"]');
+  if (t && link) link.href = `manifest.webmanifest?token=${encodeURIComponent(t)}`;
+})();
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
 
 // One id per tab (sessionStorage survives reloads but not duplicating the tab state across tabs).
