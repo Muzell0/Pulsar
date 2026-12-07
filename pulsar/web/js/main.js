@@ -496,13 +496,65 @@ window.addEventListener("pulsar:locked", async () => {
   }
 });
 
+// ---------- update button (top right, only on the computer running Pulsar) ----------
+const upBtn = $("#btn-update");
+let update = null;
+function drawUpdate() {
+  const n = update?.behind ?? 0;
+  upBtn.classList.toggle("ready", n > 0);
+  const label = n > 0 ? `Update ready (${n} change${n === 1 ? "" : "s"})` : "Check for updates";
+  upBtn.title = label;
+  upBtn.setAttribute("aria-label", label);
+}
+async function refreshUpdate(check = false) {
+  const u = await (check ? post("/api/update/check") : api("/api/update")).catch(() => null);
+  if (u) { update = u; drawUpdate(); }
+  return u;
+}
+window.addEventListener("pulsar:update", (e) => { update = e.detail; drawUpdate(); });
+async function installUpdate() {
+  upBtn.classList.add("busy");
+  toast("Updating Pulsar. It restarts itself in a moment.");
+  const r = await views.applyUpdate();
+  if (r?.will_restart) return; // the page reloads when the new version is up
+  upBtn.classList.remove("busy");
+  refreshUpdate();
+}
+upBtn.addEventListener("click", async () => {
+  if (!(update?.behind > 0)) {
+    upBtn.classList.add("busy");
+    const u = await refreshUpdate(true);
+    upBtn.classList.remove("busy");
+    if (!u) return toast("Couldn't check for updates. Is Pulsar still running?");
+    if (u.error) return toast(`Couldn't check for updates: ${u.error}`);
+    if (!u.behind) return toast(`You're up to date (version ${u.version})`);
+  }
+  const n = update.behind;
+  openMenu(upBtn, [
+    { label: `Update ready: ${n} change${n === 1 ? "" : "s"}` },
+    ...update.incoming.slice(0, 4).map((m) => ({ label: m })),
+    ...(update.incoming.length > 4 ? [{ label: `and ${update.incoming.length - 4} more` }] : []),
+    { sep: true },
+    { text: "Update and restart", icon: "i-update", run: installUpdate },
+    { text: "Version history", icon: "i-list", run: () => (location.hash = "#/settings/history") },
+  ]);
+});
+
 let wasDown = false;
 async function start() {
   const info = await api("/api/info").catch(() => null);
   if (!info) return; // locked: the token prompt is up
   await store.refreshLibrary();
   route();
-  if (info.update_available) toast("A Pulsar update is ready. Install it from Settings.");
+  if (info.can_update) {
+    upBtn.hidden = false;
+    update = { behind: info.update_available ? 1 : 0, incoming: [] };
+    drawUpdate();
+    refreshUpdate();
+    setTimeout(refreshUpdate, 40000);          // Pulsar looks for updates shortly after it starts
+    setInterval(refreshUpdate, 15 * 60000);    // and the button lights up when one lands
+  }
+  if (info.update_available) toast(info.can_update ? "A Pulsar update is ready. Click the update button at the top right." : "A Pulsar update is ready. Install it on your PC.");
   connectEvents(onEvent, (up) => {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
