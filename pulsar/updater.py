@@ -113,6 +113,41 @@ class Updater:
         log_lines = self._run("log", "--format=%s", f"HEAD..{upstream}") if self.status.behind else ""
         self.status.incoming = [line for line in log_lines.splitlines() if line][:30]
 
+    def history(self, limit: int = 80) -> list[dict]:
+        """What changed, newest first: one entry per update, with the version it belongs to."""
+        if self.status.mode != "git":
+            return []
+        try:
+            raw = self._run("log", "--no-merges", f"-n{limit}", "--format=%x1e%h%x1f%cs%x1f%s%x1f%b")
+            bumps = self._run("log", "-p", "-U0", "--format=%x1e%h", "--", "pulsar/__init__.py")
+        except UpdateError:
+            return []
+        version_at: dict[str, str] = {}  # commit that changed the version number -> the new number
+        for chunk in bumps.split("\x1e"):
+            lines = chunk.strip().splitlines()
+            new = [ln.split('"')[1] for ln in lines[1:] if ln.startswith("+__version__") and ln.count('"') >= 2]
+            if lines and new:
+                version_at[lines[0].strip()] = new[0]
+        entries = []
+        for chunk in raw.split("\x1e"):
+            parts = chunk.strip("\n").split("\x1f")
+            if len(parts) < 3:
+                continue
+            parts.append("")  # the oldest entry can lose its (empty) notes when the output is trimmed
+            commit, date, subject, body = parts[0], parts[1], parts[2], parts[3]
+            notes: list[str] = []
+            for ln in body.splitlines():
+                if ln.startswith(("- ", "* ")):
+                    notes.append(ln[2:].strip())
+                elif notes and ln.startswith("  ") and ln.strip():
+                    notes[-1] += " " + ln.strip()  # a note that ran onto the next line
+            entries.append({"commit": commit, "date": date, "subject": subject, "notes": notes, "version": version_at.get(commit)})
+        current = None  # oldest to newest: every update carries the version it shipped in
+        for e in reversed(entries):
+            current = e["version"] or current
+            e["version"] = current
+        return entries
+
     async def apply(self) -> dict:
         if self.status.mode != "git":
             raise UpdateError("This copy of Pulsar wasn't installed with install.bat, so it can't update itself.")

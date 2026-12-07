@@ -112,10 +112,12 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         return await call_next(request)
 
     @app.get("/api/info")
-    def info():
+    def info(request: Request):
         up = app.state.updater.status
+        here = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
         return {"name": "Pulsar", "version": __version__, "commit": up.commit, "auth": bool(settings.token),
-                "tools": tools.status(), "update_available": up.behind > 0}
+                "tools": tools.status(), "update_available": up.behind > 0,
+                "can_update": here and up.mode == "git"}  # updates install only on this computer
 
     app.include_router(api.router)
     app.include_router(library.router)

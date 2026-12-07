@@ -150,6 +150,20 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .top-right { display: flex; justify-content: flex-end; gap: 8px; }
 .top-right .round-btn { width: 40px; height: 40px; }
 .top-right .round-btn[aria-current="page"] { color: var(--beam); }
+/* update button: lights up with a dot when an update is waiting */
+#btn-update { position: relative; }
+#btn-update.ready { color: var(--beam); }
+#btn-update.ready::after { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--beam); box-shadow: 0 0 0 2px var(--void); }
+#btn-update.busy svg { animation: spin .9s linear infinite; }
+#btn-update.busy { pointer-events: none; }
+.seg { display: flex; gap: 8px; margin: 0 0 18px; }
+.chip.on, .chip.on:hover { background: var(--star); color: var(--void); }
+.history h2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.history h2 small { font: 500 13px var(--body); color: var(--haze); letter-spacing: 0; }
+.history .badge { font: 700 11px var(--body); letter-spacing: 0; padding: 3px 8px; border-radius: 999px; background: var(--beam); color: var(--on-beam); align-self: center; }
+.history .h-subject { color: var(--star); font-weight: 600; margin: 12px 0 4px; }
+.history ul { color: var(--haze); margin: 0 0 4px; padding-left: 20px; max-width: 66ch; }
+.history li { margin-bottom: 3px; }
 
 /* ---------- Your Library ---------- */
 .lib { display: flex; flex-direction: column; padding: 8px 8px 0; }

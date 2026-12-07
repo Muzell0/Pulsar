@@ -14,7 +14,7 @@ All of them share one queue, and you can move the music between devices mid-song
 2. Open Pulsar. In **Settings**, add your music folders.
 
 **Updates:** Pulsar checks GitHub on its own every few hours. When there's an update, Settings shows
-what's new and an **Update and restart** button. It pulls the new code with git, installs any new
+what's new and an **Update and restart** button (Updates is the first thing in Settings). The round arrow at the top right does the same in two clicks: it lights up when an update is waiting, and clicking it any other time checks for one. **Settings > Version history** lists what every update changed. It pulls the new code with git, installs any new
 packages, and restarts itself. Or switch on **Install updates automatically when I quit Pulsar**.
 No downloading files by hand.
 

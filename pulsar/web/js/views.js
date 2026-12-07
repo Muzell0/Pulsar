@@ -583,14 +583,44 @@ const PAGES = {
   },
 };
 
-PAGES.settings = async function settings(main, _, alive) {
+const settingsTabs = (on) => `<nav class="seg" aria-label="Settings pages">
+  <a class="chip${on === "settings" ? " on" : ""}" href="#/settings"${on === "settings" ? ' aria-current="page"' : ""}>Settings</a>
+  <a class="chip${on === "history" ? " on" : ""}" href="#/settings/history"${on === "history" ? ' aria-current="page"' : ""}>Version history</a></nav>`;
+
+// Settings > Version history: what each update changed, newest first.
+async function renderHistory(main, alive) {
+  const h = await api("/api/update/history");
+  if (!alive()) return;
+  const day = (d) => new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const groups = [];  // updates in a row that belong to the same version share one card
+  for (const e of h.entries) {
+    const g = groups[groups.length - 1];
+    if (g && g.version === e.version) g.entries.push(e); else groups.push({ version: e.version, date: e.date, entries: [e] });
+  }
+  main.innerHTML = `<div class="page history">
+    <h1 class="page-title">Settings</h1>
+    ${settingsTabs("history")}
+    ${groups.length ? groups.map((g, i) => `<section class="block">
+      <h2>${g.version ? `Version ${esc(g.version)}` : "Early builds"}${i === 0 && g.version === h.version ? '<span class="badge">Installed</span>' : ""}<small>${esc(day(g.date))}</small></h2>
+      ${g.entries.map((e) => `<p class="h-subject">${esc(e.subject)}</p>${e.notes.length ? `<ul>${e.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`).join("")}
+    </section>`).join("") : `<p class="empty" style="padding-left:0">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with install.bat.</p>`}
+  </div>`;
+}
+
+PAGES.settings = async function settings(main, arg, alive) {
+  if (arg === "history") return renderHistory(main, alive);
   const st = await api("/api/settings");
   if (!alive()) return;
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
   const lock = st.editable ? "" : " disabled";
   main.innerHTML = `<div class="page">
     <h1 class="page-title">Settings</h1>
+    ${settingsTabs("settings")}
     ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
+    <section class="block" id="updates-block">
+      <h2>Updates</h2>
+      <div id="update-body"><p>Checking…</p></div>
+    </section>
     <section class="block" id="appearance-block">
       <h2>Appearance</h2>
       <p>Pick a look for this device. Your phone and PC can each have their own.</p>
@@ -644,10 +674,6 @@ PAGES.settings = async function settings(main, _, alive) {
         ${[["off", "Off"], ["base", "Fast"], ["small", "Balanced"], ["medium", "Most accurate"]].map(([v, label]) =>
           `<button class="chip" data-w="${v}" aria-pressed="${st.whisper_model === v}"${lock}>${label}</button>`).join("")}
       </div>` : `<p><b>Whisper isn't installed.</b> Update Pulsar (or run install.bat again) to add it.</p>`}
-    </section>
-    <section class="block" id="updates-block">
-      <h2>Updates</h2>
-      <div id="update-body"><p>Checking…</p></div>
     </section>
     <section class="block" id="trouble-block">
       <h2>Troubleshooting</h2>
@@ -731,8 +757,9 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
   const body = $("#update-body");
   if (!body) return;
   const u = refresh ? await attempt(() => post("/api/update/check")) : await api("/api/update").catch(() => null);
+  if (u) window.dispatchEvent(new CustomEvent("pulsar:update", { detail: u }));  // the button at the top right follows along
   if (!u || !alive() || !$("#update-body")) return;
-  const version = u.commit ? `You're on version <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
+  const version = u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
   if (u.mode === "exe") {
     body.innerHTML = `<p>This copy was built with build.bat, so it can't update itself. Run <b>install.bat</b> once to get one-click updates from GitHub.</p>`;
     return;
@@ -762,12 +789,19 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
   });
   $("#update-now")?.addEventListener("click", async () => {
     body.innerHTML = `<p>Updating… this can take a minute if there are new packages.</p>`;
-    const r = await attempt(() => post("/api/update/apply"));
-    if (!r) return renderUpdates(editable, alive);
-    if (!r.will_restart) { toast("Updated. Restart Pulsar to use the new version."); return renderUpdates(editable, alive); }
+    const r = await applyUpdate();
+    if (!r || !r.will_restart) return renderUpdates(editable, alive);
     body.innerHTML = `<p>Updated to <code>${esc(r.commit)}</code>. Restarting Pulsar…</p>`;
-    waitForRestart(r.commit);
   });
+}
+
+/** Install the waiting update and restart (Settings and the button at the top right both use this). */
+export async function applyUpdate() {
+  const r = await attempt(() => post("/api/update/apply"));
+  if (!r) return null;
+  if (r.will_restart) waitForRestart(r.commit);
+  else toast(r.updated ? "Updated. Restart Pulsar to use the new version." : "Already up to date");
+  return r;
 }
 
 function waitForRestart(commit) {

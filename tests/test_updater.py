@@ -86,3 +86,23 @@ def test_update_api(client, repos, monkeypatch):
     assert r["updated"] and r["will_restart"]
     assert client.get("/api/update").json()["behind"] == 0
     assert client.get("/api/info").json()["update_available"] is False
+
+
+def test_history_groups_changes_under_their_version(repos):
+    installed, push = repos
+    dev = installed.parent / "dev"
+    (dev / "pulsar").mkdir()
+    (dev / "pulsar" / "__init__.py").write_text('__version__ = "0.1.0"\n')
+    git(dev, "add", "."); git(dev, "commit", "-q", "-m", "First release"); git(dev, "push", "-q", "origin", "main")
+    push("Small fix", {"app.py": "v2\n"})
+    (dev / "pulsar" / "__init__.py").write_text('__version__ = "0.2.0"\n')
+    git(dev, "add", ".")
+    git(dev, "commit", "-q", "-m", "Lyrics (0.2.0)", "-m", "- Synced lyrics\n- A note that is long\n  and wraps\n\nCo-Authored-By: someone")
+    git(dev, "push", "-q", "origin", "main")
+    up = Updater(installed)
+    asyncio.run(up.check()); asyncio.run(up.apply())
+    h = up.history()
+    assert [(e["subject"], e["version"]) for e in h] == [
+        ("Lyrics (0.2.0)", "0.2.0"), ("Small fix", "0.1.0"), ("First release", "0.1.0"), ("first", None)]
+    assert h[0]["notes"] == ["Synced lyrics", "A note that is long and wraps"]
+    assert h[0]["date"] and h[0]["commit"]
