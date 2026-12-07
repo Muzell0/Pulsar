@@ -168,6 +168,23 @@ class Database:
             c.execute("INSERT OR IGNORE INTO library_meta (item, pinned_at) VALUES ('liked', ?)", (time.time(),))
             c.execute("UPDATE spotify_playlists SET snapshot_id = NULL")  # fetch covers and owners once
             c.execute("PRAGMA user_version = 3")
+        if version < 4:
+            # 0.9.2: matching used to accept remixes, live and sped-up versions. Forget those
+            # matches so they get searched again, and refresh the playlists that held them.
+            from .importers import VERSION_WORDS
+            bad = []
+            for r in c.execute("SELECT spotify_key, json_extract(track, '$.title') AS title, json_extract(track, '$.id') AS tid"
+                               " FROM spotify_matches WHERE track IS NOT NULL"):
+                if r["title"] and VERSION_WORDS.search(r["title"]):
+                    bad.append((r["spotify_key"], r["tid"]))
+            for key, _ in bad:
+                c.execute("DELETE FROM spotify_matches WHERE spotify_key = ?", (key,))
+            ids = list({tid for _, tid in bad if tid})
+            for i in range(0, len(ids), 500):
+                chunk = ids[i:i + 500]
+                c.execute(f"UPDATE spotify_playlists SET snapshot_id = NULL WHERE playlist_id IN"
+                          f" (SELECT DISTINCT playlist_id FROM playlist_items WHERE track_id IN ({','.join('?' * len(chunk))}))", chunk)
+            c.execute("PRAGMA user_version = 4")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:

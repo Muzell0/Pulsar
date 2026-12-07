@@ -244,10 +244,35 @@ def score(want: Wanted, t: Track) -> float:
     return title * 2 + artist * 1.5 + dur
 
 
+# Words that mark a different version of a song. A match may only have one if the Spotify
+# song has it too, so "Song" never turns into "Song (Sped Up)" or "Song - Live".
+VERSION_WORDS = re.compile(
+    r"\b(remix|rmx|sped ?up|speed ?up|slowed|reverb|nightcore|daycore|8d|live|cover|karaoke|instrumental|"
+    r"acoustic|mashup|bass ?boosted|lo-?fi|extended|edit|version|tiktok|phonk|remaster(?:ed)?|demo|piano|orchestral)\b",
+    re.I)
+
+
+def _version_words(text: str) -> set[str]:
+    return {m.lower().replace(" ", "").replace("-", "") for m in VERSION_WORDS.findall(text or "")}
+
+
+def different_version(want: Wanted, t: Track) -> bool:
+    """The candidate is a remix/live/sped-up/cover... that the Spotify song isn't."""
+    extra = _version_words(t.title) - _version_words(want.title)
+    extra.discard("remastered")  # a remaster is the same recording
+    extra.discard("remaster")
+    return bool(extra)
+
+
 def acceptable(want: Wanted, t: Track) -> bool:
     """Same song: the artist matches, or (when the artist is spelled differently) the
-    title is nearly identical and the length agrees. Never just 'similar title'."""
+    title is nearly identical and the length agrees. Never just 'similar title', and
+    never a remix, live, sped-up or cover version of it."""
+    if different_version(want, t):
+        return False
     title, artist, dur = _parts(want, t)
+    if dur < 0:  # more than 40 s apart: a different recording
+        return False
     if artist > 0:
         return title * 2 + artist * 1.5 + dur >= 1.6
     return title >= 0.8 and dur >= 1.0
@@ -274,6 +299,7 @@ async def match(youtube, want: Wanted) -> Track | None:
     queries = [f"{want.title} {' '.join(want.artists[:2])}".strip()]
     if want.artists:
         queries.append(f"{_norm(want.title)} {want.artists[0]}")  # without (feat. ...) / - Remastered
+        queries.append(f"{want.artists[0]} {_norm(want.title)} official audio")  # when remixes crowd the top results
     best, best_score = None, -1.0
     for q in dict.fromkeys(queries):  # unique, in order
         for t in await _search(youtube, q):

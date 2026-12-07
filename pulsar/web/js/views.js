@@ -811,6 +811,7 @@ async function renderSpotify(editable, alive) {
   const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
   const hiccups = s.search_errors ? `<p style="margin-top:10px">${plural(s.search_errors, "song")} couldn't be checked because YouTube Music didn't answer. They'll be tried again on the next sync.</p>` : "";
   const unreadable = s.unreadable.length ? `<p style="margin-top:10px">Couldn't read: ${esc(s.unreadable.join(", "))}. Spotify keeps some of its own mixes private.</p>` : "";
+  const backlog = s.backlog ? `<p style="margin-top:10px">${plural(s.backlog, "playlist")} still coming over. Pulsar brings 100 at a time, every 10 minutes, so Spotify doesn't block it.</p>` : "";
   const saved = s.saved_playlists ? `<p style="margin-top:10px">${plural(s.saved_playlists, "playlist")} you saved from other people ${s.saved_playlists === 1 ? "is" : "are"} grouped in <a href="#/saved"><b>Saved playlists</b></a>. Their songs load the first time you open one.</p>` : "";
   const folders = s.folders != null ? `<p style="margin-top:10px">${plural(s.folders, "folder")} brought over from the Spotify app on this PC.</p>`
     : s.folders_note ? `<p style="margin-top:10px">${esc(s.folders_note)}</p>` : "";
@@ -825,7 +826,7 @@ async function renderSpotify(editable, alive) {
   body.innerHTML = `<p>Connected as <b>${esc(s.user || "you")}</b>. Pulsar checks Spotify every 30 minutes. Synced playlists say <b>From Spotify</b> in Your Library; change them in Spotify, or make a copy to edit here.</p>
     ${progress}
     ${s.error ? `<p><b>Last sync had a problem:</b> ${esc(s.error)}</p>` : s.running ? "" : `<p>${last}</p>`}
-    ${saved}${folders}${missing}${hiccups}${unreadable}${playback}
+    ${backlog}${saved}${folders}${missing}${hiccups}${unreadable}${playback}
     <div class="settings-row" style="margin-top:14px"><button class="pill" id="sp-sync"${s.running ? " disabled" : ""}>Sync now</button>
     ${s.unmatched_count && !s.running ? `<button class="ghost small" id="sp-retry">Try missing songs again</button>` : ""}
     <button class="ghost small" id="sp-off"${lock}>Disconnect</button></div>`;

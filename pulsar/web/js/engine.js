@@ -49,6 +49,12 @@ export class Engine {
 
   get position() { return this.audio.currentTime || 0; }
 
+  canSeek(t) {
+    const r = this.audio.seekable;
+    for (let i = 0; i < r.length; i++) if (r.start(i) <= t && t <= r.end(i) + 0.5) return true;
+    return false;
+  }
+
   // Called on every state message from the server.
   sync(state, isOutput, seekTo) {
     const a = this.audio;
@@ -72,12 +78,14 @@ export class Engine {
       // Taking over mid-song from another device: pick up where it left off.
       if (state.position > 1) a.addEventListener("loadedmetadata", () => { a.currentTime = state.position; }, { once: true });
     } else if (seekTo !== undefined) {
-      if (seekTo === 0 && a.ended) {
-        // Repeat one: start the file over (a song that streamed in while downloading can't rewind)
-        this.switching = true;
-        a.src = streamUrl(this.trackId);
-      } else {
+      if (this.canSeek(seekTo)) {
         a.currentTime = seekTo;
+      } else {
+        // A song that streamed in while it was downloading can't jump around (setting the time
+        // just restarts it). Load the whole file instead and jump once it's there.
+        this.switching = true;
+        a.src = streamUrl(this.trackId, { whole: true });
+        a.addEventListener("loadedmetadata", () => { a.currentTime = seekTo; }, { once: true });
       }
     }
 

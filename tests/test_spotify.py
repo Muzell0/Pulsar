@@ -76,6 +76,7 @@ class FakeSpotify:
 def spotify(client, monkeypatch):
     monkeypatch.setattr("pulsar.spotify.read_folders", lambda me: None)  # no Spotify app in tests
     monkeypatch.setattr("pulsar.spotify.MIN_GAP", 0)
+    monkeypatch.setattr("pulsar.spotify.LIKES_FULL_EVERY", 0)  # every test sync is a full pass
     fake = FakeSpotify()
     client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     assert client.put("/api/spotify/client", json={"client_id": CID}).status_code == 200
@@ -350,3 +351,46 @@ def test_long_rate_limit_waits_instead_of_hammering(client, spotify, monkeypatch
     before = len(spotify.calls)
     client.post("/api/spotify/sync"); wait(client)
     assert len(spotify.calls) == before  # didn't knock again while Spotify said wait
+
+
+def test_quick_likes_pass_adds_new_likes(client, spotify, monkeypatch):
+    login(client, monkeypatch)
+    monkeypatch.setattr("pulsar.spotify.LIKES_FULL_EVERY", 10**9)
+    spotify.likes.insert(0, {"track": trk("s9" + "x" * 20, "x 9"), "added_at": "2026-12-02T10:00:00Z"})
+    before = len(spotify.calls)
+    client.post("/api/spotify/sync"); wait(client)
+    likes = client.get("/api/likes").json()["tracks"]
+    assert likes[0]["title"] == "x 9" and likes[0]["added_at"] == 1796205600.0
+    assert sum(1 for c in spotify.calls[before:] if "/me/tracks" in c) == 1  # one page, not the whole list
+
+
+def test_remixes_are_not_matches():
+    from pulsar.importers import Wanted, acceptable
+    from pulsar.models import Track
+    w = Wanted("Blinding Lights", ["The Weeknd"], duration=200)
+    mk = lambda t: Track(id="yt:aaaaaaaaaaa", source="youtube", title=t, artists=["The Weeknd"], duration=200)
+    assert acceptable(w, mk("Blinding Lights")) and acceptable(w, mk("Blinding Lights - Remastered 2020"))
+    assert not any(acceptable(w, mk(t)) for t in ["Blinding Lights (Sped Up)", "Blinding Lights - Live", "Blinding Lights (Remix)"])
+    assert acceptable(Wanted("Blinding Lights - Remix", ["The Weeknd"], duration=200), mk("Blinding Lights (Remix)"))
+
+
+def test_upgrade_forgets_remix_matches(tmp_path):
+    import json as _j
+    import sqlite3
+    from pulsar.db import Database
+    path = tmp_path / "old.db"
+    db = Database(path)
+    remix = {"id": "yt:rrrrrrrrrrr", "source": "youtube", "title": "Song (Sped Up)", "artists": ["A"]}
+    good = {"id": "yt:ggggggggggg", "source": "youtube", "title": "Other Song", "artists": ["A"]}
+    pid = db.create_playlist("Gym", origin="spotify-sync")
+    with db.conn() as c:
+        c.execute("INSERT INTO spotify_matches VALUES ('k1', ?, 1)", (_j.dumps(remix),))
+        c.execute("INSERT INTO spotify_matches VALUES ('k2', ?, 1)", (_j.dumps(good),))
+        c.execute("INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, 0, ?, ?, 1)",
+                  (pid, remix["id"], _j.dumps(remix)))
+        c.execute("INSERT INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at) VALUES ('s', ?, 'v9', 'Gym', 1)", (pid,))
+        c.execute("PRAGMA user_version = 3")
+    Database(path)
+    c = sqlite3.connect(path)
+    assert [r[0] for r in c.execute("SELECT spotify_key FROM spotify_matches")] == ["k2"]
+    assert c.execute("SELECT snapshot_id FROM spotify_playlists").fetchone()[0] is None

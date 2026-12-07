@@ -48,7 +48,10 @@ SCOPES = ("playlist-read-private playlist-read-collaborative user-library-read "
 CONTROL_SCOPE = "user-modify-playback-state"
 SYNC_EVERY = 30 * 60
 RETRY_UNMATCHED_AFTER = 7 * 24 * 3600
-MIN_GAP = 0.35  # seconds between Web API requests
+MIN_GAP = 0.6  # seconds between Web API requests
+MAX_FILLS_PER_SYNC = 100   # playlists whose songs get fetched per sync
+BACKLOG_EVERY = 10 * 60    # seconds between syncs while playlists are still coming over
+LIKES_FULL_EVERY = 6 * 3600  # full pass over Liked Songs (catches unlikes); otherwise just the newest
 ORIGIN = "spotify-sync"
 
 
@@ -72,6 +75,7 @@ class SyncStatus:
     unreadable: list[str] = field(default_factory=list)
     search_errors: int = 0  # songs YouTube Music didn't answer for this time
     saved_playlists: int = 0  # other people's playlists you saved, waiting in "Saved playlists"
+    backlog: int = 0  # playlists still to bring over (big libraries go in batches)
     folders: int | None = None  # folders read from the Spotify app, None = not tried / not found
     folders_note: str = ""
 
@@ -92,6 +96,7 @@ class Spotify:
         self.status = SyncStatus()
         self._pending: dict[str, str] = {}  # login state -> PKCE verifier
         self._lock = asyncio.Lock()
+        self._likes_full_at = 0.0
         self._blocked_until = 0.0   # Spotify said "wait" (rate limit) until this time
         self._last_call = 0.0
         self.on_synced = None  # called after each sync (playback refreshes its song map)
@@ -308,7 +313,8 @@ class Spotify:
                     await self.sync()
                 except Exception:
                     log.exception("Spotify sync failed")
-            await asyncio.sleep(SYNC_EVERY)
+            # While a big library is still coming over, check back sooner.
+            await asyncio.sleep(BACKLOG_EVERY if self.status.backlog else SYNC_EVERY)
 
     def start_sync(self) -> None:
         if not self.status.running:
@@ -382,9 +388,37 @@ class Spotify:
 
         return list(await asyncio.gather(*(one(w) for w in wanted)))
 
+    async def _recent_likes(self) -> list[dict] | None:
+        """Newest likes until we reach ones we already have. None = do a full pass instead."""
+        known = self.db.spotify_likes()
+        if not known:
+            return None
+        out, offset = [], 0
+        while offset < 2000:
+            page = await self.get("/me/tracks", {"limit": 50, "offset": offset})
+            items = page.get("items") or []
+            fresh = [it for it in items if (_wanted(it.get("track") or it.get("item")) or Wanted("", [])).key not in known]
+            out += fresh
+            if len(fresh) < len(items) or not page.get("next"):
+                return out
+            offset += 50
+        return None
+
     async def _sync_likes(self) -> None:
         self.status.phase = "Liked Songs"
+        full = time.time() - self._likes_full_at > LIKES_FULL_EVERY
+        items = None if full else await self._recent_likes()
+        if items is not None:  # quick pass: just add the new ones
+            wanted = [w for w in (_wanted(it.get("track") or it.get("item")) for it in items) if w]
+            dates = {(_wanted(it.get("track") or it.get("item")) or Wanted("", [])).key: _ts(it.get("added_at")) for it in items}
+            for w, t in zip(wanted, await self._resolve(wanted)):
+                if t:
+                    self.db.like(t, liked_at=dates.get(w.key))
+                    self.db.set_spotify_like(w.key, t.id)
+            self.status.liked = len(self.db.spotify_likes())
+            return
         items = await self._all("/me/tracks")
+        self._likes_full_at = time.time()
         wanted, added_at = [], {}
         for it in items:
             w = _wanted(it.get("track") or it.get("item"))
@@ -399,7 +433,9 @@ class Spotify:
                 continue
             now_keys.add(w.key)
             if before.get(w.key) != t.id:
-                self.db.like(t, liked_at=added_at.get(w.key))  # keeps Spotify's order
+                if before.get(w.key):  # matched to a better version now: swap it
+                    self.db.unlike(before[w.key])
+                self.db.like(t, liked_at=added_at.get(w.key))  # Spotify's date added
                 self.db.set_spotify_like(w.key, t.id)
         # Unliked on Spotify: remove only likes that came from Spotify.
         if items or len(before) < 5:  # an empty answer when there were many likes is a glitch, not a purge
@@ -415,6 +451,7 @@ class Spotify:
         playlists = await self._all("/me/playlists")
         mirrored = self.db.spotify_playlists()
         seen, copied, saved = set(), 0, 0
+        fills, backlog = 0, 0
         mirrors: dict[str, str] = {}
         for pos, pl in enumerate(playlists):
             sid = pl.get("id")
@@ -451,6 +488,11 @@ class Spotify:
                 self.db.save_spotify_playlist(sid, pid, snap, name)
                 copied += 1
                 continue  # nothing changed on Spotify
+            if fills >= MAX_FILLS_PER_SYNC:  # big library: the rest next time, so Spotify doesn't block us
+                backlog += 1
+                copied += 1
+                continue
+            fills += 1
             self.status.phase = f"Playlist: {name}"
             if await self._fill(sid, pid, pl, me, name, snap):
                 copied += 1
@@ -466,6 +508,7 @@ class Spotify:
                     self.db.forget_spotify_playlist(sid)
         self.status.playlists = copied
         self.status.saved_playlists = saved
+        self.status.backlog = backlog
         await self._sync_folders(me, mirrors)
 
     async def _fill(self, sid: str, pid: str, pl: dict, me: str | None, name: str, snap: str | None,

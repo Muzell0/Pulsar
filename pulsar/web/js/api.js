@@ -80,9 +80,11 @@ export async function api(path, { method = "GET", body, form } = {}) {
 
 export const post = (path, body) => api(path, { method: "POST", body });
 
-export function streamUrl(trackId) {
+export function streamUrl(trackId, { whole = false } = {}) {
+  // whole: the complete file (seekable), even if it means waiting for the download to finish
   const t = getToken();
-  return `/api/stream/${encodeURIComponent(trackId)}` + (t ? `?token=${encodeURIComponent(t)}` : "");
+  const q = [t ? `token=${encodeURIComponent(t)}` : "", whole ? "whole=1" : ""].filter(Boolean).join("&");
+  return `/api/stream/${encodeURIComponent(trackId)}` + (q ? `?${q}` : "");
 }
 
 // Live updates. EventSource reconnects on its own after drops.

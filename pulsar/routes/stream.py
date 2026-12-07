@@ -73,6 +73,7 @@ async def _via_download(request: Request, track_id: str):
 
     path, task = await app.downloads.growing(track)
     seeking = (m := RANGE_RE.fullmatch((request.headers.get("range") or "").strip())) and m.group(1) and int(m.group(1)) > 0
+    seeking = seeking or request.query_params.get("whole") == "1"  # the player wants to jump around
     if path is None or task.done() or seeking:
         # finished already, failed, or the browser wants a later part: use the whole file
         try:
