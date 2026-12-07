@@ -58,7 +58,7 @@ export function allItems() {
   const meta = s.meta ?? {};
   const m = (key) => meta[key] ?? {};
   const folders = s.folders ?? [];
-  const inFolder = (fid) => (s.playlists ?? []).filter((p) => p.folder_id === fid && (!p.saved || p.folder_manual)).length
+  const inFolder = (fid) => (s.playlists ?? []).filter((p) => p.folder_id === fid).length
     + folders.filter((f) => f.parent_id === fid).length;
   const saved = (s.playlists ?? []).filter((p) => p.saved);
   const items = [
@@ -74,7 +74,7 @@ export function allItems() {
     ...(s.playlists ?? []).map((p) => ({
       key: `playlist:${p.id}`, kind: "playlist", id: p.id, href: `#/playlist/${p.id}`, name: p.name, cover: coverFor(p),
       sub: `${p.collaborative ? "Collaborative playlist" : "Playlist"}${p.owner ? `, by ${p.owner}` : ""}, ${plural(p.count ?? 0, "song")}`,
-      parent: p.saved && !p.folder_manual ? null : p.folder_id, saved: p.saved, owner: p.owner,
+      parent: p.folder_id, saved: p.saved, owner: p.owner,  // saved ones you put in a folder show there too
       synced: p.origin === "spotify-sync", editable: p.origin !== "spotify-sync", url: p.origin_url,
       created: p.created_at, updated: p.updated_at, order: p.lib_pos, count: p.count,
     })),
