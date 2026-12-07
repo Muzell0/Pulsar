@@ -109,6 +109,9 @@ class PlaylistFolderIn(BaseModel):
     folder_id: str | None = None
 
 
+PIN_ITEM = re.compile(r"(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+)")
+
+
 class LibraryItemIn(BaseModel):
     item: str = Field(pattern=r"^(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+)$")
     pinned: bool = True
@@ -163,6 +166,20 @@ def move_to_folder(pid: str, body: PlaylistFolderIn, request: Request):
 @router.put("/library/pin")
 def pin(body: LibraryItemIn, request: Request):
     _st(request).db.pin(body.item, body.pinned)
+    return {"ok": True}
+
+
+class PinOrderIn(BaseModel):
+    items: list[str] = Field(max_length=200)
+
+
+@router.put("/library/pins")
+def pin_order(body: PinOrderIn, request: Request):
+    """Set the pinned items and their order, top first."""
+    bad = [i for i in body.items if not PIN_ITEM.fullmatch(i)]
+    if bad:
+        raise HTTPException(422, f"Not something that can be pinned: {bad[0]}")
+    _st(request).db.set_pin_order(list(dict.fromkeys(body.items)))
     return {"ok": True}
 
 

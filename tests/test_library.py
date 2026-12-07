@@ -257,3 +257,13 @@ def test_snappy_matches_the_reference():
     from pulsar.spotify_folders import snappy_decompress
     # "hello hello hello hello" compressed by Google's snappy
     assert snappy_decompress(bytes.fromhex("171468656c6c6f20420600")) == b"hello hello hello hello"
+
+
+def test_pin_order(client):
+    a = client.post("/api/playlists", json={"name": "A"}).json()["id"]
+    f = client.post("/api/folders", json={"name": "Gym"}).json()["id"]
+    assert client.put("/api/library/pins", json={"items": [f"folder:{f}", f"playlist:{a}", "liked"]}).status_code == 200
+    meta = client.get("/api/library/summary").json()["meta"]
+    order = sorted((k for k, v in meta.items() if v["pinned_at"]), key=lambda k: -meta[k]["pinned_at"])
+    assert order == [f"folder:{f}", f"playlist:{a}", "liked"]
+    assert client.put("/api/library/pins", json={"items": ["nope nope"]}).status_code == 422

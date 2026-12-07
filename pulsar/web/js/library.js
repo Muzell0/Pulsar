@@ -18,6 +18,32 @@ const prefs = (() => {
 })();
 const savePrefs = () => { try { localStorage.setItem("pulsar.lib", JSON.stringify({ sort: prefs.sort, view: prefs.view })); } catch {} };
 
+// ---------- subfolders inside a folder: open or closed ----------
+// Settings > Appearance picks: "open" (every time you go in), "remember" (what you last chose),
+// or "closed" (until you open one).
+const SUB_KEY = "pulsar.subfolders", OPEN_KEY = "pulsar.subfoldersOpen";
+export const subMode = () => { try { return localStorage.getItem(SUB_KEY) || "open"; } catch { return "open"; } };
+export function setSubMode(mode) {
+  try { localStorage.setItem(SUB_KEY, mode); } catch {}
+  session = {};
+  redrawAll();
+}
+let session = {};  // this visit's taps, for the "open" and "closed" modes
+const remembered = (() => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}"); } catch { return {}; } })();
+export function isOpen(fid) {
+  if (subMode() === "remember") return remembered[fid] ?? true;
+  return fid in session ? session[fid] : subMode() === "open";
+}
+export function toggleOpen(fid) {
+  const v = !isOpen(fid);
+  if (subMode() === "remember") {
+    remembered[fid] = v;
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(remembered)); } catch {}
+  } else session[fid] = v;
+  redrawAll();
+}
+export function enteredFolder() { session = {}; }
+
 const views = new Set();
 export const redrawAll = () => views.forEach((v) => v.render());
 
@@ -98,6 +124,31 @@ export async function setPinned(key, pinned) {
   store.refreshLibrary();
 }
 
+export const pinnedKeys = () => allItems().filter((x) => x.pinned).sort((a, b) => b.pinned - a.pinned).map((x) => x.key);
+
+export async function setPinOrder(keys) {
+  const r = await attempt(() => api("/api/library/pins", { method: "PUT", body: { items: keys } }));
+  if (r) store.refreshLibrary();
+}
+
+function movePin(key, step) {
+  const keys = pinnedKeys();
+  const i = keys.indexOf(key), j = i + step;
+  if (i < 0 || j < 0 || j >= keys.length) return;
+  [keys[i], keys[j]] = [keys[j], keys[i]];
+  setPinOrder(keys);
+}
+
+function pinItems(it) {
+  if (!it.pinned) return [{ text: "Pin to Your Library", icon: "i-pin", run: () => setPinned(it.key, true) }];
+  const keys = pinnedKeys(), i = keys.indexOf(it.key);
+  return [
+    { text: "Unpin", icon: "i-pin", run: () => setPinned(it.key, false) },
+    ...(i > 0 ? [{ text: "Move pin up", run: () => movePin(it.key, -1) }] : []),
+    ...(i >= 0 && i < keys.length - 1 ? [{ text: "Move pin down", run: () => movePin(it.key, 1) }] : []),
+  ];
+}
+
 export async function newFolder(parent = null) {
   const name = await ask({ title: "New folder", value: "New folder", ok: "Create" });
   if (!name) return null;
@@ -153,21 +204,23 @@ async function playItem(it, queue = false) {
 
 /** The right-click / long-press / "..." menu for anything in Your Library. */
 export function itemMenu(it) {
-  const pin = it.pinned
-    ? { text: "Unpin", icon: "i-pin", run: () => setPinned(it.key, false) }
-    : { text: "Pin to Your Library", icon: "i-pin", run: () => setPinned(it.key, true) };
+  const pin = pinItems(it);
   if (it.kind === "special" || it.kind === "saved") {
-    return [...(it.kind === "special" && it.key !== "local" ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), pin];
+    return [...(it.kind === "special" && it.key !== "local" ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...pin];
   }
   if (it.kind === "folder") {
-    if (it.spotify) return [pin, { sep: true }, { label: "This folder comes from your Spotify app. Rename or move it there." }];
-    return [
-      pin,
-      { text: "New playlist here", icon: "i-plus", run: async () => {
+    const inside = [
+      { text: "Open folder", icon: "i-folder", run: () => { location.hash = it.href; } },
+      { text: "New folder inside", icon: "i-folder", run: () => newFolder(it.id) },
+      { text: "New playlist inside", icon: "i-plus", run: async () => {
         const id = await store.createPlaylist();
         if (id) { await api(`/api/playlists/${id}/folder`, { method: "PUT", body: { folder_id: it.id } }); store.refreshLibrary(); location.hash = `#/playlist/${id}`; }
       } },
-      { text: "New folder here", icon: "i-folder", run: () => newFolder(it.id) },
+    ];
+    if (it.spotify) return [...pin, ...inside, { sep: true }, { label: "From your Spotify app: rename, move or delete it there. Folders you add inside it are yours." }];
+    return [
+      ...pin,
+      ...inside,
       { text: "Move to folder", icon: "i-folder", sub: () => moveMenu(it) },
       { text: "Rename", run: async () => {
         const name = await ask({ title: "Rename folder", value: it.name });
@@ -183,7 +236,7 @@ export function itemMenu(it) {
   return [
     { text: "Play", icon: "i-play", run: () => playItem(it) },
     { text: "Add to queue", run: () => playItem(it, true) },
-    pin,
+    ...pin,
     { text: "Move to folder", icon: "i-folder", sub: () => moveMenu(it) },
     ...(it.editable ? [
       { text: "Rename", run: async () => {
@@ -268,9 +321,15 @@ export class LibraryView {
       if (!a) return;
       if (this.suppressClick) { e.preventDefault(); this.suppressClick = false; return; }
       const it = findItem(a.dataset.key);
+      if (it?.kind === "folder" && a.dataset.sub) {
+        // Inside a folder, its subfolders open and close in place.
+        e.preventDefault();
+        return toggleOpen(it.id);
+      }
       if (it?.kind === "folder" && this.canDrill()) {
         // Like Spotify: a folder opens right here in the list.
         e.preventDefault();
+        if (this.folder !== it.id) enteredFolder();
         this.folder = it.id;
         this.render();
         location.hash = it.href;
@@ -310,18 +369,31 @@ export class LibraryView {
       e.dataTransfer.setData("text/x-pulsar-lib", a.dataset.key);
       e.dataTransfer.effectAllowed = "move";
     });
+    let draggingPin = false;
+    r.addEventListener("dragstart", (e) => { draggingPin = !!e.target.closest?.(".lib-item[data-pinned]") && !this.folder; });
+    const pinTarget = (e) => (draggingPin ? e.target.closest(".lib-item[data-pinned]") : null);
+    const clear = () => $$(".drop-into, .drop-before", r).forEach((x) => x.classList.remove("drop-into", "drop-before"));
     r.addEventListener("dragover", (e) => {
       if (!e.dataTransfer.types.includes("text/x-pulsar-lib")) return;
-      const t = e.target.closest("[data-drop]");
-      $$(".drop-into", r).forEach((x) => x !== t && x.classList.remove("drop-into"));
-      if (!t) return;
+      const p = pinTarget(e);
+      const t = p ? null : e.target.closest("[data-drop]");
+      clear();
+      if (!p && !t) return;
       e.preventDefault();
-      t.classList.add("drop-into");
+      (p ?? t).classList.add(p ? "drop-before" : "drop-into");
     });
-    r.addEventListener("dragleave", (e) => e.target.closest?.("[data-drop]")?.classList.remove("drop-into"));
+    r.addEventListener("dragleave", (e) => e.target.closest?.("[data-drop], .lib-item")?.classList.remove("drop-into", "drop-before"));
     r.addEventListener("drop", (e) => {
-      const t = e.target.closest("[data-drop]");
-      $$(".drop-into", r).forEach((x) => x.classList.remove("drop-into"));
+      const p = pinTarget(e);
+      const t = p ? null : e.target.closest("[data-drop]");
+      clear();
+      if (p) {  // reorder pins: the dragged one goes just above this one
+        e.preventDefault();
+        const key = e.dataTransfer.getData("text/x-pulsar-lib");
+        const keys = pinnedKeys().filter((k) => k !== key);
+        keys.splice(keys.indexOf(p.dataset.key), 0, key);
+        return setPinOrder(keys);
+      }
       if (!t) return;
       e.preventDefault();
       const it = findItem(e.dataTransfer.getData("text/x-pulsar-lib"));
@@ -346,7 +418,17 @@ export class LibraryView {
       }[this.chip] ?? (() => true);
       return sortItems(items.filter((x) => keep(x) && (!q || x.name.toLowerCase().includes(q)) && (q || x.kind !== "saved")));
     }
-    if (this.folder) return sortItems(items.filter((x) => x.parent === this.folder));
+    if (this.folder) {
+      // Inside a folder: its subfolders first, each open or closed, with what's in them indented.
+      const tree = (fid, depth) => {
+        const kids = sortItems(items.filter((x) => x.parent === fid));
+        const ordered = [...kids.filter((x) => x.kind === "folder"), ...kids.filter((x) => x.kind !== "folder")];
+        return ordered.flatMap((x) => (x.kind === "folder"
+          ? [{ ...x, depth, inTree: true, open: isOpen(x.id) }, ...(isOpen(x.id) ? tree(x.id, depth + 1) : [])]
+          : [{ ...x, depth }]));
+      };
+      return tree(this.folder, 0);
+    }
     // Top level: pinned things (wherever they live), then everything not in a folder.
     // Saved playlists stay inside their group unless you pin one.
     return sortItems(items.filter((x) => x.pinned || (!x.parent && !(x.kind === "playlist" && x.saved))));
@@ -369,18 +451,21 @@ export class LibraryView {
     const compact = this.compactOk && prefs.view === "compact";
     this.list.classList.toggle("compact", compact);
     this.list.innerHTML = items.map((it) => {
-      const drag = it.kind === "playlist" || (it.kind === "folder" && !it.spotify);
+      const drag = it.kind === "playlist" || (it.kind === "folder" && !it.spotify) || (it.pinned && !this.folder);
       const drop = it.kind === "folder" ? ` data-drop="${esc(it.id)}"` : "";
       const pin = it.pinned ? `<svg class="pin" aria-label="Pinned"><use href="#i-pin"/></svg>` : "";
       const sub = it.kind === "folder" ? `Folder, ${it.sub}` : it.sub;
-      return `<li><a class="lib-item${it.kind === "folder" ? " is-folder" : ""}" href="${it.href}" data-key="${esc(it.key)}"${drop}${drag ? ' draggable="true"' : ""}${it.href === here ? ' aria-current="page"' : ""} title="${esc(it.name)}">
-        ${it.cover}<div class="li-text"><div class="li-name">${esc(it.name)}</div><div class="li-sub">${pin}<span>${esc(sub)}</span></div></div></a></li>`;
+      const indent = it.depth ? ` style="--depth:${it.depth}"` : "";
+      const chev = it.inTree ? `<svg class="li-chev${it.open ? " open" : ""}" aria-hidden="true"><use href="#i-chev-right"/></svg>` : "";
+      const subAttr = it.inTree ? ` data-sub="1" aria-expanded="${it.open}"` : "";
+      return `<li${indent}><a class="lib-item${it.kind === "folder" ? " is-folder" : ""}${it.depth ? " nested" : ""}" href="${it.href}" data-key="${esc(it.key)}"${drop}${subAttr}${it.pinned && !this.folder ? " data-pinned" : ""}${drag ? ' draggable="true"' : ""}${it.href === here ? ' aria-current="page"' : ""} title="${esc(it.name)}">
+        ${it.cover}<div class="li-text"><div class="li-name">${chev}<span class="li-label">${esc(it.name)}</span></div><div class="li-sub">${pin}<span>${esc(sub)}</span></div></div></a></li>`;
     }).join("") || `<li class="empty" style="padding:8px">${this.folder ? "This folder is empty. Drag playlists here, or right-click one and pick Move to folder." : "No matches"}</li>`;
   }
 
   /** Follow the page: opening a folder page shows that folder in the list too. */
   follow(hash) {
     const m = /^#\/folder\/([\w-]+)/.exec(hash);
-    if (m && this.folder !== m[1] && this.canDrill()) { this.folder = m[1]; this.render(); }
+    if (m && this.folder !== m[1] && this.canDrill()) { enteredFolder(); this.folder = m[1]; this.render(); }
   }
 }

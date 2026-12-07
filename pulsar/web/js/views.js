@@ -325,18 +325,38 @@ const PAGES = {
     const it = lib.findItem(`folder:${id}`);
     if (!it) throw new Error("That folder doesn't exist anymore.");
     lib.touch(it.key);
-    const kids = lib.allItems().filter((x) => x.parent === id);
-    const cards = kids.map((x) => x.kind === "folder"
+    const all = lib.allItems();
+    const toCard = (x) => (x.kind === "folder"
       ? { type: "folder", id: x.id, title: x.name, subtitle: `Folder, ${x.sub}` }
       : { type: "mine", id: x.id, title: x.name, subtitle: x.owner ? `By ${x.owner}` : "Playlist", cover: storePlaylist(x.id)?.image, covers: storePlaylist(x.id)?.covers });
-    main.innerHTML = heroHTML({
-      kind: it.spotify ? "Folder from Spotify" : "Folder", title: it.name, coverHtml: `<div class="cover folder"><svg><use href="#i-folder"/></svg></div>`,
-      meta: [lib.folderPath(id).split(" / ").slice(0, -1).join(" / "), it.sub].filter(Boolean).map(esc).join(", "), tint: "#2a4a6b",
-    }) + `<div class="actions"><button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></div>
-      <div class="page" style="padding-top:0">${cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>`
-        : `<p class="empty" style="padding-left:0">This folder is empty. Drag playlists onto it in Your Library, or use <b>Move to folder</b> on any playlist.</p>`}</div>`;
-    $("[data-act=page-more]", main).addEventListener("click", (e) => ctx.menu(e.currentTarget, lib.itemMenu(lib.findItem(`folder:${id}`))));
-    wireCards(main, [cards]);
+    const kids = all.filter((x) => x.parent === id);
+    const subs = kids.filter((x) => x.kind === "folder").sort((a, b) => a.name.localeCompare(b.name));
+    const loose = kids.filter((x) => x.kind !== "folder").map(toCard);
+    // Each subfolder is a section you can open and close (Settings > Appearance sets how they start).
+    const sections = subs.map((f) => ({ f, cards: all.filter((x) => x.parent === f.id).map(toCard) }));
+    const lists = [loose, ...sections.map((x) => x.cards)];
+    const draw = () => {
+      main.innerHTML = heroHTML({
+        kind: it.spotify ? "Folder from Spotify" : "Folder", title: it.name, coverHtml: `<div class="cover folder"><svg><use href="#i-folder"/></svg></div>`,
+        meta: [lib.folderPath(id).split(" / ").slice(0, -1).join(" / "), it.sub].filter(Boolean).map(esc).join(", "), tint: "#2a4a6b",
+      }) + `<div class="actions"><button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></div>
+        <div class="page" style="padding-top:0">
+          ${loose.length ? `<div class="grid-cards">${loose.map(cardHTML).join("")}</div>` : ""}
+          ${sections.map(({ f, cards }) => {
+            const open = lib.isOpen(f.id);
+            return `<section class="sub-section">
+              <button class="sub-head" data-sub="${esc(f.id)}" aria-expanded="${open}"><svg class="li-chev${open ? " open" : ""}"><use href="#i-chev-right"/></svg>
+                <span>${esc(f.name)}</span><small>${esc(f.sub)}</small></button>
+              ${open ? (cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>` : `<div class="grid-cards" hidden></div><p class="empty" style="padding-left:0">Empty folder.</p>`) : `<div class="grid-cards" hidden></div>`}
+            </section>`;
+          }).join("")}
+          ${!loose.length && !sections.length ? `<p class="empty" style="padding-left:0">This folder is empty. Drag playlists onto it in Your Library, or use <b>Move to folder</b> on any playlist.</p>` : ""}
+        </div>`;
+      $("[data-act=page-more]", main).addEventListener("click", (e) => ctx.menu(e.currentTarget, lib.itemMenu(lib.findItem(`folder:${id}`))));
+      $$("[data-sub]", main).forEach((b) => b.addEventListener("click", () => { lib.toggleOpen(b.dataset.sub); const y = main.scrollTop; draw(); main.scrollTop = y; }));
+      wireCards(main, loose.length ? lists : lists.slice(1));
+    };
+    draw();
   },
 
   async saved(main, _, alive) {
@@ -558,6 +578,11 @@ PAGES.settings = async function settings(main, _, alive) {
         <div class="preview" style="background:${t.colors[0]}">${t.colors.slice(1).map((c) => `<i style="background:${c}"></i>`).join("")}</div><b>${esc(t.name)}</b></button>`).join("")}</div>
       <p style="margin-bottom:10px">Accent color</p>
       <div class="swatches">${ACCENTS.map((a) => `<button class="swatch${a.id ? "" : " auto"}" data-accent="${a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="${currentAccent() === a.id}" ${a.id ? `style="background:${a.id}"` : ""}></button>`).join("")}</div>
+      <p style="margin:18px 0 10px">When you go into a folder, its subfolders are</p>
+      <div class="chips" style="padding:0">
+        ${[["open", "Open every time"], ["remember", "How I left them"], ["closed", "Closed until I open one"]].map(([k, label]) =>
+          `<button class="chip" data-subfolders="${k}" aria-pressed="${lib.subMode() === k}">${label}</button>`).join("")}
+      </div>
     </section>
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
@@ -631,6 +656,10 @@ PAGES.settings = async function settings(main, _, alive) {
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
   renderUpdates(st.editable, alive, false, st.auto_update);
+  $$("[data-subfolders]", main).forEach((b) => b.addEventListener("click", () => {
+    lib.setSubMode(b.dataset.subfolders);
+    $$("[data-subfolders]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
   $$("[data-theme-pick]", main).forEach((b) => b.addEventListener("click", () => {
     setTheme(b.dataset.themePick);
     $$("[data-theme-pick]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));

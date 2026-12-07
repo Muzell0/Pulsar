@@ -76,7 +76,10 @@ reconnect Spotify once so Pulsar may control playback.
 **Music videos.** If a song has a music video on YouTube, it plays muted over the cover in Now playing
 and follows the song. The Video button on the cover switches back to the cover.
 
-**Your Library.** Pin anything to the top, make folders (folders inside folders work), drag playlists
+**Your Library.** Pin anything to the top and drag pins (or use Move pin up/down) to order them, make
+folders (folders inside folders work, including your own subfolders inside folders that came from
+Spotify; inside a folder its subfolders open and close in place, and Settings > Appearance picks whether
+they start open, closed, or how you left them), drag playlists
 onto a folder or use **Move to folder** from the right-click menu (press and hold on a phone), sort by
 Recents, Recently added, Alphabetical, Creator or Spotify's custom order, and switch to a compact view.
 

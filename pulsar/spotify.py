@@ -249,6 +249,9 @@ class Spotify:
                     "Spotify refused access. Check that your Spotify account is the one that made the developer app "
                     "(or is added under User Management there), and that it has Premium."
                 )
+            if r.status_code >= 500 and attempt < 4:  # Spotify's own hiccup (502, 503...): try again
+                await asyncio.sleep(2 + attempt * 3)
+                continue
             if r.status_code >= 400:
                 raise SpotifyError(f"Spotify answered {r.status_code} for {path}")
             return r.json()

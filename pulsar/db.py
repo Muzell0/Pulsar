@@ -468,6 +468,15 @@ class Database:
                       " ON CONFLICT(item) DO UPDATE SET pinned_at = excluded.pinned_at",
                       (item, time.time() if pinned else None))
 
+    def set_pin_order(self, items: list[str]) -> None:
+        """Pins, top first. Anything not listed is unpinned; listed items get pinned."""
+        now = time.time()
+        with self.conn() as c:
+            c.execute("UPDATE library_meta SET pinned_at = NULL WHERE pinned_at IS NOT NULL")
+            for i, item in enumerate(items):
+                c.execute("INSERT INTO library_meta (item, pinned_at) VALUES (?, ?)"
+                          " ON CONFLICT(item) DO UPDATE SET pinned_at = excluded.pinned_at", (item, now - i))
+
     def touch(self, item: str) -> None:
         with self.conn() as c:
             c.execute("INSERT INTO library_meta (item, touched_at) VALUES (?, ?)"

@@ -175,6 +175,13 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .lib-up:hover { background: var(--deep); }
 .lib-up svg { width: 18px; height: 18px; flex: none; }
 .lib-up span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-item.drop-before { box-shadow: inset 0 2px 0 var(--beam); }
+.lib-list li[style*="--depth"] .lib-item { margin-left: calc(var(--depth) * 14px); }
+.lib-item.nested { position: relative; }
+.li-name { display: flex; align-items: center; gap: 4px; }
+.li-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.li-chev { width: 14px; height: 14px; flex: none; color: var(--haze); transition: transform .15s; }
+.li-chev.open { transform: rotate(90deg); }
 .lib-item.drop-into, .lib-up.drop-into { box-shadow: inset 0 0 0 2px var(--beam); background: var(--rise); }
 .li-sub { display: flex; align-items: center; gap: 5px; }
 .li-sub span { overflow: hidden; text-overflow: ellipsis; }
@@ -196,7 +203,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .lib-item:hover { background: var(--deep); }
 .lib-item[aria-current="page"] { background: var(--rise); }
 .lib-item[aria-current="page"] .li-name { color: var(--beam); }
-.li-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.li-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .li-sub { color: var(--haze); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-list .empty { padding: 8px; }
 
@@ -210,6 +217,10 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .cover.local { background: linear-gradient(135deg, #e8115b, #f59b23); color: #fff; }
 .cover.round { border-radius: 50%; }
 .cover.folder { background: var(--rise); color: var(--star); }
+.sub-section { margin-top: 18px; }
+.sub-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; margin-bottom: 8px; font: var(--display-weight) 20px/1.2 var(--display); letter-spacing: -.01em; }
+.sub-head .li-chev { width: 18px; height: 18px; align-self: center; }
+.sub-head small { font: 500 13px var(--body); color: var(--haze); }
 .cover.group { background: linear-gradient(135deg, #3a2a6b, #1d6b46); color: #fff; }
 
 /* ---------- main page ---------- */
@@ -226,6 +237,10 @@ h1.page-title, .greeting { font: var(--display-weight) 30px/1.15 var(--display);
 .hero .cover { width: clamp(140px, 18vw, 232px); border-radius: 6px; box-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
 .hero .cover.round { border-radius: 50%; }
 .cover.folder { background: var(--rise); color: var(--star); }
+.sub-section { margin-top: 18px; }
+.sub-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; margin-bottom: 8px; font: var(--display-weight) 20px/1.2 var(--display); letter-spacing: -.01em; }
+.sub-head .li-chev { width: 18px; height: 18px; align-self: center; }
+.sub-head small { font: 500 13px var(--body); color: var(--haze); }
 .cover.group { background: linear-gradient(135deg, #3a2a6b, #1d6b46); color: #fff; }
 .hero-text { min-width: 0; }
 .hero-kind { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
@@ -309,6 +324,10 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .card .cover { width: 100%; border-radius: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .card .cover.round { border-radius: 50%; }
 .cover.folder { background: var(--rise); color: var(--star); }
+.sub-section { margin-top: 18px; }
+.sub-head { display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; margin-bottom: 8px; font: var(--display-weight) 20px/1.2 var(--display); letter-spacing: -.01em; }
+.sub-head .li-chev { width: 18px; height: 18px; align-self: center; }
+.sub-head small { font: 500 13px var(--body); color: var(--haze); }
 .cover.group { background: linear-gradient(135deg, #3a2a6b, #1d6b46); color: #fff; }
 .card-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-sub { color: var(--haze); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
