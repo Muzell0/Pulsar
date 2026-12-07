@@ -103,6 +103,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .app.lib-mini .create-btn { padding: 8px; border-radius: 50%; }
 .app.lib-mini .lib .lib-item { grid-template-columns: 48px; justify-content: center; }
 .app.lib-mini .lib .lib-list.compact .cover { display: grid; }
+.app.lib-mini .lib .lib-list.grid { display: block; }
+.app.lib-mini .lib .lib-list.grid .lib-item { grid-template-columns: 48px; }
+.app.lib-mini .lib .lib-list.grid .cover { width: 48px; }
 .top  { grid-area: top; }
 .lib  { grid-area: lib; }
 .main { grid-area: main; }
@@ -163,6 +166,14 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .lib-chips { display: flex; gap: 8px; padding: 0 8px 10px; overflow-x: auto; scrollbar-width: none; }
 .lib-chips::-webkit-scrollbar { display: none; }
 .lib-chips .chip { flex: none; }
+.chip-x { padding: 6px 8px; }
+.chip-x svg { width: 14px; height: 14px; display: block; }
+/* grid view (Sort and view > Grid) */
+.lib-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 2px 4px; align-content: start; }
+.lib-list.grid .lib-item { grid-template-columns: minmax(0, 1fr); gap: 6px; align-items: start; }
+.lib-list.grid .cover { width: 100%; display: grid; }
+.lib-list.grid li[style*="--depth"] .lib-item { margin-left: 0; }
+.lib-list.grid .empty { grid-column: 1 / -1; }
 .lib-tools { display: flex; align-items: center; gap: 4px; margin: 0 8px 8px; }
 .lib-filter {
   flex: 1; min-width: 0; padding: 8px 12px; border-radius: 6px; border: 0; background: transparent; font-size: 14px; color: var(--star);
@@ -192,6 +203,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .lib-list.compact .li-sub { flex: 1; min-width: 0; }
 .lib-list.big .lib-item { grid-template-columns: 64px minmax(0, 1fr); }
 .lib-list.big .cover { width: 64px; }
+.lib-list.big.grid .lib-item { grid-template-columns: minmax(0, 1fr); }
+.lib-list.big.grid .cover { width: 100%; }
 .lib-page-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .lib-page-head .page-title { margin: 0 auto 0 0; }
 .lib-page .lib-chips, .lib-page .lib-tools { padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; }
@@ -564,6 +577,9 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .lib-title span, .create-btn span, .lib .lib-chips, .lib .lib-tools, .lib .lib-crumb, .lib .lib-item .li-text { display: none; }
   .lib .lib-list.compact .lib-item { grid-template-columns: 48px; }
   .lib .lib-list.compact .cover { display: grid; }
+  .lib .lib-list.grid { display: block; }
+  .lib .lib-list.grid .lib-item { grid-template-columns: 48px; }
+  .lib .lib-list.grid .cover { width: 48px; }
   .tracks.cols-added .t-head, .tracks.cols-added .row,
   .tracks.cols-added-by .t-head, .tracks.cols-added-by .row { grid-template-columns: 28px minmax(0, 1fr) 36px 52px 36px; }
   .r-added { display: none; }

@@ -314,7 +314,7 @@ const PAGES = {
       <div class="lib-crumb" data-crumb hidden></div>
       <ul class="lib-list big" data-list></ul>
     </div>`;
-    const view = new lib.LibraryView($(".lib-page", main), { compactOk: false });
+    const view = new lib.LibraryView($(".lib-page", main));
     pageCleanup = () => view.destroy();
     $("#lib-page-new").addEventListener("click", (e) => lib.createMenu(e.currentTarget, view.folder));
   },

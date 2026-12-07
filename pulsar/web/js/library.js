@@ -11,12 +11,20 @@ const SORTS = [
   ["recents", "Recents"], ["added", "Recently added"], ["alpha", "Alphabetical"],
   ["creator", "Creator"], ["custom", "Custom order"],
 ];
-const CHIPS = [["playlists", "Playlists"], ["mine", "By you"], ["saved", "Saved"], ["downloads", "Downloaded"]];
+// Filters work like Spotify mobile: pick one and an X appears to clear it, plus that
+// filter's own narrower options (Playlists: By you, Saved, Downloaded).
+const FILTERS = [
+  ["playlists", "Playlists", [["mine", "By you"], ["saved", "Saved"], ["downloaded", "Downloaded"]]],
+  ["folders", "Folders", []],
+  ["downloaded", "Downloaded", []],
+];
 const prefs = (() => {
   try { return { sort: "recents", view: "list", ...JSON.parse(localStorage.getItem("pulsar.lib") || "{}") }; }
   catch { return { sort: "recents", view: "list" }; }
 })();
-const savePrefs = () => { try { localStorage.setItem("pulsar.lib", JSON.stringify({ sort: prefs.sort, view: prefs.view })); } catch {} };
+prefs.sorts ??= {};  // each filter keeps its own sort, like Spotify
+const savePrefs = () => { try { localStorage.setItem("pulsar.lib", JSON.stringify({ sort: prefs.sort, view: prefs.view, sorts: prefs.sorts })); } catch {} };
+const sortFor = (key) => prefs.sorts[key] ?? prefs.sort ?? "recents";
 
 // ---------- subfolders inside a folder: open or closed ----------
 // Settings > Appearance picks: "open" (every time you go in), "remember" (what you last chose),
@@ -76,6 +84,7 @@ export function allItems() {
       sub: `${p.collaborative ? "Collaborative playlist" : "Playlist"}${p.owner ? `, by ${p.owner}` : ""}, ${plural(p.count ?? 0, "song")}`,
       parent: p.folder_id, saved: p.saved, owner: p.owner,  // saved ones you put in a folder show there too
       synced: p.origin === "spotify-sync", editable: p.origin !== "spotify-sync", url: p.origin_url,
+      downloaded: p.downloaded ?? 0, fullyDownloaded: p.count > 0 && (p.downloaded ?? 0) >= p.count,
       created: p.created_at, updated: p.updated_at, order: p.lib_pos, count: p.count,
     })),
   ];
@@ -86,14 +95,14 @@ export function allItems() {
   return items;
 }
 
-function sortItems(items) {
+function sortItems(items, sort = prefs.sort) {
   const by = {
     recents: (a, b) => b.touched - a.touched,
     added: (a, b) => (b.created ?? 0) - (a.created ?? 0),
     alpha: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     creator: (a, b) => (a.owner ?? "").localeCompare(b.owner ?? "") || a.name.localeCompare(b.name),
     custom: (a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || (a.created ?? 0) - (b.created ?? 0),
-  }[prefs.sort] ?? (() => 0);
+  }[sort] ?? (() => 0);
   return items.sort((a, b) => (b.pinned ?? 0) - (a.pinned ?? 0) || by(a, b));
 }
 
@@ -279,7 +288,8 @@ export class LibraryView {
   constructor(root, { compactOk = true } = {}) {
     this.root = root;
     this.folder = null;   // which folder we're looking inside
-    this.chip = "";
+    this.chip = "";       // top filter: playlists | folders | downloaded
+    this.subChip = "";    // narrower option inside it
     this.compactOk = compactOk;
     views.add(this);
     this.wire();
@@ -290,6 +300,8 @@ export class LibraryView {
   destroy() { views.delete(this); }
 
   get list() { return $("[data-list]", this.root); }
+
+  get sortKey() { return this.subChip || this.chip || "all"; }
 
   // The sidebar shrinks to icons on narrower windows; there's no room to show a folder's insides then.
   canDrill() {
@@ -304,15 +316,22 @@ export class LibraryView {
       const b = e.currentTarget;
       openMenu(b, [
         { label: "Sort by" },
-        ...SORTS.map(([k, label]) => ({ text: label, checked: prefs.sort === k, run: () => { prefs.sort = k; savePrefs(); redrawAll(); } })),
+        ...SORTS.map(([k, label]) => ({ text: label, checked: sortFor(this.sortKey) === k, run: () => { prefs.sorts[this.sortKey] = k; savePrefs(); redrawAll(); } })),
         ...(this.compactOk ? [{ sep: true }, { label: "View as" },
           { text: "List", checked: prefs.view === "list", run: () => { prefs.view = "list"; savePrefs(); redrawAll(); } },
-          { text: "Compact", checked: prefs.view === "compact", run: () => { prefs.view = "compact"; savePrefs(); redrawAll(); } }] : []),
+          { text: "Compact", checked: prefs.view === "compact", run: () => { prefs.view = "compact"; savePrefs(); redrawAll(); } },
+          { text: "Grid", checked: prefs.view === "grid", run: () => { prefs.view = "grid"; savePrefs(); redrawAll(); } }] : []),
       ]);
     });
     r.addEventListener("click", (e) => {
       const chip = e.target.closest("[data-chip]");
-      if (chip) { this.chip = this.chip === chip.dataset.chip ? "" : chip.dataset.chip; this.folder = null; return this.render(); }
+      if (e.target.closest("[data-chip-clear]")) { this.chip = this.subChip = ""; return this.render(); }
+      if (chip) {
+        const k = chip.dataset.chip;
+        if (chip.dataset.level === "sub") this.subChip = this.subChip === k ? "" : k;
+        else { this.chip = this.chip === k ? "" : k; this.subChip = ""; }
+        return this.render();
+      }
       if (e.target.closest("[data-up]")) {
         this.folder = (store.summary.folders ?? []).find((f) => f.id === this.folder)?.parent_id ?? null;
         return this.render();
@@ -408,20 +427,27 @@ export class LibraryView {
     const q = ($("[data-filter]", this.root)?.value ?? "").trim().toLowerCase();
     const items = allItems();
     if (this.folder && !items.some((x) => x.key === `folder:${this.folder}`)) this.folder = null;
-    // Searching or a filter chip: one flat list, like Spotify.
-    if (q || this.chip) {
-      const keep = {
-        playlists: (x) => x.kind === "playlist" && !x.saved,
-        mine: (x) => x.kind === "playlist" && !x.owner,
-        saved: (x) => x.kind === "playlist" && x.saved,
-        downloads: (x) => x.key === "downloads",
-      }[this.chip] ?? (() => true);
-      return sortItems(items.filter((x) => keep(x) && (!q || x.name.toLowerCase().includes(q)) && (q || x.kind !== "saved")));
-    }
+    // Inside a folder, filters and search look through everything under it.
+    const under = this.folder ? new Set([this.folder, ...descendants(this.folder)]) : null;
+    const scope = under ? items.filter((x) => under.has(x.parent) || x.key === `folder:${this.folder}`).filter((x) => x.key !== `folder:${this.folder}`) : items;
+    const isPlaylist = (x) => x.kind === "playlist" || x.key === "liked";
+    const sort = sortFor(this.sortKey);
+    const flat = (keep) => sortItems(scope.filter((x) => keep(x) && (!q || x.name.toLowerCase().includes(q))), sort);
+    const pick = {
+      mine: (x) => x.kind === "playlist" && !x.owner,
+      saved: (x) => x.kind === "playlist" && x.saved,
+      downloaded: (x) => (x.kind === "playlist" && x.downloaded > 0) || x.key === "downloads",
+    };
+    if (this.subChip) return flat(pick[this.subChip]);
+    if (this.chip === "folders") return flat((x) => x.kind === "folder");
+    if (this.chip === "downloaded") return flat(pick.downloaded);
+    if (q) return flat((x) => (this.chip === "playlists" ? isPlaylist(x) || x.kind === "folder" : x.kind !== "saved"));
+    // No filter, or Playlists: the normal view, folders and all (Playlists just hides Downloads and Local files)
+    const shown = this.chip === "playlists" ? (x) => isPlaylist(x) || x.kind === "folder" || x.kind === "saved" : () => true;
     if (this.folder) {
       // Inside a folder: its subfolders first, each open or closed, with what's in them indented.
       const tree = (fid, depth) => {
-        const kids = sortItems(items.filter((x) => x.parent === fid));
+        const kids = sortItems(items.filter((x) => x.parent === fid && shown(x)), sort);
         const ordered = [...kids.filter((x) => x.kind === "folder"), ...kids.filter((x) => x.kind !== "folder")];
         return ordered.flatMap((x) => (x.kind === "folder"
           ? [{ ...x, depth, inTree: true, open: isOpen(x.id) }, ...(isOpen(x.id) ? tree(x.id, depth + 1) : [])]
@@ -431,15 +457,22 @@ export class LibraryView {
     }
     // Top level: pinned things (wherever they live), then everything not in a folder.
     // Saved playlists stay inside their group unless you pin one.
-    return sortItems(items.filter((x) => x.pinned || (!x.parent && !(x.kind === "playlist" && x.saved))));
+    return sortItems(items.filter((x) => shown(x) && (x.pinned || (!x.parent && !(x.kind === "playlist" && x.saved)))), sort);
   }
 
   render() {
     const r = this.root;
     const chips = $("[data-chips]", r);
-    if (chips) chips.innerHTML = CHIPS.map(([k, label]) => `<button class="chip" data-chip="${k}" aria-pressed="${this.chip === k}">${label}</button>`).join("");
+    if (chips) {
+      const top = FILTERS.find(([k]) => k === this.chip);
+      chips.innerHTML = top
+        ? `<button class="chip chip-x" data-chip-clear aria-label="Clear filter"><svg><use href="#i-x"/></svg></button>`
+          + `<button class="chip" data-chip="${top[0]}" aria-pressed="true">${top[1]}</button>`
+          + top[2].map(([k, label]) => `<button class="chip" data-level="sub" data-chip="${k}" aria-pressed="${this.subChip === k}">${label}</button>`).join("")
+        : FILTERS.map(([k, label]) => `<button class="chip" data-chip="${k}" aria-pressed="false">${label}</button>`).join("");
+    }
     const sortBtn = $("[data-sort]", r);
-    if (sortBtn) $("span", sortBtn).textContent = SORTS.find(([k]) => k === prefs.sort)?.[1] ?? "Recents";
+    if (sortBtn) $("span", sortBtn).textContent = SORTS.find(([k]) => k === sortFor(this.sortKey))?.[1] ?? "Recents";
     const crumb = $("[data-crumb]", r);
     const f = (store.summary.folders ?? []).find((x) => x.id === this.folder);
     if (crumb) {
@@ -450,10 +483,12 @@ export class LibraryView {
     const here = location.hash || "#/home";
     const compact = this.compactOk && prefs.view === "compact";
     this.list.classList.toggle("compact", compact);
+    this.list.classList.toggle("grid", prefs.view === "grid");
     this.list.innerHTML = items.map((it) => {
       const drag = it.kind === "playlist" || (it.kind === "folder" && !it.spotify) || (it.pinned && !this.folder);
       const drop = it.kind === "folder" ? ` data-drop="${esc(it.id)}"` : "";
-      const pin = it.pinned ? `<svg class="pin" aria-label="Pinned"><use href="#i-pin"/></svg>` : "";
+      const pin = (it.pinned ? `<svg class="pin" aria-label="Pinned"><use href="#i-pin"/></svg>` : "")
+        + (it.fullyDownloaded ? `<svg class="pin" aria-label="Downloaded"><use href="#i-down-done"/></svg>` : "");
       const sub = it.kind === "folder" ? `Folder, ${it.sub}` : it.sub;
       const indent = it.depth ? ` style="--depth:${it.depth}"` : "";
       const chev = it.inTree ? `<svg class="li-chev${it.open ? " open" : ""}" aria-hidden="true"><use href="#i-chev-right"/></svg>` : "";

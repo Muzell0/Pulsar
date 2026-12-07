@@ -80,8 +80,10 @@ and follows the song. The Video button on the cover switches back to the cover.
 folders (folders inside folders work, including your own subfolders inside folders that came from
 Spotify; inside a folder its subfolders open and close in place, and Settings > Appearance picks whether
 they start open, closed, or how you left them), drag playlists
-onto a folder or use **Move to folder** from the right-click menu (press and hold on a phone), sort by
-Recents, Recently added, Alphabetical, Creator or Spotify's custom order, and switch to a compact view.
+onto a folder or use **Move to folder** from the right-click menu (press and hold on a phone), filter
+like Spotify mobile (Playlists, with By you, Saved and Downloaded inside it; Folders; Downloaded; the X
+clears it), sort by Recents, Recently added, Alphabetical, Creator or Spotify's custom order (each filter
+remembers its own), and switch between list, compact and grid views.
 
 **Importing without connecting.** Spotify's API now needs a Premium developer account and
 only allows five users per app, so Pulsar doesn't log in to Spotify. Instead: request **Account data**

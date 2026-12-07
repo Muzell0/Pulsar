@@ -293,14 +293,17 @@ class Database:
     def playlists(self) -> list[dict]:
         with self.conn() as c:
             rows = c.execute(
-                """SELECT p.*, COUNT(i.pos) AS count
+                """SELECT p.*, COUNT(i.pos) AS count,
+                          SUM(CASE WHEN d.id IS NOT NULL THEN 1 ELSE 0 END) AS downloaded
                    FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id = p.id
+                   LEFT JOIN downloads d ON d.id = i.track_id AND d.pinned = 1
                    GROUP BY p.id ORDER BY p.updated_at DESC"""
             ).fetchall()
             out = []
             for r in rows:
                 d = _playlist_row(r)
                 d["count"] = r["count"]
+                d["downloaded"] = r["downloaded"] or 0  # songs you chose to download
                 d["covers"] = self._covers(c, r["id"])
                 out.append(d)
             return out
