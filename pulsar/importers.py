@@ -223,7 +223,8 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
-def score(want: Wanted, t: Track) -> float:
+def _parts(want: Wanted, t: Track) -> tuple[float, float, float]:
+    """(title overlap 0..1, artist 0/0.5/1, length -0.5..1)"""
     wt, tt = set(_norm(want.title).split()), set(_norm(t.title).split())
     title = len(wt & tt) / max(1, len(wt | tt))
     wa = {_norm(a) for a in want.artists}
@@ -233,19 +234,53 @@ def score(want: Wanted, t: Track) -> float:
     if want.duration and t.duration:
         diff = abs(want.duration - t.duration)
         dur = 1.0 if diff <= 3 else 0.5 if diff <= 10 else -0.5 if diff > 40 else 0.0
+    return title, artist, dur
+
+
+def score(want: Wanted, t: Track) -> float:
+    title, artist, dur = _parts(want, t)
     return title * 2 + artist * 1.5 + dur
 
 
+def acceptable(want: Wanted, t: Track) -> bool:
+    """Same song: the artist matches, or (when the artist is spelled differently) the
+    title is nearly identical and the length agrees. Never just 'similar title'."""
+    title, artist, dur = _parts(want, t)
+    if artist > 0:
+        return title * 2 + artist * 1.5 + dur >= 1.6
+    return title >= 0.8 and dur >= 1.0
+
+
+class SearchFailed(Exception):
+    """YouTube Music didn't answer (rate limit, network). Not the same as 'not found'."""
+
+
+async def _search(youtube, query: str) -> list[Track]:
+    for wait in (0, 1.5, 4):  # a couple of retries, YouTube sometimes says slow down
+        if wait:
+            await asyncio.sleep(wait)
+        try:
+            return await youtube.search(query, kind="songs", limit=5)
+        except Exception as e:
+            last = e
+    raise SearchFailed(str(last))
+
+
 async def match(youtube, want: Wanted) -> Track | None:
-    query = f"{want.title} {' '.join(want.artists[:2])}".strip()
-    try:
-        hits = await youtube.search(query, kind="songs", limit=5)
-    except Exception:
-        return None
-    if not hits:
-        return None
-    best = max(hits, key=lambda t: score(want, t))
-    return best if score(want, best) >= 1.6 else None
+    """Find the same song on YouTube Music. None = really not there.
+    Raises SearchFailed when YouTube couldn't be asked, so callers don't remember a miss."""
+    queries = [f"{want.title} {' '.join(want.artists[:2])}".strip()]
+    if want.artists:
+        queries.append(f"{_norm(want.title)} {want.artists[0]}")  # without (feat. ...) / - Remastered
+    best, best_score = None, -1.0
+    for q in dict.fromkeys(queries):  # unique, in order
+        for t in await _search(youtube, q):
+            sc = score(want, t)
+            if acceptable(want, t) and sc > best_score:
+                best, best_score = t, sc
+        if best is not None:
+            break
+    return best
 
 
 # ---- background jobs -----------------------------------------------------------------
@@ -298,7 +333,10 @@ class Importer:
 
         async def find(w: Wanted) -> Track | None:
             async with sem:
-                t = await match(self.youtube, w)
+                try:
+                    t = await match(self.youtube, w)
+                except SearchFailed:
+                    t = None
             job.done += 1
             if t:
                 job.matched += 1

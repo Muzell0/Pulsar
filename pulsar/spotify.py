@@ -30,7 +30,7 @@ from urllib.parse import urlencode
 import httpx
 
 from .db import Database
-from .importers import Wanted, fetch_spotify_embed, match
+from .importers import SearchFailed, Wanted, fetch_spotify_embed, match
 from .models import Track
 
 log = logging.getLogger("pulsar.spotify")
@@ -62,6 +62,7 @@ class SyncStatus:
     playlists: int = 0
     unmatched: list[str] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
+    search_errors: int = 0  # songs YouTube Music didn't answer for this time
 
     def public(self) -> dict:
         d = {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -121,6 +122,12 @@ class Spotify:
         self._write_token()
         self.status.connected, self.status.user, self.status.error = True, self._token["user"], None
         return self._token["user"]
+
+    def retry_missing(self) -> int:
+        """Forget every 'not found' and re-check all playlists on the next sync."""
+        n = self.db.forget_unmatched()
+        self.start_sync()
+        return n
 
     def disconnect(self) -> None:
         """Stop syncing. Mirrored playlists stay, as normal editable playlists."""
@@ -236,7 +243,7 @@ class Spotify:
         async with self._lock:
             st = self.status
             st.running, st.error, st.done, st.total = True, None, 0, 0
-            st.unmatched, st.unreadable = [], []
+            st.unmatched, st.unreadable, st.search_errors = [], [], 0
             try:
                 await self._sync_likes()
                 await self._sync_playlists()
@@ -245,20 +252,28 @@ class Spotify:
                 st.error = str(e)
             except httpx.HTTPError as e:
                 st.error = f"Couldn't reach Spotify: {e.__class__.__name__}. It'll try again in 30 minutes."
+            except Exception as e:
+                log.exception("Spotify sync crashed")
+                st.error = f"Sync stopped partway ({e.__class__.__name__}: {e}). Details are in pulsar.log."
             finally:
                 st.running, st.phase = False, ""
             return st
 
     async def _resolve(self, wanted: list[Wanted]) -> list[Track | None]:
         """Match songs, reusing earlier matches. Order is kept."""
-        sem = asyncio.Semaphore(4)
+        sem = asyncio.Semaphore(3)
         self.status.total += len(wanted)
 
         async def one(w: Wanted) -> Track | None:
             known, track, when = self.db.spotify_match(w.key)
             if not known or (track is None and time.time() - when > RETRY_UNMATCHED_AFTER):
                 async with sem:
-                    track = await match(self.youtube, w)
+                    try:
+                        track = await match(self.youtube, w)
+                    except SearchFailed:  # couldn't ask YouTube: try again next sync, don't remember a miss
+                        self.status.done += 1
+                        self.status.search_errors += 1
+                        return None
                 self.db.save_spotify_match(w.key, track)
             self.status.done += 1
             if track is None and w.label not in self.status.unmatched:
@@ -323,14 +338,18 @@ class Spotify:
                 self.status.unreadable.append(name)
                 copied += 1 if pid else 0
                 continue
-            tracks = [t for t in await self._resolve(wanted) if t]
+            errors_before = self.status.search_errors
+            found = await self._resolve(wanted)
+            tracks = [t for t in found if t]
+            complete = self.status.search_errors == errors_before
             if not pid:
                 pid = self.db.create_playlist(name, pl.get("description") or "", origin=ORIGIN,
                                               origin_url=f"https://open.spotify.com/playlist/{sid}")
             else:
                 self.db.update_playlist(pid, name=name)
             self.db.replace_playlist_items(pid, tracks)
-            self.db.save_spotify_playlist(sid, pid, snap, name)
+            # Only remember Spotify's version when every song got checked, so gaps get filled next sync.
+            self.db.save_spotify_playlist(sid, pid, snap if complete else None, name, found=len(tracks), total=len(wanted))
             copied += 1
 
         # Removed from your Spotify library: remove the mirror too.

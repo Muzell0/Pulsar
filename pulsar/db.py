@@ -74,7 +74,9 @@ CREATE TABLE IF NOT EXISTS spotify_playlists (
     playlist_id TEXT NOT NULL,                     -- the Pulsar playlist it mirrors into
     snapshot_id TEXT,
     name        TEXT NOT NULL,
-    synced_at   REAL NOT NULL
+    synced_at   REAL NOT NULL,
+    found       INTEGER,                           -- songs matched on YouTube Music
+    total       INTEGER                            -- songs in the Spotify playlist
 );
 -- Likes that came from Spotify (so unliking there removes only those here)
 CREATE TABLE IF NOT EXISTS spotify_likes (
@@ -105,6 +107,21 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
+            self._migrate(c)
+
+    def _migrate(self, c: sqlite3.Connection) -> None:
+        version = c.execute("PRAGMA user_version").fetchone()[0]
+        if version < 2:
+            # 0.5.1: per-playlist found/total counts, and undo the old bug where a YouTube
+            # hiccup was saved as "not found" (which emptied playlists for a week).
+            for col in ("found", "total"):
+                try:
+                    c.execute(f"ALTER TABLE spotify_playlists ADD COLUMN {col} INTEGER")
+                except sqlite3.OperationalError:
+                    pass  # already there
+            c.execute("DELETE FROM spotify_matches WHERE track IS NULL")
+            c.execute("UPDATE spotify_playlists SET snapshot_id = NULL")
+            c.execute("PRAGMA user_version = 2")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -331,12 +348,28 @@ class Database:
         with self.conn() as c:
             return {r["spotify_id"]: dict(r) for r in c.execute("SELECT * FROM spotify_playlists")}
 
-    def save_spotify_playlist(self, spotify_id: str, playlist_id: str, snapshot_id: str | None, name: str) -> None:
+    def save_spotify_playlist(self, spotify_id: str, playlist_id: str, snapshot_id: str | None, name: str,
+                              found: int | None = None, total: int | None = None) -> None:
         with self.conn() as c:
+            old = c.execute("SELECT found, total FROM spotify_playlists WHERE spotify_id = ?", (spotify_id,)).fetchone()
+            if found is None and old:  # a rename only: keep the counts
+                found, total = old["found"], old["total"]
             c.execute(
-                "INSERT OR REPLACE INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at) VALUES (?, ?, ?, ?, ?)",
-                (spotify_id, playlist_id, snapshot_id, name, time.time()),
+                "INSERT OR REPLACE INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at, found, total)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (spotify_id, playlist_id, snapshot_id, name, time.time(), found, total),
             )
+
+    def spotify_counts(self, playlist_id: str) -> tuple[int | None, int | None]:
+        with self.conn() as c:
+            r = c.execute("SELECT found, total FROM spotify_playlists WHERE playlist_id = ?", (playlist_id,)).fetchone()
+            return (r["found"], r["total"]) if r else (None, None)
+
+    def forget_unmatched(self) -> int:
+        with self.conn() as c:
+            n = c.execute("DELETE FROM spotify_matches WHERE track IS NULL").rowcount
+            c.execute("UPDATE spotify_playlists SET snapshot_id = NULL")
+            return n
 
     def forget_spotify_playlist(self, spotify_id: str) -> None:
         with self.conn() as c:

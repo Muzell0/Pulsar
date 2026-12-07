@@ -84,6 +84,15 @@ async def sync(request: Request):
     return sp.status.public()
 
 
+@router.post("/retry")
+async def retry(request: Request):
+    """Search YouTube Music again for every song that wasn't found."""
+    sp = _sp(request)
+    if not sp.status.connected:
+        raise HTTPException(400, "Connect Spotify first.")
+    return {"forgotten": sp.retry_missing()}
+
+
 @router.post("/disconnect")
 def disconnect(request: Request):
     _local_only(request)

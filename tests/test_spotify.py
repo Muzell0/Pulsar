@@ -178,3 +178,51 @@ def test_token_file_not_in_settings(client, spotify, monkeypatch, settings):
     login(client, monkeypatch)
     assert '"tok"' not in settings.path.read_text() and 'ref' not in settings.path.read_text()
     assert json.loads(client.app.state.spotify.token_path.read_text())["refresh_token"] == "ref"
+
+
+def test_youtube_hiccup_during_sync_fills_in_next_time(client, spotify, monkeypatch, fake_yt):
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr("pulsar.importers.asyncio.sleep", lambda s: real_sleep(0))
+    real = fake_yt.search
+    down = {"on": True}
+
+    async def flaky(query, kind="songs", limit=20):
+        if down["on"] and query.startswith("x 4"):
+            raise RuntimeError("429")
+        return await real(query, kind, limit)
+
+    fake_yt.search = flaky
+    login(client, monkeypatch)
+    s = client.get("/api/spotify").json()
+    assert s["search_errors"] == 1 and "x 4 by Artist" not in s["unmatched"]  # a hiccup isn't "not found"
+    pid = mirror_ids(client)["Gym"]
+    p = client.get(f"/api/playlists/{pid}").json()
+    assert [t["title"] for t in p["tracks"]] == ["x 3"] and (p["spotify_found"], p["spotify_total"]) == (1, 2)
+
+    down["on"] = False  # YouTube is fine again; Spotify didn't change the playlist
+    client.post("/api/spotify/sync"); wait(client)
+    p = client.get(f"/api/playlists/{pid}").json()
+    assert [t["title"] for t in p["tracks"]] == ["x 3", "x 4"] and p["spotify_found"] == 2
+
+
+def test_retry_missing_songs(client, spotify, monkeypatch):
+    login(client, monkeypatch)
+    assert client.get("/api/spotify").json()["unmatched_count"] == 1
+    r = client.post("/api/spotify/retry").json()
+    assert r["forgotten"] >= 1
+    assert wait(client)["unmatched_count"] == 1  # still genuinely not on YouTube Music
+
+
+def test_upgrade_repairs_old_empty_matches(tmp_path):
+    import sqlite3
+    from pulsar.db import Database
+    path = tmp_path / "old.db"
+    db = Database(path)
+    with db.conn() as c:  # pretend to be a 0.5.0 database with bad cached misses
+        c.execute("INSERT INTO spotify_matches VALUES ('k', NULL, 1)")
+        c.execute("INSERT INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at) VALUES ('s', 'p', 'v9', 'Gym', 1)")
+        c.execute("PRAGMA user_version = 1")
+    Database(path)  # opening runs the upgrade
+    c = sqlite3.connect(path)
+    assert c.execute("SELECT COUNT(*) FROM spotify_matches").fetchone()[0] == 0
+    assert c.execute("SELECT snapshot_id FROM spotify_playlists").fetchone()[0] is None

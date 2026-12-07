@@ -99,6 +99,8 @@ def get_playlist(pid: str, request: Request):
     if not p:
         raise HTTPException(404, "That playlist doesn't exist anymore")
     p["tracks"] = _decorate(request, p["tracks"])
+    if p["origin"] == "spotify-sync":
+        p["spotify_found"], p["spotify_total"] = _st(request).db.spotify_counts(pid)
     return p
 
 

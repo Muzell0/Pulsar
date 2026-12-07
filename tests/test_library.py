@@ -4,6 +4,7 @@ import json
 import zipfile
 
 import httpx
+import pytest
 
 from pulsar.importers import (Wanted, parse_export, parse_spotify_embed, parse_spotify_url, score)
 from pulsar.models import Track
@@ -174,3 +175,33 @@ def test_home_cards():
     assert card({"browseId": "UC9", "title": "Band"})["type"] == "artist"
     assert card({"playlistId": "PL1", "title": "Mix", "author": [{"name": "YT"}]})["subtitle"] == "YT"
     assert card({"title": "nothing"}) is None
+
+
+def test_match_rules():
+    from pulsar.importers import acceptable
+    want = Wanted("Blinding Lights", ["The Weeknd"], duration=200)
+    same = Track(id="yt:aaaaaaaaaaa", source="youtube", title="Blinding Lights", artists=["The Weeknd"], duration=201)
+    spelled_differently = Track(id="yt:ccccccccccc", source="youtube", title="Blinding Lights", artists=["Weeknd, The"], duration=199)
+    similar_title_wrong_artist = Track(id="yt:ddddddddddd", source="youtube", title="Lights", artists=["Someone"], duration=200)
+    assert acceptable(want, same) and acceptable(want, spelled_differently)
+    assert not acceptable(want, similar_title_wrong_artist)
+
+
+def test_search_hiccups_are_not_remembered_as_missing(client, monkeypatch):
+    import asyncio as aio
+    from pulsar.importers import SearchFailed, match
+    calls = []
+
+    class Flaky:
+        async def search(self, q, kind="songs", limit=5):
+            calls.append(q)
+            raise RuntimeError("429 Too Many Requests")
+
+    monkeypatch.setattr("pulsar.importers.asyncio.sleep", lambda s: _noop())
+    with pytest.raises(SearchFailed):
+        aio.run(match(Flaky(), Wanted("Song", ["A"])))
+    assert len(calls) == 3  # tried, retried twice, then gave up loudly
+
+
+async def _noop():
+    return None

@@ -332,7 +332,9 @@ const PAGES = {
     main.innerHTML = heroHTML({
       kind: synced ? "Synced from Spotify" : "Playlist", title: p.name, coverHtml: coverHTML(p.covers), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
-      meta: [plural(p.count, "song"), totalTime(p.tracks), origin].filter(Boolean).join(", "),
+      meta: [synced && p.spotify_total != null && p.spotify_found < p.spotify_total
+        ? `${p.spotify_found} of ${plural(p.spotify_total, "song")} found on YouTube Music`
+        : plural(p.count, "song"), totalTime(p.tracks), origin].filter(Boolean).join(", "),
     }) + actionsHTML({ more: true }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
     new TrackList($("#list"), p.tracks, synced ? {
@@ -686,14 +688,21 @@ async function renderSpotify(editable, alive) {
   const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress"><i style="width:${pct}%"></i></div>` : "";
   const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists, "playlist")}.` : "Not synced yet.";
   const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
+  const hiccups = s.search_errors ? `<p style="margin-top:10px">${plural(s.search_errors, "song")} couldn't be checked because YouTube Music didn't answer. They'll be tried again on the next sync.</p>` : "";
   const unreadable = s.unreadable.length ? `<p style="margin-top:10px">Couldn't read: ${esc(s.unreadable.join(", "))}. Spotify keeps some of its own mixes private.</p>` : "";
   body.innerHTML = `<p>Connected as <b>${esc(s.user || "you")}</b>. Pulsar checks Spotify every 30 minutes. Synced playlists say <b>From Spotify</b> in Your Library; change them in Spotify, or make a copy to edit here.</p>
     ${progress}
     ${s.error ? `<p><b>Last sync had a problem:</b> ${esc(s.error)}</p>` : s.running ? "" : `<p>${last}</p>`}
-    ${missing}${unreadable}
+    ${missing}${hiccups}${unreadable}
     <div class="settings-row" style="margin-top:14px"><button class="pill" id="sp-sync"${s.running ? " disabled" : ""}>Sync now</button>
+    ${s.unmatched_count && !s.running ? `<button class="ghost small" id="sp-retry">Try missing songs again</button>` : ""}
     <button class="ghost small" id="sp-off"${lock}>Disconnect</button></div>`;
   $("#sp-sync")?.addEventListener("click", async () => { await attempt(() => post("/api/spotify/sync")); renderSpotify(editable, alive); });
+  $("#sp-retry")?.addEventListener("click", async () => {
+    const r = await attempt(() => post("/api/spotify/retry"));
+    if (r) toast(`Searching again for ${plural(r.forgotten, "song")}…`);
+    renderSpotify(editable, alive);
+  });
   $("#sp-off")?.addEventListener("click", async () => {
     if (!await confirmBox("Disconnect Spotify?", "Syncing stops. Your synced playlists stay in Pulsar as normal playlists you can edit.", "Disconnect")) return;
     await attempt(() => post("/api/spotify/disconnect"));
