@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#14112b">
+  <meta name="theme-color" content="#121212">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,69 +13,119 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // Apply the saved theme before the page draws (no flash of the wrong colors).
+    try {
+      var t = localStorage.getItem("pulsar.theme"), a = localStorage.getItem("pulsar.accent");
+      document.documentElement.dataset.theme = t || "spotify";
+      if (a) document.documentElement.style.setProperty("--beam", a);
+    } catch (e) { document.documentElement.dataset.theme = "spotify"; }
+  </script>
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
   <div class="app" data-tab="home">
-    <!-- left: navigation + Your Library -->
-    <aside class="side">
-      <nav class="panel nav" aria-label="Main">
-        <a class="nav-link" href="#/home" data-tab-link="home"><svg><use href="#i-home"/></svg><span>Home</span></a>
-        <a class="nav-link" href="#/search" data-tab-link="search"><svg><use href="#i-search"/></svg><span>Search</span></a>
-        <a class="nav-link only-narrow" href="#/library" data-tab-link="library"><svg><use href="#i-library"/></svg><span>Library</span></a>
-        <a class="nav-link only-narrow" href="#/now" data-tab-link="now"><svg><use href="#i-pulsar"/></svg><span>Playing</span></a>
-        <a class="nav-link" href="#/settings" data-tab-link="settings"><svg><use href="#i-gear"/></svg><span>Settings</span></a>
-      </nav>
-      <section class="panel lib" aria-label="Your Library">
-        <header class="lib-head">
-          <a class="lib-title" href="#/library"><svg><use href="#i-library"/></svg><span>Your Library</span></a>
-          <button class="icon-btn" id="new-playlist" aria-label="Create playlist" title="Create playlist"><svg><use href="#i-plus"/></svg></button>
-          <a class="icon-btn" href="#/import" aria-label="Import from Spotify, YouTube or SoundCloud" title="Import"><svg><use href="#i-import"/></svg></a>
-        </header>
-        <input class="lib-filter" id="lib-filter" type="search" placeholder="Find in your library" aria-label="Find in your library">
-        <ul class="lib-list" id="lib-list"></ul>
-      </section>
+    <!-- top: back/forward, home, search (Spotify's top bar) -->
+    <header class="top">
+      <div class="top-left">
+        <a class="logo" href="#/home" aria-label="Pulsar home"><svg><use href="#i-pulsar"/></svg></a>
+        <button class="round-btn" id="nav-back" aria-label="Go back"><svg><use href="#i-chev-left"/></svg></button>
+        <button class="round-btn" id="nav-fwd" aria-label="Go forward"><svg><use href="#i-chev-right"/></svg></button>
+      </div>
+      <div class="top-center">
+        <a class="home-btn" href="#/home" data-tab-link="home" aria-label="Home"><svg><use href="#i-home"/></svg></a>
+        <form class="top-search" id="top-search" role="search">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="search-input" type="search" placeholder="What do you want to play?" autocomplete="off" aria-label="Search, or paste a link">
+          <span class="top-search-sep" aria-hidden="true"></span>
+          <a class="top-search-browse" href="#/import" aria-label="Import from Spotify, YouTube or SoundCloud" title="Import"><svg><use href="#i-import"/></svg></a>
+        </form>
+      </div>
+      <div class="top-right">
+        <a class="round-btn" href="#/settings" data-tab-link="settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></a>
+      </div>
+    </header>
+
+    <!-- left: Your Library -->
+    <aside class="panel lib" aria-label="Your Library">
+      <header class="lib-head">
+        <a class="lib-title" href="#/library" data-tab-link="library"><svg><use href="#i-library"/></svg><span>Your Library</span></a>
+        <button class="create-btn" id="new-playlist" aria-label="Create playlist" title="Create playlist"><svg><use href="#i-plus"/></svg><span>Create</span></button>
+      </header>
+      <div class="lib-chips" role="group" aria-label="Show">
+        <button class="chip" data-lib="playlists" aria-pressed="false">Playlists</button>
+        <button class="chip" data-lib="spotify" aria-pressed="false">From Spotify</button>
+        <button class="chip" data-lib="downloads" aria-pressed="false">Downloaded</button>
+      </div>
+      <input class="lib-filter" id="lib-filter" type="search" placeholder="Search in Your Library" aria-label="Search in Your Library">
+      <ul class="lib-list" id="lib-list"></ul>
     </aside>
 
     <!-- middle: the current page -->
     <main class="panel main" id="main" tabindex="-1"></main>
 
-    <!-- right: now playing + queue -->
+    <!-- right: Now playing view -->
     <aside class="panel np" aria-label="Now playing">
-      <div class="orb" id="orb">
-        <div class="beam" aria-hidden="true"></div>
-        <img class="orb-art" id="np-art" alt="" hidden>
-        <div class="orb-blank" id="np-blank" aria-hidden="true"><svg><use href="#i-pulsar"/></svg></div>
+      <header class="np-head">
+        <b id="np-head-title">Now playing</b>
+        <button class="icon-btn" id="np-close" aria-label="Hide Now playing view" title="Hide"><svg><use href="#i-x"/></svg></button>
+      </header>
+      <div class="np-scroll">
+        <div class="orb" id="orb">
+          <div class="beam" aria-hidden="true"></div>
+          <img class="orb-art" id="np-art" alt="" hidden>
+          <div class="orb-blank" id="np-blank" aria-hidden="true"><svg><use href="#i-pulsar"/></svg></div>
+        </div>
+        <div class="np-meta">
+          <div class="np-text">
+            <h2 class="np-title" id="np-title">Nothing playing</h2>
+            <p class="np-artist" id="np-artist">Pick a song to start</p>
+          </div>
+          <button class="icon-btn" id="np-like" aria-label="Like" aria-pressed="false" disabled><svg><use href="#i-heart"/></svg></button>
+          <button class="icon-btn" id="np-more" aria-label="More options for this song" aria-haspopup="menu" disabled><svg><use href="#i-more"/></svg></button>
+        </div>
+        <!-- full controls, shown on phones where the bar is a mini player -->
+        <div class="np-controls only-phone">
+          <div class="seek"><span id="m-pos">0:00</span><input type="range" id="m-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="m-dur">0:00</span></div>
+          <div class="buttons big">
+            <button class="icon-btn" data-ctl="shuffle" aria-label="Shuffle what's next"><svg><use href="#i-shuffle"/></svg></button>
+            <button class="icon-btn" data-ctl="prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
+            <button class="play-btn" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+            <button class="icon-btn" data-ctl="next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+            <button class="icon-btn" data-ctl="repeat" aria-label="Repeat"><svg><use href="#i-repeat"/></svg></button>
+          </div>
+          <div class="np-extra">
+            <button class="device-btn" data-ctl="device" aria-haspopup="menu"><svg><use href="#i-speaker"/></svg><span class="device-line">No speaker yet</span></button>
+            <a class="icon-btn" href="#/lyrics" aria-label="Lyrics"><svg><use href="#i-mic"/></svg></a>
+          </div>
+        </div>
+        <section class="np-card">
+          <div class="queue-head">
+            <h3>Next in queue</h3>
+            <button class="ghost small" id="q-clear">Clear</button>
+          </div>
+          <ol class="queue" id="queue"></ol>
+        </section>
       </div>
-      <div class="np-meta">
-        <h2 class="np-title" id="np-title">Nothing playing</h2>
-        <p class="np-artist" id="np-artist">Pick a song to start</p>
-      </div>
-      <div class="np-actions">
-        <button class="icon-btn" id="np-like" aria-label="Like" aria-pressed="false" disabled><svg><use href="#i-heart"/></svg></button>
-        <a class="icon-btn" href="#/lyrics" aria-label="Lyrics" title="Lyrics"><svg><use href="#i-mic"/></svg></a>
-        <button class="icon-btn" id="np-more" aria-label="More options for this song" aria-haspopup="menu" disabled><svg><use href="#i-more"/></svg></button>
-      </div>
-      <div class="queue-head">
-        <h3>Up next</h3>
-        <button class="ghost small" id="q-clear">Clear</button>
-      </div>
-      <ol class="queue" id="queue"></ol>
     </aside>
 
-    <!-- bottom: player bar -->
+    <!-- bottom: player bar (a floating mini player on phones) -->
     <footer class="bar">
-      <a class="bar-track" href="#/now" aria-label="Open now playing">
-        <img id="bar-art" alt="" hidden>
-        <div class="bar-text"><b id="bar-title">Nothing playing</b><span id="bar-artist"></span></div>
-      </a>
+      <div class="bar-track">
+        <a class="bar-open" href="#/now" aria-label="Open now playing">
+          <img id="bar-art" alt="" hidden>
+          <div class="bar-text"><b id="bar-title">Nothing playing</b><span id="bar-artist"></span></div>
+        </a>
+        <button class="icon-btn" id="bar-like" aria-label="Like" aria-pressed="false" disabled><svg><use href="#i-heart"/></svg></button>
+        <button class="play-btn mini-play only-phone" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+      </div>
       <div class="transport">
         <div class="buttons">
-          <button class="icon-btn" id="btn-shuffle" aria-label="Shuffle what's next" title="Shuffle what's next"><svg><use href="#i-shuffle"/></svg></button>
-          <button class="icon-btn" id="btn-prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
-          <button class="play-btn" id="btn-play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
-          <button class="icon-btn" id="btn-next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
-          <button class="icon-btn" id="btn-repeat" aria-label="Repeat: off" data-mode="off"><svg><use href="#i-repeat"/></svg><i class="one">1</i></button>
+          <button class="icon-btn" id="btn-shuffle" data-ctl="shuffle" aria-label="Shuffle what's next" title="Shuffle what's next"><svg><use href="#i-shuffle"/></svg></button>
+          <button class="icon-btn" id="btn-prev" data-ctl="prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
+          <button class="play-btn" id="btn-play" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+          <button class="icon-btn" id="btn-next" data-ctl="next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+          <button class="icon-btn" id="btn-repeat" data-ctl="repeat" aria-label="Repeat: off" data-mode="off"><svg><use href="#i-repeat"/></svg><i class="one">1</i></button>
         </div>
         <div class="seek">
           <span id="t-pos">0:00</span>
@@ -84,11 +134,22 @@
         </div>
       </div>
       <div class="bar-side">
+        <button class="icon-btn" id="btn-np" aria-label="Now playing view" title="Now playing view" aria-pressed="true"><svg><use href="#i-np"/></svg></button>
         <a class="icon-btn" id="btn-lyrics" href="#/lyrics" aria-label="Lyrics" title="Lyrics"><svg><use href="#i-mic"/></svg></a>
-        <button class="device-btn" id="btn-device" aria-haspopup="menu"><svg><use href="#i-speaker"/></svg><span id="device-line">No speaker yet</span></button>
+        <button class="icon-btn" id="btn-device" data-ctl="device" aria-haspopup="menu" title="Connect to a device"><svg><use href="#i-speaker"/></svg></button>
         <label class="vol"><svg aria-hidden="true"><use href="#i-volume"/></svg><input type="range" id="volume" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></label>
       </div>
+      <div class="mini-progress only-phone" aria-hidden="true"><i id="mini-fill"></i></div>
+      <p class="device-strip" id="device-strip" hidden></p>
     </footer>
+
+    <!-- phones: bottom tabs -->
+    <nav class="tabs" aria-label="Main">
+      <a href="#/home" data-tab-link="home"><svg><use href="#i-home"/></svg><span>Home</span></a>
+      <a href="#/search" data-tab-link="search"><svg><use href="#i-search"/></svg><span>Search</span></a>
+      <a href="#/library" data-tab-link="library"><svg><use href="#i-library"/></svg><span>Your Library</span></a>
+      <a href="#/settings" data-tab-link="settings"><svg><use href="#i-gear"/></svg><span>Settings</span></a>
+    </nav>
   </div>
 
   <div class="menu" id="menu" role="menu" hidden></div>
@@ -132,6 +193,9 @@
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18.5" cy="12" r="1.8" fill="currentColor"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-np" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14.5 4v16" stroke="currentColor" stroke-width="2"/><rect x="16.5" y="7" width="2.5" height="2.5" rx=".6" fill="currentColor"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>

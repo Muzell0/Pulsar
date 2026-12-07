@@ -6,6 +6,7 @@ import { Engine } from "./engine.js";
 import { $, $$, esc, artists, clock, toast, attempt, openMenu, ask } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
+import "./theme.js";
 
 const app = $(".app");
 const audio = $("#audio");
@@ -78,6 +79,41 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 
+$("#nav-back").addEventListener("click", () => history.back());
+$("#nav-fwd").addEventListener("click", () => history.forward());
+
+// The search box lives in the top bar (like Spotify). Typing searches as you go.
+const searchInput = $("#search-input");
+let typeTimer;
+searchInput.addEventListener("input", () => {
+  clearTimeout(typeTimer);
+  const q = searchInput.value.trim();
+  if (/^(https?:\/\/|spotify:)/i.test(q)) return; // links open on Enter
+  typeTimer = setTimeout(() => views.search(q), 450);
+});
+searchInput.addEventListener("focus", () => { if (!location.hash.startsWith("#/search")) location.hash = "#/search"; });
+$("#top-search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  clearTimeout(typeTimer);
+  const q = searchInput.value.trim();
+  if (/^(https?:\/\/|spotify:)/i.test(q)) return views.openLink(q);
+  views.search(q, true);
+});
+
+// Now playing view: show/hide, remembered per device (like Spotify's button).
+const NP_KEY = "pulsar.npHidden";
+function setNp(hidden) {
+  app.classList.toggle("np-off", hidden);
+  $("#btn-np").setAttribute("aria-pressed", String(!hidden));
+  try { localStorage.setItem(NP_KEY, hidden ? "1" : ""); } catch {}
+}
+setNp((() => { try { return !!localStorage.getItem(NP_KEY); } catch { return false; } })());
+$("#btn-np").addEventListener("click", () => setNp(!app.classList.contains("np-off")));
+$("#np-close").addEventListener("click", () => {
+  if (matchMedia("(max-width: 1060px)").matches) return history.length > 1 ? history.back() : (location.hash = "#/home");
+  setNp(true);
+});
+
 $("#lib-filter").addEventListener("input", views.renderLibraryList);
 $("#new-playlist").addEventListener("click", async () => {
   const id = await store.createPlaylist();
@@ -117,24 +153,32 @@ async function songFailed() {
 }
 
 // ---------- player bar ----------
-$("#btn-play").addEventListener("click", () => attempt(() => post("/api/player/toggle")));
-$("#btn-next").addEventListener("click", () => attempt(() => post("/api/player/next")));
-$("#btn-prev").addEventListener("click", () => attempt(() => post("/api/player/previous")));
-$("#btn-shuffle").addEventListener("click", () => attempt(async () => { await post("/api/player/shuffle"); toast("Shuffled what's next"); }));
-$("#btn-repeat").addEventListener("click", () => {
-  const next = { off: "all", all: "one", one: "off" }[$("#btn-repeat").dataset.mode];
-  attempt(() => post("/api/player/repeat", { mode: next }));
+const controls = {
+  play: () => attempt(() => post("/api/player/toggle")),
+  next: () => attempt(() => post("/api/player/next")),
+  prev: () => attempt(() => post("/api/player/previous")),
+  shuffle: () => attempt(async () => { await post("/api/player/shuffle"); toast("Shuffled what's next"); }),
+  repeat: () => attempt(() => post("/api/player/repeat", { mode: { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"] })),
+  device: (el) => deviceMenu(el),
+};
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ctl]");
+  if (b && controls[b.dataset.ctl]) { e.preventDefault(); controls[b.dataset.ctl](b); }
 });
 $("#btn-lyrics").addEventListener("click", (e) => {
   if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
 });
 $("#q-clear").addEventListener("click", () => attempt(() => post("/api/player/clear")));
 $("#np-like").addEventListener("click", () => store.toggleLike(state?.current));
+$("#bar-like").addEventListener("click", () => store.toggleLike(state?.current));
 $("#np-more").addEventListener("click", (e) => trackMenu(e.currentTarget, state?.current));
 
 const seek = $("#seek");
-seek.addEventListener("input", () => { seeking = true; setFill(seek); $("#t-pos").textContent = clock(Number(seek.value)); });
-seek.addEventListener("change", () => { seeking = false; attempt(() => post("/api/player/seek", { value: Number(seek.value) })); });
+const seekers = [[seek, $("#t-pos")], [$("#m-seek"), $("#m-pos")]];
+for (const [input, label] of seekers) {
+  input.addEventListener("input", () => { seeking = true; setFill(input); label.textContent = clock(Number(input.value)); });
+  input.addEventListener("change", () => { seeking = false; attempt(() => post("/api/player/seek", { value: Number(input.value) })); });
+}
 
 const vol = $("#volume");
 let volTimer;
@@ -150,14 +194,14 @@ function setFill(input) {
   input.style.setProperty("--fill", `${(Number(input.value) / max) * 100}%`);
 }
 
-$("#btn-device").addEventListener("click", (e) => {
+function deviceMenu(el) {
   const clients = state?.clients ?? [];
-  openMenu(e.currentTarget, [{ label: "Play on" }, ...clients.map((c) => ({
+  openMenu(el, [{ label: "Play on" }, ...clients.map((c) => ({
     text: c.id === clientId ? `${c.name} (this device)` : c.name,
     checked: state?.output?.id === c.id,
     run: () => attempt(() => post("/api/player/output", { client: c.id })),
   }))]);
-});
+}
 
 // ---------- queue ----------
 const queueEl = $("#queue");
@@ -215,8 +259,10 @@ function render(prev) {
   const s = state;
   const t = s.current;
   app.classList.toggle("is-playing", s.playing);
-  $("#btn-play use").setAttribute("href", s.playing ? "#i-pause" : "#i-play");
-  $("#btn-play").setAttribute("aria-label", s.playing ? "Pause" : "Play");
+  $$('[data-ctl="play"]').forEach((b) => {
+    $("use", b).setAttribute("href", s.playing ? "#i-pause" : "#i-play");
+    b.setAttribute("aria-label", s.playing ? "Pause" : "Play");
+  });
 
   if (!prev || prev.current?.id !== t?.id) {
     $("#np-title").textContent = t ? t.title : "Nothing playing";
@@ -231,31 +277,36 @@ function render(prev) {
       if (t?.cover) img.src = t.cover;
     }
     $("#np-blank").hidden = !!t?.cover;
-    $("#np-like").disabled = $("#np-more").disabled = !t;
+    $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
+    $("#np-head-title").textContent = t ? (t.album || artists(t)) : "Now playing";
     document.title = t ? `${t.title} · Pulsar` : "Pulsar";
     views.highlight(t?.id);
     updateMediaSession(t);
     if (prev && location.hash.startsWith("#/lyrics")) route(); // new song: show its lyrics
   }
-  $("#np-like").setAttribute("aria-pressed", String(!!t && store.liked.has(t.id)));
+  syncLikeButtons();
 
-  $("#btn-repeat").dataset.mode = s.repeat;
-  $("#btn-repeat").setAttribute("aria-label", `Repeat: ${s.repeat}`);
+  $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = s.repeat; b.setAttribute("aria-label", `Repeat: ${s.repeat}`); });
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
 
   const out = s.output;
   const here = out?.id === clientId;
-  $("#device-line").textContent = !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`;
-  $("#btn-device").classList.toggle("is-elsewhere", !!out && !here);
+  $$(".device-line").forEach((el) => (el.textContent = !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`));
+  $$('[data-ctl="device"]').forEach((el) => el.classList.toggle("is-elsewhere", !!out && !here));
+  const strip = $("#device-strip");
+  strip.hidden = !out || here;
+  if (out && !here) strip.textContent = `Playing on ${out.name}`;
 
-  seek.max = t?.duration || 1;
-  seek.disabled = !t;
+  for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
 }
 
-store.onChange((what) => {
-  if (what === "likes" && state) $("#np-like").setAttribute("aria-pressed", String(!!state.current && store.liked.has(state.current.id)));
-});
+function syncLikeButtons() {
+  const on = String(!!state?.current && store.liked.has(state.current.id));
+  $("#np-like").setAttribute("aria-pressed", on);
+  $("#bar-like").setAttribute("aria-pressed", on);
+}
+store.onChange((what) => { if (what === "likes") syncLikeButtons(); });
 
 function currentPosition() {
   if (!state?.current) return 0;
@@ -266,10 +317,10 @@ function currentPosition() {
 setInterval(() => {
   if (!state || seeking) return;
   const pos = Math.min(currentPosition(), Number(seek.max));
-  seek.value = pos;
-  setFill(seek);
-  $("#t-pos").textContent = clock(pos);
-  $("#t-dur").textContent = clock(state.current?.duration ?? 0);
+  const dur = state.current?.duration ?? 0;
+  for (const [input, label] of seekers) { input.value = pos; setFill(input); label.textContent = clock(pos); }
+  $("#t-dur").textContent = $("#m-dur").textContent = clock(dur);
+  $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
 }, 250);
 
 // ---------- media keys / lock screen ----------
@@ -294,7 +345,7 @@ document.addEventListener("keydown", (e) => {
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing || e.ctrlKey || e.metaKey || e.altKey || $("dialog[open]")) return;
   if (e.key === "/") { e.preventDefault(); location.hash = "#/search"; setTimeout(() => $("#search-input")?.focus(), 0); }
-  else if (e.key === " " && !e.target.closest("button, a, .row, .card")) { e.preventDefault(); $("#btn-play").click(); }
+  else if (e.key === " " && !e.target.closest("button, a, .row, .card")) { e.preventDefault(); controls.play(); }
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
   else if (e.key === "l") store.toggleLike(state?.current);

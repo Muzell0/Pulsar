@@ -69,6 +69,12 @@ at spotify.com/account/privacy, wait for the email (usually a few days), and dro
 **Import** page. Pulsar matches each song to YouTube Music in the background and shows anything it
 couldn't find. CSV exports from Exportify or TuneMyMusic work too.
 
+**Looks.** The layout follows Spotify's: a top bar with back/forward, Home and the search box; Your
+Library on the left with filter chips; the page in the middle; a Now playing view on the right you can
+hide; and the player bar. On phones it's tabs with a floating mini player you tap to open the full
+player. **Settings > Appearance** switches themes per device (Spotify, Pulsar, Midnight) and the accent
+color, so your phone and PC can look different.
+
 Keys: <kbd>/</kbd> search, <kbd>Space</kbd> play/pause, <kbd>N</kbd> next, <kbd>P</kbd> previous,
 <kbd>L</kbd> like. Right-click any song for its menu. Drag songs to reorder playlists and the queue.
 Media keys and the Windows and lock-screen controls work. Closing the window keeps the music playing
@@ -135,4 +141,7 @@ Pulsar update. If you need it before then, from the app folder:
 Streaming from YouTube and SoundCloud without ads goes against their terms of service. Pulsar is a
 personal tool; keep it that way.
 
-Fonts: Unbounded and Instrument Sans, both under the SIL Open Font License (`pulsar/web/fonts`).
+Fonts: Figtree, Unbounded and Instrument Sans, all under the SIL Open Font License (`pulsar/web/fonts`).
+
+**Something not playing?** Settings > Troubleshooting > Test YouTube checks every step a song goes
+through and shows which one breaks. The log is at `data\pulsar.log`.

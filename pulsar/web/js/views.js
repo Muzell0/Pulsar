@@ -6,6 +6,7 @@ import {
   coverHTML, trackRowsHTML, cardHTML,
 } from "./ui.js";
 import * as store from "./store.js";
+import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
 
 let ctx;            // { play, trackMenu, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
@@ -221,8 +222,6 @@ const PAGES = {
     const data = await api("/api/home");
     if (!alive()) return;
     store.absorb(data.recent);
-    const hour = new Date().getHours();
-    const greeting = hour < 5 ? "Up late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
     const s = store.summary;
     const tiles = [
       { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs" },
@@ -236,7 +235,6 @@ const PAGES = {
     const cardLists = [recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
 
     main.innerHTML = `<div class="page">
-      <h1 class="greeting">${greeting}</h1>
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${shelfHTML("Recently played", recentCards)}
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
@@ -247,31 +245,25 @@ const PAGES = {
   },
 
   async search(main) {
-    {
-      main.innerHTML = `
-        <form class="search" role="search" id="search-form">
-          <label class="search-box"><svg><use href="#i-search"/></svg>
-            <input id="search-input" type="search" placeholder="What do you want to play? Or paste a link" autocomplete="off" aria-label="Search">
-          </label>
-        </form>
-        <div class="chips" role="group" aria-label="Search in">
-          <button class="chip" data-kind="songs" aria-pressed="true"><svg><use href="#i-yt"/></svg>Songs</button>
-          <button class="chip" data-kind="videos" aria-pressed="false"><svg><use href="#i-yt"/></svg>YouTube videos</button>
-          <button class="chip" data-kind="soundcloud" aria-pressed="false"><svg><use href="#i-sc"/></svg>SoundCloud</button>
-        </div>
-        <div id="search-results"><p class="empty">Search YouTube Music, YouTube or SoundCloud. Paste any YouTube, SoundCloud or Spotify link to open or import it. Press <b>/</b> from anywhere to jump here.</p></div>`;
-      const input = $("#search-input");
-      $("#search-form").addEventListener("submit", (e) => { e.preventDefault(); runSearch(); });
-      $$(".chip", main).forEach((c) => c.addEventListener("click", () => {
+    main.innerHTML = `
+      <div class="chips" role="group" aria-label="Search in">
+        <button class="chip" data-kind="songs"><svg><use href="#i-yt"/></svg>Songs</button>
+        <button class="chip" data-kind="videos"><svg><use href="#i-yt"/></svg>YouTube videos</button>
+        <button class="chip" data-kind="soundcloud"><svg><use href="#i-sc"/></svg>SoundCloud</button>
+      </div>
+      <div id="search-results"></div>`;
+    $$(".chip", main).forEach((c) => {
+      c.setAttribute("aria-pressed", String(c.dataset.kind === searchState.kind));
+      c.addEventListener("click", () => {
         searchState.kind = c.dataset.kind;
         $$(".chip", main).forEach((x) => x.setAttribute("aria-pressed", String(x === c)));
-        if (input.value.trim()) runSearch();
-      }));
-      input.value = searchState.q;
-      $$(".chip", main).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.kind === searchState.kind)));
-      if (searchState.tracks.length) showResults();
-    }
-    $("#search-input").focus();
+        if (searchState.q) runSearch();
+      });
+    });
+    if (searchState.tracks.length && searchState.q) showResults();
+    else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
+      <p class="empty" style="padding-left:0">Type in the search bar at the top to search YouTube Music, YouTube or SoundCloud. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> from anywhere to jump there.</p></div>`;
+    if (!matchMedia("(hover: none)").matches) $("#search-input")?.focus();
   },
 
   async library(main) {
@@ -284,7 +276,7 @@ const PAGES = {
     ];
     main.innerHTML = `<div class="page">
       <div class="pane-row" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
-        <h1 class="greeting" style="margin:0 auto 0 0">Your Library</h1>
+        <h1 class="page-title" style="margin:0 auto 0 0">Your Library</h1>
         <button class="ghost" id="lib-new">New playlist</button>
         <a class="ghost" href="#/import">Import</a>
       </div>
@@ -416,7 +408,7 @@ const PAGES = {
 
   async import(main, _, alive) {
     main.innerHTML = `<div class="page">
-      <h1 class="greeting">Bring your music</h1>
+      <h1 class="page-title">Bring your music</h1>
       <section class="block">
         <h2>Keep Spotify in sync</h2>
         <p>Connect your Spotify account once and Pulsar copies your Liked Songs and every playlist, then keeps them up to date every 30 minutes.</p>
@@ -463,8 +455,16 @@ PAGES.settings = async function settings(main, _, alive) {
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
   const lock = st.editable ? "" : " disabled";
   main.innerHTML = `<div class="page">
-    <h1 class="greeting">Settings</h1>
+    <h1 class="page-title">Settings</h1>
     ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
+    <section class="block" id="appearance-block">
+      <h2>Appearance</h2>
+      <p>Pick a look for this device. Your phone and PC can each have their own.</p>
+      <div class="themes">${THEMES.map((t) => `<button class="theme-card" data-theme-pick="${t.id}" aria-pressed="${currentTheme() === t.id}">
+        <div class="preview" style="background:${t.colors[0]}">${t.colors.slice(1).map((c) => `<i style="background:${c}"></i>`).join("")}</div><b>${esc(t.name)}</b></button>`).join("")}</div>
+      <p style="margin-bottom:10px">Accent color</p>
+      <div class="swatches">${ACCENTS.map((a) => `<button class="swatch${a.id ? "" : " auto"}" data-accent="${a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="${currentAccent() === a.id}" ${a.id ? `style="background:${a.id}"` : ""}></button>`).join("")}</div>
+    </section>
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
@@ -537,6 +537,14 @@ PAGES.settings = async function settings(main, _, alive) {
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
   renderUpdates(st.editable, alive, false, st.auto_update);
+  $$("[data-theme-pick]", main).forEach((b) => b.addEventListener("click", () => {
+    setTheme(b.dataset.themePick);
+    $$("[data-theme-pick]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+  $$("[data-accent]", main).forEach((b) => b.addEventListener("click", () => {
+    setAccent(b.dataset.accent);
+    $$("[data-accent]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
   $("#yt-test")?.addEventListener("click", async (e) => {
     const out = $("#yt-result");
     e.target.disabled = true;
@@ -807,15 +815,23 @@ function followAlong(main, lines, alive) {
 const searchState = { q: "", kind: "songs", tracks: [] };
 let searchSeq = 0;
 
-async function runSearch() {
-  const q = $("#search-input").value.trim();
-  if (!q) return;
-  if (/^(https?:\/\/|spotify:)/i.test(q)) return openLink(q);
+// Called by the top bar's search box (as you type, and on Enter).
+export async function search(q) {
   searchState.q = q;
+  if (!location.hash.startsWith("#/search")) { location.hash = "#/search"; await new Promise((r) => setTimeout(r, 0)); }
+  if (!q) { searchState.tracks = []; return render(["search"]); }
+  if (!$("#search-results")) await render(["search"]);
+  return runSearch();
+}
+
+async function runSearch() {
+  const q = searchState.q;
+  if (!q || !$("#search-results")) return;
   const seq = ++searchSeq;
   $("#search-results").innerHTML = `<div class="tracks">${'<div class="row" style="height:54px;background:var(--deep);margin-bottom:4px"></div>'.repeat(6)}</div>`;
   const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchState.kind}`));
   if (seq !== searchSeq || !$("#search-results")) return;
+  mounted = mounted.filter((m) => m.el.isConnected);
   searchState.tracks = store.absorb(data?.tracks ?? []);
   if (!data) { $("#search-results").innerHTML = `<p class="empty">Search didn't go through. Try again in a moment.</p>`; return; }
   showResults();
@@ -891,17 +907,31 @@ async function saveCopy(name, tracks) {
 }
 
 // ---------- Your Library sidebar ----------
+let libChip = "";
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-lib]");
+  if (!c) return;
+  libChip = libChip === c.dataset.lib ? "" : c.dataset.lib;
+  $$("[data-lib]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.lib === libChip)));
+  renderLibraryList();
+});
+
 export function renderLibraryList() {
   const ul = $("#lib-list");
   if (!ul) return;
   const s = store.summary;
   const q = ($("#lib-filter")?.value ?? "").trim().toLowerCase();
+  const chip = libChip;
   const items = [
     { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs", sub: `Playlist, ${plural(s.liked, "song")}` },
     { href: "#/downloads", cover: coverHTML(null, { kind: "saved" }), name: "Downloads", sub: plural(s.downloads, "song") },
     ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files", sub: plural(s.local, "song") }] : []),
-    ...s.playlists.map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name, sub: `${p.origin === "spotify-sync" ? "From Spotify" : "Playlist"}, ${plural(p.count, "song")}`, id: p.id })),
-  ].filter((it) => !q || it.name.toLowerCase().includes(q));
+    ...s.playlists.map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name, sub: `${p.origin === "spotify-sync" ? "From Spotify" : "Playlist"}, ${plural(p.count, "song")}`, id: p.id, spotify: p.origin === "spotify-sync" || p.origin === "spotify" })),
+  ].filter((it) => !q || it.name.toLowerCase().includes(q))
+    .filter((it) => !chip
+      || (chip === "playlists" && it.id)
+      || (chip === "spotify" && it.spotify)
+      || (chip === "downloads" && it.href === "#/downloads"));
   const here = location.hash || "#/home";
   ul.innerHTML = items.map((it) => `<li><a class="lib-item" href="${it.href}"${it.href === here ? ' aria-current="page"' : ""}${it.id ? ` data-pid="${it.id}"` : ""} title="${esc(it.name)}">
     ${it.cover}<div class="li-text"><div class="li-name">${esc(it.name)}</div><div class="li-sub">${esc(it.sub)}</div></div></a></li>`).join("")
