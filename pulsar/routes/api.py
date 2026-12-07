@@ -237,6 +237,13 @@ async def ended(request: Request, client: str | None = Client):
 
 
 # Must stay below every other /player/<name> route, since it matches any name.
+@router.post("/player/warm")
+async def warm(track: Track, request: Request):
+    """A hint that this song may be played next (the pointer is resting on it)."""
+    _state(request).warm_hint(track)
+    return {"ok": True}
+
+
 @router.post("/player/{action}")
 async def transport(action: str, request: Request, client: str | None = Client):
     p = _state(request).player

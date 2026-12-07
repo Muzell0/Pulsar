@@ -178,3 +178,63 @@ def test_refused_stream_falls_back_to_yt_dlp_download(client, fake_downloader):
     # the next song skips the doomed direct attempt entirely
     client.get("/api/stream/yt:bbbbbbbbbbb")
     assert len(calls) == 2 and fake_downloader[-1] == "yt:bbbbbbbbbbb"
+
+
+def test_download_mode_streams_while_downloading(client, monkeypatch):
+    """In download mode the song starts as soon as bytes arrive, not when the download ends."""
+    import asyncio as aio
+    import time as t
+    from pulsar.models import Track
+    from pulsar.routes.stream import _follow
+    dl = client.app.state.downloads
+    data = bytes(range(256)) * 4096  # 1 MB, arriving over about 1.2 s
+
+    def slow(track):
+        dest = dl.folder / f"{track.id.replace(':', '_')}.m4a"
+        dl._progress(track.id, {"status": "downloading", "filename": str(dest)})
+        with open(dest, "wb") as f:
+            for i in range(0, len(data), 128 * 1024):
+                f.write(data[i:i + 128 * 1024]); f.flush()
+                t.sleep(0.15)
+        return str(dest), dest.stat().st_size
+
+    monkeypatch.setattr(dl, "_download_blocking", slow)
+
+    async def run():
+        track = Track(id="yt:ccccccccccc", source="youtube", title="x")
+        started = t.monotonic()
+        path, task = await dl.growing(track)
+        ready_at = t.monotonic() - started
+        assert path and not task.done() and ready_at < 0.6
+        body = b"".join([chunk async for chunk in _follow(path, task)])
+        assert body == data
+        await dl.ensure(track)
+
+    aio.run(run())
+    # once complete it's a normal (seekable) file
+    client.app.state.youtube.download_mode = True
+    r = client.get("/api/stream/yt:ccccccccccc", headers={"Range": "bytes=100-199"})
+    assert r.status_code == 206 and r.content == data[100:200]
+
+
+def test_queue_only_sent_when_it_changes():
+    import asyncio as aio
+    from pulsar.player import Player
+    from pulsar.models import Track
+
+    async def run():
+        p = Player()
+        c = p.connect("a", "PC")
+        p.set_output("a") if hasattr(p, "set_output") else None
+        tracks = [Track(id=f"yt:{i:011d}", source="youtube", title=str(i)) for i in range(3)]
+        p.play(tracks, 0)
+        msgs = []
+        while not c.queue.empty():
+            msgs.append(c.queue.get_nowait())
+        assert "queue" in msgs[-1]["state"]
+        p.pause()
+        m = c.queue.get_nowait()
+        assert "queue" not in m["state"] and m["state"]["queue_rev"] == msgs[-1]["state"]["queue_rev"]
+        assert "queue" in p.snapshot()
+
+    aio.run(run())

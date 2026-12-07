@@ -134,7 +134,7 @@ export function addedDate(ts) {
 
 export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, draggable = false, added = false, addedBy = null } = {}) {
   // addedBy: null to hide the column, else a function turning a Spotify user id into a name
-  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span>Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
+  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
   const rows = tracks.map((t, i) => {
     const thumb = t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
     const isSaved = saved?.has(t.id) || t.downloaded;

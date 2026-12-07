@@ -41,6 +41,9 @@ class Player:
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
+        # The queue only goes out to devices when it changed (it can be thousands of songs).
+        self.queue_rev: int = 0
+        self._queue_key: int = hash(())
         # Hooks the app wires up (history, prefetching).
         self.on_track_start: Callable[[Track], None] | None = None
         self.on_upcoming: Callable[[Track], None] | None = None
@@ -55,11 +58,11 @@ class Player:
             return self.position + (time.time() - self.position_at)
         return self.position
 
-    def snapshot(self) -> dict:
+    def snapshot(self, with_queue: bool = True) -> dict:
         out = self.clients.get(self.output) if self.output else None
-        return {
+        snap = {
             "version": self.version,
-            "queue": [t.model_dump() for t in self.queue],
+            "queue_rev": self.queue_rev,
             "index": self.index,
             "current": self.current.model_dump() if self.current else None,
             "playing": self.playing,
@@ -69,6 +72,9 @@ class Player:
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
         }
+        if with_queue:
+            snap["queue"] = [t.model_dump() for t in self.queue]
+        return snap
 
     # ---- clients -----------------------------------------------------------
     def connect(self, client_id: str, name: str) -> Client:
@@ -271,8 +277,12 @@ class Player:
         self._announce_upcoming()
 
     def _announce_upcoming(self) -> None:
-        if self.on_upcoming and 0 <= self.index + 1 < len(self.queue):
-            self.on_upcoming(self.queue[self.index + 1])
+        """Get the next two songs ready, so skipping (even twice) starts right away."""
+        if not self.on_upcoming:
+            return
+        for i in (self.index + 1, self.index + 2):
+            if 0 <= i < len(self.queue) and self.queue[i].id != (self.current.id if self.current else None):
+                self.on_upcoming(self.queue[i])
 
     def _freeze(self, playing: bool) -> None:
         """Pin the live position before changing play state."""
@@ -281,7 +291,12 @@ class Player:
 
     def _changed(self, extra: dict | None = None) -> None:
         self.version += 1
-        msg = {"type": "state", "state": self.snapshot()}
+        key = hash(tuple(t.id for t in self.queue))  # quick even for thousands of songs
+        queue_changed = key != self._queue_key
+        if queue_changed:
+            self._queue_key = key
+            self.queue_rev += 1
+        msg = {"type": "state", "state": self.snapshot(with_queue=queue_changed)}
         if extra:
             msg.update(extra)
         self._broadcast(msg)

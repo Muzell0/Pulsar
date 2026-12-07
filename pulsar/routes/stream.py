@@ -6,8 +6,12 @@ index. Clients can't make Pulsar fetch arbitrary URLs or read arbitrary files.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import os
 import re
+import time
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -56,12 +60,66 @@ async def stream(track_id: str, request: Request):
 
 
 async def _via_download(request: Request, track_id: str):
+    """Play through yt-dlp's downloader, starting as soon as the first bytes arrive."""
     app = request.app.state
+    track = _known_track(app, track_id)
+
+    async def register():  # files it under downloads (temporary) once it's complete
+        try:
+            await app.downloads.ensure(track)
+        except DownloadError:
+            pass
+    asyncio.get_running_loop().create_task(register())
+
+    path, task = await app.downloads.growing(track)
+    seeking = (m := RANGE_RE.fullmatch((request.headers.get("range") or "").strip())) and m.group(1) and int(m.group(1)) > 0
+    if path is None or task.done() or seeking:
+        # finished already, failed, or the browser wants a later part: use the whole file
+        try:
+            path = await app.downloads.ensure(track)
+        except DownloadError as e:
+            raise HTTPException(502, str(e))
+        return FileResponse(path, media_type=cache_mime(path))
+    return StreamingResponse(_follow(path, task), media_type=cache_mime(path), headers={"Cache-Control": "no-store"})
+
+
+async def _follow(path: str, task: asyncio.Task):
+    """Send a file that's still being written, waiting for more until the download ends."""
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(256 * 1024)
+            if chunk:
+                yield chunk
+                continue
+            if task.done():
+                if not task.cancelled() and task.exception() is None:
+                    rest = f.read()
+                    if rest:
+                        yield rest
+                return
+            await asyncio.sleep(0.05)
+
+
+MODE_FILE = "youtube_mode.json"
+MODE_DAYS = 3  # after that, try the direct stream again (YouTube changes often)
+
+
+def remember_download_mode(data_dir) -> None:
+    """Skip the doomed direct attempt next launch too (it costs seconds per first song)."""
     try:
-        path = await app.downloads.ensure(_known_track(app, track_id))
-    except DownloadError as e:
-        raise HTTPException(502, str(e))
-    return FileResponse(path, media_type=cache_mime(path))
+        with open(os.path.join(data_dir, MODE_FILE), "w") as f:
+            json.dump({"download_mode": True, "since": time.time()}, f)
+    except OSError:
+        pass
+
+
+def recall_download_mode(data_dir) -> bool:
+    try:
+        with open(os.path.join(data_dir, MODE_FILE)) as f:
+            d = json.load(f)
+        return bool(d.get("download_mode")) and time.time() - float(d.get("since", 0)) < MODE_DAYS * 86400
+    except (OSError, ValueError):
+        return False
 
 
 def _known_track(app, track_id: str) -> Track:
@@ -101,6 +159,7 @@ async def _proxy_youtube(request: Request, track_id: str):
         log.warning("YouTube refused the direct stream for %s (%s); switching to download mode. yt-dlp said: %s",
                     track_id, upstream.status_code, " / ".join(getattr(s, "warnings", [])) or "nothing")
         yt.download_mode = True
+        remember_download_mode(request.app.state.settings.data_dir)
         return await _via_download(request, track_id)
     if upstream.status_code >= 400:
         await upstream.aclose()

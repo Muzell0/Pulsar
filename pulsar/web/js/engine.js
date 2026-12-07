@@ -77,6 +77,14 @@ export class Engine {
     else if (!state.playing && !a.paused) a.pause();
   }
 
+  // Instant play/pause from a click on this device (the server's echo then changes nothing).
+  setPlaying(want) {
+    if (!this.active || !this.audio.getAttribute("src")) return;
+    this.wantPlaying = want;
+    if (want && this.audio.paused) this.play();
+    else if (!want && !this.audio.paused) this.audio.pause();
+  }
+
   async play() {
     try {
       if (this.ctx?.state === "suspended") await this.ctx.resume();

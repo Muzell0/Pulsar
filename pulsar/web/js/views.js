@@ -37,6 +37,13 @@ export function highlight(currentId) {
 }
 
 // ---------- track lists ----------
+const warmed = new Set();
+function warm(t) {
+  if (!t || warmed.has(t.id) || t.source === "local" || t.id === ctx.currentId()) return;
+  warmed.add(t.id);
+  post("/api/player/warm", store.clean(t)).catch(() => {});
+}
+
 class TrackList {
   constructor(el, tracks, opts = {}) {
     this.el = el;
@@ -55,6 +62,16 @@ class TrackList {
       this.menu(row, Number(row.dataset.i), { x: e.clientX, y: e.clientY });
     });
     if (opts.onMove) this.enableDrag();
+    // Resting the pointer on a song gets it ready, so the click starts faster.
+    el.addEventListener("pointerover", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const row = e.target.closest(".row");
+      if (!row || row === this.hoverRow) return;
+      this.hoverRow = row;
+      clearTimeout(this.hoverTimer);
+      this.hoverTimer = setTimeout(() => warm(this.tracks[Number(row.dataset.i)]), 350);
+    });
+    el.addEventListener("pointerleave", () => { clearTimeout(this.hoverTimer); this.hoverRow = null; });
     mounted.push(this);
   }
 

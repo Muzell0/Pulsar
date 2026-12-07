@@ -230,6 +230,7 @@ export class LibraryView {
     this.compactOk = compactOk;
     views.add(this);
     this.wire();
+    window.addEventListener("pulsar:panels", () => { if (this.folder && !this.canDrill()) { this.folder = null; } this.render(); });
     this.render();
   }
 
@@ -238,7 +239,10 @@ export class LibraryView {
   get list() { return $("[data-list]", this.root); }
 
   // The sidebar shrinks to icons on narrower windows; there's no room to show a folder's insides then.
-  canDrill() { return !(this.root.classList.contains("lib") && matchMedia("(max-width: 1060px)").matches); }
+  canDrill() {
+    if (!this.root.classList.contains("lib")) return true;
+    return !matchMedia("(max-width: 1060px)").matches && !document.querySelector(".app")?.classList.contains("lib-mini");
+  }
 
   wire() {
     const r = this.root;

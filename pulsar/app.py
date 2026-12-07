@@ -54,6 +54,19 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     player.on_upcoming = warm_up
 
+    def warm_hint(t):
+        """The pointer is resting on a song: get it ready in case it gets clicked.
+        Kept small so sweeping across a list doesn't start a pile of downloads."""
+        if t.source not in ("youtube", "soundcloud") or downloads.path_for(t.id):
+            return
+        if t.source == "youtube" and not getattr(yt, "download_mode", False):
+            yt.prefetch(t.id)  # just the stream link: cheap
+        elif len(downloads._inflight) < 3:
+            warm_up(t)
+    from .routes.stream import recall_download_mode
+    if recall_download_mode(settings.data_dir) and hasattr(yt, "download_mode"):
+        yt.download_mode = True
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.http = httpx.AsyncClient(
@@ -71,6 +84,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
     app.state.settings = settings
+    app.state.warm_hint = warm_hint
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
     app.state.youtube = yt

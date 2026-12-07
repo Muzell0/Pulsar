@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import re
+import time
 from pathlib import Path
 
 from .db import Database
@@ -45,6 +46,7 @@ class Downloads:
         self.format = "bestaudio[ext=m4a]/bestaudio" if quality == "compat" else "bestaudio/best"
         self._inflight: dict[str, asyncio.Task] = {}
         self.active: dict[str, float] = {}  # track id -> progress 0..1, for the UI
+        self._growing: dict[str, str] = {}  # track id -> file being written right now (YouTube only)
 
     def path_for(self, track_id: str) -> str | None:
         path = self.db.download_path(track_id)
@@ -61,19 +63,41 @@ class Downloads:
             if pin:  # keep it for good, and store the full song details
                 self.db.save_download(track, existing, os.path.getsize(existing), pinned=True)
             return existing
-        task = self._inflight.get(track.id)
-        if task is None:
-            task = asyncio.create_task(asyncio.to_thread(self._download_blocking, track))
-            self._inflight[track.id] = task
-        try:
-            path, size = await task
-        finally:
-            self._inflight.pop(track.id, None)
-            self.active.pop(track.id, None)
+        task = self.start(track)
+        path, size = await asyncio.shield(task)  # a closed browser tab doesn't cancel the download
         self.db.save_download(track, path, size, pinned=pin)
         if not pin:
             self._evict()
         return path
+
+    def start(self, track: Track) -> asyncio.Task:
+        """Begin downloading (or join the download already running). Doesn't wait."""
+        task = self._inflight.get(track.id)
+        if task is None:
+            task = asyncio.create_task(asyncio.to_thread(self._download_blocking, track))
+            self._inflight[track.id] = task
+
+            def done(t: asyncio.Task, tid: str = track.id) -> None:
+                if self._inflight.get(tid) is t:
+                    self._inflight.pop(tid, None)
+                    self.active.pop(tid, None)
+                    self._growing.pop(tid, None)
+                if not t.cancelled():
+                    t.exception()  # mark it seen; whoever awaits it gets the error
+            task.add_done_callback(done)
+        return task
+
+    async def growing(self, track: Track, wait: float = 45.0) -> tuple[str | None, asyncio.Task]:
+        """Start a YouTube download and hand back the file as soon as bytes land in it,
+        so playback can begin while the rest downloads. (None, task) if it never started."""
+        task = self.start(track)
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline and not task.done():
+            path = self._growing.get(track.id)
+            if path and os.path.isfile(path) and os.path.getsize(path) > 64 * 1024:
+                return path, task
+            await asyncio.sleep(0.05)
+        return None, task
 
     def remove(self, track_id: str) -> bool:
         path = self.db.forget_download(track_id)
@@ -100,6 +124,11 @@ class Downloads:
             "overwrites": True,
             "progress_hooks": [lambda d: self._progress(track.id, d)],
         }
+        if track.id.startswith("yt:"):
+            # Write straight to the final file and leave it as YouTube sent it (browsers play
+            # it fine), so Pulsar can start playing it while it's still downloading.
+            opts.update(nopart=True, fixup="never")
+        started = time.monotonic()
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(source_url(track), download=True)
@@ -112,9 +141,14 @@ class Downloads:
             raise DownloadError(f"Couldn't download that song: {_short(e)}.") from e
         if not path or not os.path.isfile(path):
             raise DownloadError("The download finished but no audio file showed up")
+        log.info("Downloaded %s in %.1fs", track.id, time.monotonic() - started)
         return path, os.path.getsize(path)
 
     def _progress(self, track_id: str, d: dict) -> None:
+        if d.get("status") == "downloading" and track_id.startswith("yt:"):
+            f = d.get("tmpfilename") or d.get("filename")
+            if f and track_id not in self._growing:
+                self._growing[track_id] = f
         total = d.get("total_bytes") or d.get("total_bytes_estimate")
         if d.get("status") == "downloading" and total:
             self.active[track_id] = min(1.0, d.get("downloaded_bytes", 0) / total)

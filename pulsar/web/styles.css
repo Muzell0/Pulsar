@@ -72,8 +72,9 @@ svg { width: 1em; height: 1em; flex: none; }
 
 /* ============ frame (Spotify desktop: top bar, library | page | now playing, player bar) ============ */
 .app {
+  --lib-d: 300px; --np-d: 340px;   /* default widths; dragging sets --lib-w / --np-w */
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 340px;
+  grid-template-columns: var(--lib-w, var(--lib-d)) minmax(0, 1fr) var(--np-w, var(--np-d));
   grid-template-rows: var(--top-h) minmax(0, 1fr) var(--bar-h);
   grid-template-areas: "top top top" "lib main np" "bar bar bar";
   column-gap: var(--gap);
@@ -81,8 +82,27 @@ svg { width: 1em; height: 1em; flex: none; }
   height: 100dvh;
   overflow: hidden;
 }
-.app.np-off { grid-template-columns: 300px minmax(0, 1fr) 0; grid-template-areas: "top top top" "lib main main" "bar bar bar"; }
+.app.np-off { grid-template-columns: var(--lib-w, var(--lib-d)) minmax(0, 1fr) 0; grid-template-areas: "top top top" "lib main main" "bar bar bar"; }
 .app.np-off .np { display: none; }
+
+/* resize handles live in the gaps between the panels */
+.resizer { grid-row: 2; width: calc(var(--gap) + 4px); z-index: 5; cursor: col-resize; touch-action: none; position: relative; }
+.resizer::after { content: ""; position: absolute; top: 12px; bottom: 12px; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px; background: transparent; transition: background .15s; }
+.resizer:hover::after, .resizer:focus-visible::after, .resizer.dragging::after { background: color-mix(in srgb, var(--star) 45%, transparent); }
+.resizer:focus-visible { outline: none; }
+.resizer-lib { grid-column: 1; justify-self: end; transform: translateX(calc(100% - 2px)); }
+.resizer-np { grid-column: 3; justify-self: start; transform: translateX(calc(-100% + 2px)); }
+.app.np-off .resizer-np { display: none; }
+body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
+
+/* Your Library dragged narrow: icons only, like Spotify */
+.app.lib-mini .lib-title span, .app.lib-mini .create-btn span, .app.lib-mini .lib .lib-chips, .app.lib-mini .lib .lib-tools,
+.app.lib-mini .lib .lib-crumb, .app.lib-mini .lib .lib-item .li-text { display: none; }
+.app.lib-mini .lib-head { flex-direction: column; padding: 8px 0; }
+.app.lib-mini .lib-title { margin: 0 auto; }
+.app.lib-mini .create-btn { padding: 8px; border-radius: 50%; }
+.app.lib-mini .lib .lib-item { grid-template-columns: 48px; justify-content: center; }
+.app.lib-mini .lib .lib-list.compact .cover { display: grid; }
 .top  { grid-area: top; }
 .lib  { grid-area: lib; }
 .main { grid-area: main; }
@@ -486,10 +506,22 @@ dialog input { width: 100%; padding: 11px 14px; margin-bottom: 18px; border-radi
 dialog input:focus { border-color: var(--star); outline: none; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
+/* ============ the middle panel's own width (it changes when you drag the side panels) ============ */
+.main { container-type: inline-size; container-name: page; }
+@container page (max-width: 900px) {
+  .tracks.cols-added-by .t-head, .tracks.cols-added-by .row { grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) 112px 36px 52px 36px; }
+  .r-by { display: none; }
+}
+@container page (max-width: 760px) {
+  .t-head, .row,
+  .tracks.cols-added .t-head, .tracks.cols-added .row,
+  .tracks.cols-added-by .t-head, .tracks.cols-added-by .row { grid-template-columns: 28px minmax(0, 1fr) 36px 52px 36px; }
+  .r-album, .r-added, .r-by { display: none; }
+}
+
 /* ============ narrower windows ============ */
 @media (max-width: 1280px) {
-  .app { grid-template-columns: 260px minmax(0, 1fr) 300px; }
-  .app.np-off { grid-template-columns: 260px minmax(0, 1fr) 0; }
+  .app { --lib-d: 260px; --np-d: 300px; }
   .t-head, .row { grid-template-columns: 28px minmax(0, 1fr) 36px 52px 36px; }
   .tracks.cols-added .t-head, .tracks.cols-added .row,
   .tracks.cols-added-by .t-head, .tracks.cols-added-by .row { grid-template-columns: 28px minmax(0, 1fr) 120px 36px 52px 36px; }
@@ -497,6 +529,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
 }
 @media (max-width: 1060px) {
   .app, .app.np-off { grid-template-columns: 76px minmax(0, 1fr) 0; grid-template-areas: "top top top" "lib main main" "bar bar bar"; }
+  .resizer { display: none; }
   .np { display: none; }
   .app[data-tab="now"] { grid-template-areas: "top top top" "lib np np" "bar bar bar"; }
   .app[data-tab="now"] .main { display: none; }

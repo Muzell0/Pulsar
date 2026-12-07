@@ -8,6 +8,7 @@ import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
 import "./theme.js";
+import "./panels.js";
 
 const app = $(".app");
 const audio = $("#audio");
@@ -150,8 +151,18 @@ async function songFailed() {
 }
 
 // ---------- player bar ----------
+// Play/pause answers instantly on this device, then tells the server (which tells the rest).
+function setPlaying(want) {
+  if (!state?.current) return attempt(() => post("/api/player/toggle"));
+  state.playing = want;
+  drawPlayButtons();
+  app.classList.toggle("is-playing", want);
+  if (isOutput()) engine.setPlaying(want);
+  return attempt(() => post(want ? "/api/player/resume" : "/api/player/pause"));
+}
+
 const controls = {
-  play: () => attempt(() => post("/api/player/toggle")),
+  play: () => setPlaying(!state?.playing),
   next: () => attempt(() => post("/api/player/next")),
   prev: () => attempt(() => post("/api/player/previous")),
   shuffle: () => attempt(async () => { await post("/api/player/shuffle"); toast("Shuffled what's next"); }),
@@ -235,15 +246,22 @@ queueEl.addEventListener("drop", (e) => {
   dragFrom = null;
 });
 
+const QUEUE_BEHIND = 10, QUEUE_AHEAD = 150; // big queues only draw what's near the current song
+let drawnQueue = "";
 function renderQueue() {
   const s = state;
+  const drawKey = `${s.queue_rev}:${s.index}`;
+  if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
+  drawnQueue = drawKey;
   if (!s.queue.length) { queueEl.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
-  queueEl.innerHTML = s.queue.map((t, i) => `
+  const from = Math.max(0, s.index - QUEUE_BEHIND), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
+  const more = s.queue.length - to;
+  queueEl.innerHTML = s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
       ${t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
       <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
       <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
-    </li>`).join("");
+    </li>`).join("") + (more > 0 ? `<li class="q-empty">and ${more.toLocaleString()} more</li>` : "");
   const cur = queueEl.querySelector(".is-current");
   if (cur) { // keep the playing song in view without moving anything else
     const top = cur.offsetTop; // .queue is position: relative
@@ -252,14 +270,19 @@ function renderQueue() {
 }
 
 // ---------- drawing player state ----------
+function drawPlayButtons() {
+  const playing = !!state?.playing;
+  $$('[data-ctl="play"]').forEach((b) => {
+    $("use", b).setAttribute("href", playing ? "#i-pause" : "#i-play");
+    b.setAttribute("aria-label", playing ? "Pause" : "Play");
+  });
+}
+
 function render(prev) {
   const s = state;
   const t = s.current;
   app.classList.toggle("is-playing", s.playing);
-  $$('[data-ctl="play"]').forEach((b) => {
-    $("use", b).setAttribute("href", s.playing ? "#i-pause" : "#i-play");
-    b.setAttribute("aria-label", s.playing ? "Pause" : "Play");
-  });
+  drawPlayButtons();
 
   if (!prev || prev.current?.id !== t?.id) {
     $("#np-title").textContent = t ? t.title : "Nothing playing";
@@ -330,8 +353,8 @@ function updateMediaSession(t) {
 }
 if ("mediaSession" in navigator) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler("play", () => post("/api/player/resume").catch(() => {}));
-  ms.setActionHandler("pause", () => post("/api/player/pause").catch(() => {}));
+  ms.setActionHandler("play", () => setPlaying(true));
+  ms.setActionHandler("pause", () => setPlaying(false));
   ms.setActionHandler("nexttrack", () => post("/api/player/next").catch(() => {}));
   ms.setActionHandler("previoustrack", () => post("/api/player/previous").catch(() => {}));
   try { ms.setActionHandler("seekto", (d) => post("/api/player/seek", { value: d.seekTime }).catch(() => {})); } catch {}
@@ -352,6 +375,15 @@ document.addEventListener("keydown", (e) => {
 function onEvent(msg) {
   if (msg.type === "hello" || msg.type === "state") {
     const prev = state;
+    if (msg.type === "hello") drawnQueue = "";
+    if (!msg.state.queue) {
+      // The server only sends the queue when it changed. If we somehow missed that, ask for it.
+      if (prev && prev.queue_rev === msg.state.queue_rev) msg.state.queue = prev.queue;
+      else {
+        msg.state.queue = prev?.queue ?? [];
+        api("/api/player").then((full) => { if (full.queue_rev >= (state?.queue_rev ?? 0)) { state.queue = full.queue; state.queue_rev = full.queue_rev; drawnQueue = ""; renderQueue(); } }).catch(() => {});
+      }
+    }
     state = msg.state;
     stateAt = performance.now();
     render(prev);

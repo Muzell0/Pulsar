@@ -80,7 +80,8 @@ couldn't find. CSV exports from Exportify or TuneMyMusic work too.
 **Looks.** The layout follows Spotify's: a top bar with back/forward, Home and the search box; Your
 Library on the left with filter chips; the page in the middle; a Now playing view on the right you can
 hide; and the player bar. On phones it's tabs with a floating mini player you tap to open the full
-player. **Settings > Appearance** switches themes per device (Spotify, Pulsar, Midnight) and the accent
+player. Drag the gaps between the three panels to resize them (drag Your Library all the way in for
+icons only, double-click a gap to reset). **Settings > Appearance** switches themes per device (Spotify, Pulsar, Midnight) and the accent
 color, so your phone and PC can look different.
 
 Keys: <kbd>/</kbd> search, <kbd>Space</kbd> play/pause, <kbd>N</kbd> next, <kbd>P</kbd> previous,
