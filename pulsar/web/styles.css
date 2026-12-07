@@ -601,9 +601,9 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .app, .app.np-off { grid-template-columns: 76px minmax(0, 1fr) 0; grid-template-areas: "top top top" "lib main main" "bar bar bar"; }
   .resizer { display: none; }
   .np { display: none; }
-  .app[data-tab="now"] { grid-template-areas: "top top top" "lib np np" "bar bar bar"; }
-  .app[data-tab="now"] .main { display: none; }
-  .app[data-tab="now"] .np { display: flex; }
+  .app.now-open { grid-template-areas: "top top top" "lib np np" "bar bar bar"; }
+  .app.now-open .main { display: none; }
+  .app.now-open .np { display: flex; }
   .lib-title span, .create-btn span, .lib .lib-chips, .lib .lib-tools, .lib .lib-crumb, .lib .lib-item .li-text { display: none; }
   .lib .lib-list.compact .lib-item { grid-template-columns: 48px; }
   .lib .lib-list.compact .cover { display: grid; }
@@ -633,10 +633,17 @@ dialog input:focus { border-color: var(--star); outline: none; }
     grid-template-areas: "top" "main" "bar" "tabs";
     padding: 0;
   }
-  .app[data-tab="now"] { grid-template-areas: "top" "np" "bar" "tabs"; }
-  .app[data-tab="now"] .main { display: none; }
-  .app[data-tab="now"] .np { display: flex; }
-  .app[data-tab="now"] .bar, .app[data-tab="now"] .tabs { display: none; }   /* the player gets the whole screen */
+  /* Now playing is a sheet that slides up over the page. The page stays put underneath,
+     so closing the player lands you exactly where you were. */
+  .app.now-open { grid-template-areas: "top" "main" "bar" "tabs"; }
+  .app.now-open .main { display: block; }
+  .np, .app.now-open .np {
+    display: flex; position: fixed; inset: 0; z-index: 12;
+    transform: translateY(100%); visibility: hidden;
+    transition: transform .3s cubic-bezier(.2, .8, .2, 1), visibility 0s .3s;
+  }
+  .app.now-open .np { transform: none; visibility: visible; transition: transform .3s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+  .np.dragging-down { transition: none !important; }
   .lib, .top-left, .top-right, .home-btn, .top-search-sep, .top-search-browse { display: none; }
   .app:not([data-tab="search"]) .top { display: none; }
   .top { grid-template-columns: 1fr; padding: calc(10px + env(safe-area-inset-top)) 14px 8px; background: var(--night); }
@@ -719,5 +726,6 @@ dialog input:focus { border-color: var(--star); outline: none; }
 @media (prefers-reduced-motion: reduce) {
   .beam { animation: none; transition: none; }
   .card .card-play, .lyric { transition: none; }
+  .np { transition: none !important; }
   .eq b, .skeleton i { animation: none; }
 }

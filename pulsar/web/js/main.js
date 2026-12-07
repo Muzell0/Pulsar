@@ -74,17 +74,25 @@ views.init({
 function route() {
   const hash = location.hash.replace(/^#\/?/, "") || "home";
   const parts = hash.split("/");
-  const tab = ["home", "search", "library", "now", "settings"].includes(parts[0]) ? parts[0] : "page";
+  // Now playing (phones, narrow windows) opens over whatever page you were on; that page stays as it is.
+  app.classList.toggle("now-open", parts[0] === "now");
+  if (parts[0] === "now") return;
+  const tab = ["home", "search", "library", "settings"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   $$("[data-tab-link]").forEach((a) => (a.dataset.tabLink === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
   // The search box only holds a search while you're on Search (it comes back when you return).
   const box = $("#search-input");
   if (tab === "search") { if (!box.value) box.value = views.searchQuery(); }
-  else if (tab !== "now") box.value = "";
-  if (parts[0] === "now") return; // phone-only view, the panel is always rendered
+  else box.value = "";
+  // Closing Now playing lands on the page that was already there: leave it alone, don't reload it.
+  if (hash === shownPage && cameFromNow && $("#main").childElementCount) { cameFromNow = false; return; }
+  cameFromNow = false;
+  shownPage = hash;
   views.render(parts);
 }
+let shownPage = null;      // the page drawn in the main panel
+let cameFromNow = false;   // the last thing on screen was Now playing
 window.addEventListener("hashchange", route);
 
 $("#nav-back").addEventListener("click", () => history.back());
@@ -123,7 +131,9 @@ window.addEventListener("hashchange", () => {
   if (!/^#\/(now|lyrics)/.test(location.hash)) lastPage = location.hash || "#/home";
 });
 function closeNow() {
-  if (location.hash.startsWith("#/now")) location.replace(lastPage); // replace: back doesn't bring it back
+  if (!location.hash.startsWith("#/now")) return;
+  cameFromNow = true;
+  location.replace(lastPage); // replace: back doesn't bring it back
 }
 $("#np-close").addEventListener("click", () => {
   if (matchMedia("(max-width: 1060px)").matches) return closeNow();
@@ -150,7 +160,12 @@ $("#np-close").addEventListener("click", () => {
     if (startY === null) return;
     startY = null;
     np.classList.remove("dragging-down");
-    if (dy > 110) { np.style.transform = ""; closeNow(); return; }
+    if (dy > 110) { // carries on sliding down from where your finger left it
+      np.style.transform = "translateY(100%)";
+      closeNow();
+      setTimeout(() => { np.style.transform = ""; }, 340);
+      return;
+    }
     np.classList.add("snap-back");
     np.style.transform = "";
   };
