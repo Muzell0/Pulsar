@@ -16,7 +16,7 @@ from starlette.background import BackgroundTask
 
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
-from ..models import Track
+from ..models import Track, source_of
 from ..sources import local
 from ..sources.youtube import SourceError
 
@@ -42,6 +42,8 @@ async def stream(track_id: str, request: Request):
         return FileResponse(saved, media_type=cache_mime(saved))
 
     if track_id.startswith("yt:"):
+        if getattr(app.youtube, "download_mode", False):
+            return await _via_download(request, track_id)
         return await _proxy_youtube(request, track_id)
     if track_id.startswith("sc:") and track_id[3:].isdigit():
         track = _known_track(app, track_id)
@@ -53,12 +55,21 @@ async def stream(track_id: str, request: Request):
     raise HTTPException(400, "Unknown track source")
 
 
+async def _via_download(request: Request, track_id: str):
+    app = request.app.state
+    try:
+        path = await app.downloads.ensure(_known_track(app, track_id))
+    except DownloadError as e:
+        raise HTTPException(502, str(e))
+    return FileResponse(path, media_type=cache_mime(path))
+
+
 def _known_track(app, track_id: str) -> Track:
     """Full details if the song is queued, otherwise just enough to fetch it."""
     for t in app.player.queue:
         if t.id == track_id:
             return t
-    return Track(id=track_id, source="soundcloud", title=track_id)
+    return Track(id=track_id, source=source_of(track_id), title=track_id)
 
 
 async def _proxy_youtube(request: Request, track_id: str):
@@ -82,6 +93,15 @@ async def _proxy_youtube(request: Request, track_id: str):
             continue
         break
 
+    if upstream.status_code in (403, 410):
+        # YouTube refuses our direct requests (it does this on some networks and
+        # YouTube versions). yt-dlp's own downloader knows how to ask: use it for
+        # the rest of this session.
+        await upstream.aclose()
+        log.warning("YouTube refused the direct stream for %s (%s); switching to download mode. yt-dlp said: %s",
+                    track_id, upstream.status_code, " / ".join(getattr(s, "warnings", [])) or "nothing")
+        yt.download_mode = True
+        return await _via_download(request, track_id)
     if upstream.status_code >= 400:
         await upstream.aclose()
         raise HTTPException(502, f"YouTube answered {upstream.status_code}")

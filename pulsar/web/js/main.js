@@ -1,7 +1,7 @@
 // Pulsar app shell: live player state, the bar, now playing + queue, menus,
 // routing, keyboard and media keys.
 
-import { api, post, clientId, connectEvents, setToken } from "./api.js";
+import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
 import { $, $$, esc, artists, clock, toast, attempt, openMenu, ask } from "./ui.js";
 import * as store from "./store.js";
@@ -88,13 +88,33 @@ $("#new-playlist").addEventListener("click", async () => {
 // ---------- engine (only does anything on the speaker device) ----------
 const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
-  onError: () => {
-    toast(`Couldn't play ${state?.current?.title ?? "that song"}. Skipping it.`);
-    setTimeout(() => post("/api/player/next").catch(() => {}), 1200);
-  },
+  onError: () => songFailed(),
   onEnergy: (e) => document.documentElement.style.setProperty("--energy", e.toFixed(3)),
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
+
+// When a song won't play: say why, skip it, but stop after 3 in a row instead of burning the queue.
+let failuresInARow = 0;
+audio.addEventListener("playing", () => { failuresInARow = 0; });
+async function songFailed() {
+  const t = state?.current;
+  let reason = "";
+  if (t) {
+    try { // ask the server what went wrong with this song's audio
+      const res = await fetch(streamUrl(t.id), { headers: { Range: "bytes=0-1" } });
+      if (!res.ok) reason = (await res.json().catch(() => ({}))).detail || `error ${res.status}`;
+    } catch { reason = "Pulsar didn't answer"; }
+  }
+  failuresInARow += 1;
+  if (failuresInARow >= 3) {
+    await post("/api/player/pause").catch(() => {});
+    toast(`3 songs in a row wouldn't play${reason ? ` (${reason})` : ""}. Open Settings > Troubleshooting and run Test YouTube.`);
+    failuresInARow = 0;
+    return;
+  }
+  toast(`Couldn't play ${t?.title ?? "that song"}${reason ? `: ${reason}` : ""}. Skipping it.`);
+  setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
+}
 
 // ---------- player bar ----------
 $("#btn-play").addEventListener("click", () => attempt(() => post("/api/player/toggle")));

@@ -13,7 +13,7 @@ import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlparse
 
 from ..models import Track
@@ -48,6 +48,26 @@ class ResolvedStream:
     headers: dict[str, str]
     mime: str
     expires_at: float
+    warnings: list[str] = field(default_factory=list)  # what yt-dlp complained about, for troubleshooting
+
+
+class _Collect:
+    """yt-dlp logger that keeps its warnings instead of printing them."""
+
+    def __init__(self):
+        self.warnings: list[str] = []
+
+    def debug(self, msg):
+        pass
+
+    def info(self, msg):
+        pass
+
+    def warning(self, msg):
+        self.warnings.append(str(msg).removeprefix("WARNING: "))
+
+    def error(self, msg):
+        self.warnings.append(str(msg).removeprefix("ERROR: "))
 
 
 def _yt_id(track_id: str) -> str:
@@ -166,6 +186,9 @@ class YouTubeSource:
         self._ytm = None
         self._cache: dict[str, ResolvedStream] = {}
         self._inflight: dict[str, asyncio.Task] = {}
+        # Set when YouTube refuses Pulsar's own audio requests: songs then go
+        # through yt-dlp's downloader (into the cache) instead, for this session.
+        self.download_mode = False
 
     # ---- search ----------------------------------------------------------
     @property
@@ -321,13 +344,17 @@ class YouTubeSource:
         import yt_dlp
 
         vid = _yt_id(track_id)
-        opts = {**ydl_base_options(), "format": self.format, "skip_download": True}
+        collect = _Collect()
+        opts = {**ydl_base_options(), "format": self.format, "skip_download": True,
+                "logger": collect, "no_warnings": False}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
         except Exception as e:
-            log.warning("Resolve failed for %s: %s", vid, e)
+            log.warning("Resolve failed for %s: %s | yt-dlp said: %s", vid, e, " / ".join(collect.warnings))
             raise SourceError(f"Couldn't get audio for that song: {_short(e)}.") from e
+        if collect.warnings:
+            log.info("yt-dlp warnings for %s: %s", vid, " / ".join(collect.warnings))
 
         url = info.get("url")
         if not url:
@@ -340,4 +367,5 @@ class YouTubeSource:
         if exp and exp[0].isdigit():
             expires_at = min(expires_at, int(exp[0]) - EXPIRY_MARGIN)
 
-        return ResolvedStream(url=url, headers=dict(info.get("http_headers") or {}), mime=mime, expires_at=expires_at)
+        return ResolvedStream(url=url, headers=dict(info.get("http_headers") or {}), mime=mime,
+                              expires_at=expires_at, warnings=collect.warnings)

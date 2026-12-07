@@ -24,6 +24,7 @@ import uvicorn
 from . import __version__
 from .app import create_app
 from .config import load_settings, save_settings
+from .diagnostics import setup_logging
 from .updater import relaunch, wait_for_port
 
 log = logging.getLogger("pulsar.desktop")
@@ -54,10 +55,10 @@ def _already_running(url: str) -> bool:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     import webview  # pywebview
 
     settings = load_settings()
+    setup_logging(settings.data_dir)  # pythonw has no console, so the log file is the only record
     if settings.path and not settings.path.exists():
         save_settings(settings)  # first run: create a settings file the app can update
     local = f"http://127.0.0.1:{settings.port}"

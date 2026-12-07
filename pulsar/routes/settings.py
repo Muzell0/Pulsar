@@ -84,6 +84,7 @@ def get_settings(request: Request):
         "port": st.port,
         "config_path": str(st.path) if here and st.path else None,
         "data_dir": str(st.data_dir) if here else None,
+        "log_file": str(st.data_dir / "pulsar.log") if here else None,
         "pair_url": _pair_url(request) if here else None,
         "pair_code": pair_code(request.app.state)["code"] if here and st.shared else None,
         "addresses": _addresses() if here else [],

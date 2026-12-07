@@ -161,3 +161,20 @@ def test_any_device_can_pick_the_speaker(client):
     assert p.output == "laptop"
     assert client.post("/api/player/output", json={"client": "toaster"}).status_code == 400
     assert client.post("/api/player/output").status_code == 400
+
+
+def test_refused_stream_falls_back_to_yt_dlp_download(client, fake_downloader):
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(403)
+
+    _mock_upstream(client, handler)
+    r = client.get("/api/stream/yt:abcdefghijk", headers={"Range": "bytes=0-"})
+    assert r.status_code == 206 and r.headers["content-type"] == "audio/mpeg"   # played from the cache
+    assert client.app.state.youtube.download_mode is True
+    assert fake_downloader == ["yt:abcdefghijk"] and len(calls) == 2
+    # the next song skips the doomed direct attempt entirely
+    client.get("/api/stream/yt:bbbbbbbbbbb")
+    assert len(calls) == 2 and fake_downloader[-1] == "yt:bbbbbbbbbbb"

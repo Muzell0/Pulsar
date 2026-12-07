@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import os
 import webbrowser
 
@@ -10,6 +9,7 @@ import uvicorn
 
 from .app import create_app
 from .config import load_settings
+from .diagnostics import setup_logging
 from .updater import relaunch, wait_for_port
 
 
@@ -21,6 +21,7 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = load_settings()
+    setup_logging(settings.data_dir)
     if args.host:
         settings.host = args.host
     if args.port:
@@ -32,7 +33,6 @@ def main() -> None:
             "  Anyone who can reach this address can control it. Set `token` in pulsar.toml.\n"
         )
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
     url = f"http://{'127.0.0.1' if settings.host in ('0.0.0.0', '::') else settings.host}:{settings.port}"
     print(f"\n  Pulsar is up at {url}\n")
     if args.open and not os.environ.get("PULSAR_RESTARTED"):

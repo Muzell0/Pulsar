@@ -510,6 +510,14 @@ PAGES.settings = async function settings(main, _, alive) {
       <h2>Updates</h2>
       <div id="update-body"><p>Checking…</p></div>
     </section>
+    <section class="block" id="trouble-block">
+      <h2>Troubleshooting</h2>
+      <p>If songs won't play, Test YouTube checks each step a song goes through and shows which one breaks. YouTube changes things every few weeks; Update YouTube helpers gets the newest fixes.</p>
+      <div class="settings-row"><button class="pill" id="yt-test">Test YouTube</button>
+      <button class="ghost" id="yt-update"${lock}>Update YouTube helpers</button></div>
+      <div id="yt-result" style="margin-top:14px"></div>
+      ${st.log_file ? `<p style="margin-top:8px">Log file: <code>${esc(st.log_file)}</code></p>` : ""}
+    </section>
     <section class="block">
       <h2>Helpers</h2>
       ${status(st.tools.deno, "YouTube unlocker (Deno) is ready", "YouTube unlocker (Deno) is missing. Reinstall Pulsar, or run: winget install DenoLand.Deno")}
@@ -529,6 +537,29 @@ PAGES.settings = async function settings(main, _, alive) {
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
   renderUpdates(st.editable, alive, false, st.auto_update);
+  $("#yt-test")?.addEventListener("click", async (e) => {
+    const out = $("#yt-result");
+    e.target.disabled = true;
+    out.innerHTML = `<p>Testing… this takes up to a minute.</p>`;
+    const r = await attempt(() => post("/api/diagnostics/youtube"));
+    e.target.disabled = false;
+    if (!r || !$("#yt-result")) return;
+    out.innerHTML = r.steps.map((s) => `<div class="status-line ${s.ok || s.fallback_ok ? "ok" : "bad"}" style="align-items:flex-start;margin-bottom:8px">
+        <svg style="margin-top:3px"><use href="#${s.ok || s.fallback_ok ? "i-check" : "i-x"}"/></svg>
+        <div><b style="color:var(--star)">${esc(s.name)}</b> <span style="font-size:12px">${(s.ms / 1000).toFixed(1)}s</span><br>
+        <span style="white-space:pre-wrap;font-size:13px">${esc(s.detail)}</span></div></div>`).join("")
+      + `<p><b>${r.ok ? "YouTube works. Songs should play now." : "Something's broken. Screenshot this and send it to Claude."}</b></p>`;
+  });
+  $("#yt-update")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    $("#yt-result").innerHTML = `<p>Updating yt-dlp and ytmusicapi… up to a couple of minutes.</p>`;
+    const r = await attempt(() => post("/api/diagnostics/update-helpers"));
+    e.target.disabled = false;
+    if (!r || !$("#yt-result")) return;
+    const what = Object.entries(r.changed).map(([k, v]) => `${k} ${v}`).join(", ");
+    $("#yt-result").innerHTML = `<p>${what ? `Updated ${esc(what)}.` : "Already on the newest versions."}${r.will_restart ? " Restarting Pulsar…" : r.restart_needed ? " Restart Pulsar to use them." : ""}</p>`;
+    if (r.will_restart) setTimeout(() => location.reload(), 8000);
+  });
   renderSpotify(st.editable, alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;

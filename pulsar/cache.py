@@ -88,8 +88,13 @@ class Downloads:
         import yt_dlp
 
         safe = re.sub(r"[^A-Za-z0-9_-]", "_", track.id)
+        from .sources.youtube import _Collect
+
+        collect = _Collect()
         opts = {
             **ydl_base_options(),
+            "logger": collect,
+            "no_warnings": False,
             "format": self.format,
             "outtmpl": str(self.folder / f"{safe}.%(ext)s"),
             "overwrites": True,
@@ -101,7 +106,7 @@ class Downloads:
                 path = info.get("filepath") or (info.get("requested_downloads") or [{}])[0].get("filepath")
                 path = path or ydl.prepare_filename(info)
         except Exception as e:
-            log.warning("Download failed for %s: %s", track.id, e)
+            log.warning("Download failed for %s: %s | yt-dlp said: %s", track.id, e, " / ".join(collect.warnings))
             from .sources.youtube import _short
 
             raise DownloadError(f"Couldn't download that song: {_short(e)}.") from e

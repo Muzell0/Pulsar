@@ -22,7 +22,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify import Spotify
 from .whisper import WhisperMaker
-from .routes import api, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, update
+from .routes import api, diagnostics as diagnostics_routes, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, update
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
 from .sources.youtube import YouTubeSource
@@ -42,9 +42,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     def warm_up(t):
         """Get the next song ready so skipping feels instant."""
-        if t.source == "youtube" and not downloads.path_for(t.id):
+        if t.source == "youtube" and not downloads.path_for(t.id) and not getattr(yt, "download_mode", False):
             yt.prefetch(t.id)
-        elif t.source == "soundcloud":
+        elif t.source == "soundcloud" or (t.source == "youtube" and getattr(yt, "download_mode", False)):
             async def fetch():
                 try:
                     await downloads.ensure(t)
@@ -107,6 +107,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(update.router)
     app.include_router(lyrics_routes.router)
     app.include_router(spotify_routes.router)
+    app.include_router(diagnostics_routes.router)
     app.include_router(stream.router)
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app
