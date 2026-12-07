@@ -19,7 +19,9 @@ export const setClock = (fn) => { clock = fn; };
 const box = () => $("#np-video");
 const visible = () => {
   const np = $(".np");
-  return !!np && getComputedStyle(np).display !== "none" && !document.hidden;
+  if (!np || document.hidden) return false;
+  const cs = getComputedStyle(np);
+  return cs.display !== "none" && cs.visibility !== "hidden";  // on phones it's parked off screen, not removed
 };
 
 function loadApi() {
