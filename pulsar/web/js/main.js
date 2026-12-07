@@ -3,13 +3,14 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, clock, toast, attempt, openMenu, ask } from "./ui.js";
+import { $, $$, esc, artists, art, clock, toast, attempt, openMenu, ask } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
 import "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
+import { tintOf } from "./tint.js";
 
 const app = $(".app");
 const audio = $("#audio");
@@ -77,6 +78,10 @@ function route() {
   app.dataset.tab = tab;
   $$("[data-tab-link]").forEach((a) => (a.dataset.tabLink === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
+  // The search box only holds a search while you're on Search (it comes back when you return).
+  const box = $("#search-input");
+  if (tab === "search") { if (!box.value) box.value = views.searchQuery(); }
+  else if (tab !== "now") box.value = "";
   if (parts[0] === "now") return; // phone-only view, the panel is always rendered
   views.render(parts);
 }
@@ -295,12 +300,14 @@ function renderQueue() {
   const drawKey = `${s.queue_rev}:${s.index}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
+  $("#q-clear").hidden = s.queue.length - Math.max(s.index, 0) < 2; // nothing after this song: nothing to clear
   if (!s.queue.length) { queueEl.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
+  const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>` : i === s.index + 1 ? `<li class="q-label">Next up</li>` : "");
   const from = Math.max(0, s.index - QUEUE_BEHIND), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
   const more = s.queue.length - to;
-  queueEl.innerHTML = s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `
+  queueEl.innerHTML = s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
-      ${t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
+      ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
       <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
       <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
     </li>`).join("") + (more > 0 ? `<li class="q-empty">and ${more.toLocaleString()} more</li>` : "");
@@ -336,8 +343,13 @@ function render(prev) {
     for (const id of ["#np-art", "#bar-art"]) {
       const img = $(id);
       img.hidden = !t?.cover;
-      if (t?.cover) img.src = t.cover;
+      if (t?.cover) img.src = art(t.cover);
     }
+    // The player takes on the color of the cover (phone player, mini player, lyrics, Now playing).
+    tintOf(art(t?.cover)).then((c) => {
+      if (state?.current?.id !== t?.id) return;
+      c ? app.style.setProperty("--song-tint", c) : app.style.removeProperty("--song-tint");
+    });
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $("#np-head-title").textContent = t ? (t.album || artists(t)) : "Now playing";
@@ -394,7 +406,7 @@ function updateMediaSession(t) {
   if (!("mediaSession" in navigator)) return;
   navigator.mediaSession.metadata = t ? new MediaMetadata({
     title: t.title, artist: artists(t), album: t.album ?? "",
-    artwork: t.cover ? [{ src: new URL(t.cover, location.href).href, sizes: "512x512" }] : [],
+    artwork: t.cover ? [{ src: new URL(art(t.cover), location.href).href, sizes: "512x512" }] : [],
   }) : null;
 }
 if ("mediaSession" in navigator) {
@@ -407,10 +419,32 @@ if ("mediaSession" in navigator) {
 }
 
 // ---------- keyboard ----------
+// Same keys as Spotify where it has them: Ctrl+K or Ctrl+L search, Ctrl+Right/Left next and
+// previous, Ctrl+Up/Down volume, Shift+Right/Left jump 5 seconds.
+const focusSearch = () => { location.hash = "#/search"; setTimeout(() => { searchInput.focus(); searchInput.select(); }, 0); };
+function nudgeVolume(by) {
+  vol.value = Math.min(1, Math.max(0, Number(vol.value) + by));
+  vol.dispatchEvent(new Event("input"));
+}
+function nudgeSeek(by) {
+  if (!state?.current) return;
+  const to = Math.min(Math.max(0, currentPosition() + by), Math.max(0, (state.current.duration || 0) - 1));
+  attempt(() => post("/api/player/seek", { value: to }));
+}
 document.addEventListener("keydown", (e) => {
+  if ($("dialog[open]") || e.altKey) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.shiftKey && (e.key === "k" || e.key === "l")) { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
-  if (typing || e.ctrlKey || e.metaKey || e.altKey || $("dialog[open]")) return;
-  if (e.key === "/") { e.preventDefault(); location.hash = "#/search"; setTimeout(() => $("#search-input")?.focus(), 0); }
+  if (typing) return;
+  if (mod && !e.shiftKey) {
+    const act = { ArrowRight: () => controls.next(), ArrowLeft: () => controls.prev(), ArrowUp: () => nudgeVolume(0.05), ArrowDown: () => nudgeVolume(-0.05) }[e.key];
+    if (act) { e.preventDefault(); act(); }
+    return;
+  }
+  if (e.shiftKey && !mod && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); return nudgeSeek(e.key === "ArrowRight" ? 5 : -5); }
+  if (mod) return;
+  if (e.key === "/") { e.preventDefault(); focusSearch(); }
   else if (e.key === " " && !e.target.closest("button, a, .row, .card")) { e.preventDefault(); controls.play(); }
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();

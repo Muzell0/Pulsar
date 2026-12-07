@@ -206,3 +206,28 @@ async def cover(track_id: str, request: Request):
         raise HTTPException(404)
     data, mime = art
     return Response(data, media_type=mime, headers={"Cache-Control": "max-age=86400"})
+
+
+# Covers from these hosts can be fetched through Pulsar, so the page may read their colors
+# (browsers only let a page look at an image's pixels when it comes from the same place).
+ART_HOSTS = ("ytimg.com", "googleusercontent.com", "ggpht.com", "scdn.co", "spotifycdn.com", "sndcdn.com")
+ART_MAX = 5 * 1024 * 1024
+
+
+@router.get("/api/art")
+async def art(u: str, request: Request):
+    """A cover image from YouTube, Spotify or SoundCloud, passed through as-is."""
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(u)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not any(host == h or host.endswith("." + h) for h in ART_HOSTS):
+        raise HTTPException(400, "Not a cover image Pulsar knows")
+    try:
+        res = await request.app.state.http.get(u, follow_redirects=False)  # never off to somewhere else
+    except httpx.HTTPError:
+        raise HTTPException(502, "Couldn't fetch that cover")
+    mime = res.headers.get("content-type", "").split(";")[0].strip()
+    if res.status_code != 200 or not mime.startswith("image/") or len(res.content) > ART_MAX:
+        raise HTTPException(502, "Couldn't fetch that cover")
+    return Response(res.content, media_type=mime, headers={"Cache-Control": "max-age=604800"})

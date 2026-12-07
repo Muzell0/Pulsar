@@ -3,8 +3,9 @@
 import { api, post } from "./api.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML,
+  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art,
 } from "./ui.js";
+import { tintOf } from "./tint.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
 import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
@@ -158,7 +159,7 @@ function shuffled(list) {
 
 // Hero header + action row shared by playlists, albums, Liked Songs, etc.
 function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = false, tint }) {
-  return `<header class="hero" style="--tint:${tint ?? "#3b2a8a"}">
+  return `<header class="hero"${tint ? ` style="--tint:${tint}"` : ""}>
     ${coverHtml}
     <div class="hero-text">
       <p class="hero-kind">${esc(kind)}</p>
@@ -229,6 +230,21 @@ async function playCollection(c) {
   if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), 0);
 }
 
+// Playlist, album and artist pages take the color of their cover. Pages with a drawn cover
+// (Liked Songs, folders) keep the color they came with; the buttons row below matches either way.
+async function tintPage(main, alive) {
+  const hero = $(".hero", main);
+  if (!hero) return;
+  const paint = (c) => [hero, $(".actions", main)].forEach((el) => el?.style.setProperty("--tint", c));
+  const given = hero.style.getPropertyValue("--tint");
+  if (given) paint(given);
+  const img = $(".cover img", hero);
+  const c = img && await tintOf(img.getAttribute("src"));
+  if (c && alive() && hero.isConnected) paint(c);
+}
+
+const greeting = () => { const h = new Date().getHours(); return h < 5 ? "Up late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
+
 // ---------- the router ----------
 export async function render(route) {
   const main = $("#main");
@@ -239,13 +255,14 @@ export async function render(route) {
   const [name, ...rest] = route;
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
-  if (name !== "search") main.innerHTML = `<div class="page-loading">Loading…</div>`;
+  if (name !== "search") main.innerHTML = skeletonHTML();
   main.scrollTop = 0;
   try {
     await page(main, arg, () => token === pageToken);
   } catch (e) {
     if (token === pageToken) main.innerHTML = `<p class="empty" style="padding-top:28px">${esc(e.message || "Something went wrong loading this page.")}</p>`;
   }
+  if (token === pageToken) tintPage(main, () => token === pageToken);
   renderLibraryList();
 }
 
@@ -268,6 +285,7 @@ const PAGES = {
     const cardLists = [recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
 
     main.innerHTML = `<div class="page">
+      <h1 class="greeting">${greeting()}</h1>
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${shelfHTML("Recently played", recentCards)}
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
@@ -295,7 +313,9 @@ const PAGES = {
     });
     if (searchState.tracks.length && searchState.q) showResults();
     else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
-      <p class="empty" style="padding-left:0">Type in the search bar at the top to search YouTube Music, YouTube or SoundCloud. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> from anywhere to jump there.</p></div>`;
+      <p class="empty" style="padding-left:0">${matchMedia("(hover: none)").matches
+        ? "Search YouTube Music, YouTube or SoundCloud. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
+        : "Type in the search bar at the top to search YouTube Music, YouTube or SoundCloud. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p></div>`;
     if (!matchMedia("(hover: none)").matches) $("#search-input")?.focus();
   },
 
@@ -637,6 +657,14 @@ PAGES.settings = async function settings(main, _, alive) {
       <div id="yt-result" style="margin-top:14px"></div>
       ${st.log_file ? `<p style="margin-top:8px">Log file: <code>${esc(st.log_file)}</code></p>` : ""}
     </section>
+    <section class="block only-desktop">
+      <h2>Keyboard shortcuts</h2>
+      <dl class="keys">
+        ${[["Space", "Play or pause"], ["Ctrl + Right / Left", "Next or previous song"], ["Shift + Right / Left", "Jump 5 seconds"],
+          ["Ctrl + Up / Down", "Volume"], ["/ or Ctrl + K", "Search"], ["L", "Like the song that's playing"], ["N / P", "Next or previous song"]]
+          .map(([k, what]) => `<div><dt>${k.split(" ").map((w) => (/^(\+|\/|or)$/.test(w) ? w : `<kbd>${w}</kbd>`)).join(" ")}</dt><dd>${what}</dd></div>`).join("")}
+      </dl>
+    </section>
     <section class="block">
       <h2>Helpers</h2>
       ${status(st.tools.deno, "YouTube unlocker (Deno) is ready", "YouTube unlocker (Deno) is missing. Reinstall Pulsar, or run: winget install DenoLand.Deno")}
@@ -973,6 +1001,8 @@ function followAlong(main, lines, alive) {
 const searchState = { q: "", kind: "songs", tracks: [] };
 let searchSeq = 0;
 
+export const searchQuery = () => searchState.q;
+
 // Called by the top bar's search box (as you type, and on Enter).
 export async function search(q) {
   searchState.q = q;
@@ -986,7 +1016,7 @@ async function runSearch() {
   const q = searchState.q;
   if (!q || !$("#search-results")) return;
   const seq = ++searchSeq;
-  $("#search-results").innerHTML = `<div class="tracks">${'<div class="row" style="height:54px;background:var(--deep);margin-bottom:4px"></div>'.repeat(6)}</div>`;
+  $("#search-results").innerHTML = skeletonHTML(6);
   const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchState.kind}`));
   if (seq !== searchSeq || !$("#search-results")) return;
   mounted = mounted.filter((m) => m.el.isConnected);

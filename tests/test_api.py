@@ -238,3 +238,20 @@ def test_queue_only_sent_when_it_changes():
         assert "queue" in p.snapshot()
 
     aio.run(run())
+
+
+# ---- cover pass-through (for reading a cover's colors) ---------------------------
+def test_art_passes_known_cover_hosts_through(client):
+    _mock_upstream(client, lambda req: httpx.Response(200, content=b"PNGDATA", headers={"content-type": "image/png"}))
+    r = client.get("/api/art", params={"u": "https://i.ytimg.com/vi/abc/hqdefault.jpg"})
+    assert r.status_code == 200 and r.content == b"PNGDATA"
+    assert r.headers["content-type"] == "image/png"
+
+
+def test_art_refuses_other_hosts_and_non_images(client):
+    _mock_upstream(client, lambda req: httpx.Response(200, text="<html>", headers={"content-type": "text/html"}))
+    assert client.get("/api/art", params={"u": "https://example.com/a.jpg"}).status_code == 400
+    assert client.get("/api/art", params={"u": "http://i.ytimg.com/a.jpg"}).status_code == 400
+    assert client.get("/api/art", params={"u": "https://evilytimg.com/a.jpg"}).status_code == 400
+    assert client.get("/api/art", params={"u": "http://127.0.0.1:8765/api/settings"}).status_code == 400
+    assert client.get("/api/art", params={"u": "https://i.ytimg.com/a.jpg"}).status_code == 502

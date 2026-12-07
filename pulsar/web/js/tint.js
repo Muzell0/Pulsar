@@ -1,0 +1,66 @@
+// Reads a cover's main color, so pages and the player can take on the color of the music
+// (the way Spotify's headers do). Returns null when a cover can't be read; callers keep
+// their normal color then.
+
+import { getToken } from "./api.js";
+
+const cache = new Map();
+
+function load(src, cors) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (cors) img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function sample(img) {
+  const n = 24;
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(img, 0, 0, n, n);
+  const px = g.getImageData(0, 0, n, n).data; // throws when the image isn't ours to read
+  let r = 0, gr = 0, b = 0, w = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const max = Math.max(px[i], px[i + 1], px[i + 2]), min = Math.min(px[i], px[i + 1], px[i + 2]);
+    // colorful pixels count most; near-black and near-white barely count
+    const weight = 0.04 + ((max - min) / 255) * (max > 40 && min < 235 ? 1 : 0.2);
+    r += px[i] * weight; gr += px[i + 1] * weight; b += px[i + 2] * weight; w += weight;
+  }
+  return tone(r / w / 255, gr / w / 255, b / w / 255);
+}
+
+// Keep the hue, but hold it dark and calm enough that white text always reads on it.
+function tone(r, g, b) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = Math.round((h * 60 + 360) % 360);
+  const l = (max + min) / 2;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  return `hsl(${h} ${Math.round(Math.min(s, 0.62) * 100)}% ${Math.round(Math.min(0.4, Math.max(0.27, l)) * 100)}%)`;
+}
+
+const proxied = (url) => {
+  const t = getToken();
+  return `/api/art?u=${encodeURIComponent(url)}${t ? `&token=${encodeURIComponent(t)}` : ""}`;
+};
+
+export function tintOf(url) {
+  if (!url) return Promise.resolve(null);
+  if (cache.has(url)) return cache.get(url);
+  const ours = url.startsWith("/") || url.startsWith("data:") || url.startsWith(location.origin);
+  const tries = ours ? [[url, false]] : [[url, true], [proxied(url), false]];
+  const p = (async () => {
+    for (const [src, cors] of tries) {
+      try { return sample(await load(src, cors)); } catch {}
+    }
+    return null;
+  })();
+  if (cache.size > 400) cache.clear();
+  cache.set(url, p);
+  return p;
+}
