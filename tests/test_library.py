@@ -267,3 +267,20 @@ def test_pin_order(client):
     order = sorted((k for k, v in meta.items() if v["pinned_at"]), key=lambda k: -meta[k]["pinned_at"])
     assert order == [f"folder:{f}", f"playlist:{a}", "liked"]
     assert client.put("/api/library/pins", json={"items": ["nope nope"]}).status_code == 422
+
+
+def test_same_song_from_another_source_shows_liked(client):
+    a = {"id": "yt:aaaaaaaaaaa", "source": "youtube", "title": "Heart-Shaped Box", "artists": ["Nirvana"]}
+    b = {"id": "yt:bbbbbbbbbbb", "source": "youtube", "title": "Heart-Shaped Box", "artists": ["Nirvana"]}
+    remix = {"id": "yt:ccccccccccc", "source": "youtube", "title": "Heart-Shaped Box (Remix)", "artists": ["Nirvana"]}
+    client.put("/api/likes", json=a)
+    pid = client.post("/api/playlists", json={"name": "P", "tracks": [b, remix]}).json()["id"]
+    rows = client.get(f"/api/playlists/{pid}").json()["tracks"]
+    assert [t["liked"] for t in rows] == [True, False]  # same song yes, a remix no
+    player = client.app.state.player
+    player.connect("pc", "PC")
+    client.post("/api/player/play", json={"tracks": [b]}, headers={"X-Pulsar-Client": "pc"})
+    assert player.snapshot()["current_liked"] is True
+    # unliking from the copy you're playing removes the like for the song
+    client.request("DELETE", f"/api/likes/{b['id']}", json=b)
+    assert player.snapshot()["current_liked"] is False and client.get("/api/likes").json()["tracks"] == []

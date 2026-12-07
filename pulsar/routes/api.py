@@ -76,12 +76,20 @@ async def likes(request: Request):
 @router.put("/likes")
 async def like(track: Track, request: Request):
     _state(request).db.like(track)
+    _state(request).player._changed()
     return {"ok": True}
 
 
 @router.delete("/likes/{track_id}")
 async def unlike(track_id: str, request: Request):
-    _state(request).db.unlike(track_id)
+    same_song = None
+    try:  # the song itself, when sent: unlike every copy of it, not just this one
+        body = await request.json()
+        same_song = Track.model_validate(body) if body else None
+    except Exception:
+        same_song = None
+    _state(request).db.unlike(track_id, same_song=same_song)
+    _state(request).player._changed()  # the hearts on every device update
     return {"ok": True}
 
 
@@ -92,8 +100,8 @@ async def recent(request: Request, limit: int = Query(50, le=500)):
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
     db = _state(request).db
-    liked, saved = db.liked_ids(), db.downloaded_ids()
-    return [{**t.model_dump(), "liked": t.id in liked, "downloaded": t.id in saved} for t in tracks]
+    saved = db.downloaded_ids()
+    return [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved} for t in tracks]
 
 
 # ---- player ------------------------------------------------------------------

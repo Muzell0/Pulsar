@@ -37,7 +37,7 @@ export async function toggleLike(t) {
   was ? liked.delete(t.id) : liked.add(t.id);
   emit("likes");
   const ok = await attempt(() => (was
-    ? api(`/api/likes/${encodeURIComponent(t.id)}`, { method: "DELETE" })
+    ? api(`/api/likes/${encodeURIComponent(t.id)}`, { method: "DELETE", body: clean(t) })  // also other copies of the song
     : api("/api/likes", { method: "PUT", body: clean(t) })));
   if (!ok) { was ? liked.add(t.id) : liked.delete(t.id); emit("likes"); return; }
   toast(was ? "Removed from Liked Songs" : "Added to Liked Songs");

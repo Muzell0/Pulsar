@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS history (
 class Database:
     def __init__(self, path: Path):
         self.path = path
+        self._liked_cache: tuple[set[str], set[str]] | None = None
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
@@ -254,10 +255,39 @@ class Database:
                 "INSERT OR REPLACE INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
                 (track.id, track.model_dump_json(), liked_at or time.time()),
             )
+        self._liked_cache = None
 
-    def unlike(self, track_id: str) -> None:
+    def liked_matcher(self) -> tuple[set[str], set[str]]:
+        """(liked song ids, liked 'title|artist' keys): a song counts as liked when this exact
+        copy is liked, or another copy of the same song is (YouTube has many of each)."""
+        if self._liked_cache is None:
+            ids, keys = set(), set()
+            with self.conn() as c:
+                for r in c.execute("SELECT id, track FROM likes"):
+                    ids.add(r["id"])
+                    try:
+                        keys.add(song_key(Track.model_validate_json(r["track"])))
+                    except ValueError:
+                        pass
+            keys.discard("||")
+            self._liked_cache = (ids, keys)
+        return self._liked_cache
+
+    def is_liked(self, track: Track | dict) -> bool:
+        ids, keys = self.liked_matcher()
+        tid = track["id"] if isinstance(track, dict) else track.id
+        return tid in ids or song_key(track) in keys
+
+    def unlike(self, track_id: str, same_song: Track | None = None) -> None:
+        """Remove a like; with same_song, also the likes of other copies of that song."""
         with self.conn() as c:
             c.execute("DELETE FROM likes WHERE id = ?", (track_id,))
+            if same_song is not None:
+                key = song_key(same_song)
+                for r in c.execute("SELECT id, track FROM likes").fetchall():
+                    if song_key(Track.model_validate_json(r["track"])) == key:
+                        c.execute("DELETE FROM likes WHERE id = ?", (r["id"],))
+        self._liked_cache = None
 
     def likes(self) -> list[Track]:
         with self.conn() as c:
@@ -702,6 +732,15 @@ class Database:
     def delete_lyrics(self, track_id: str) -> None:
         with self.conn() as c:
             c.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
+
+
+def song_key(t) -> str:
+    """'title|first artist', loosely written, for spotting the same song across copies."""
+    from .importers import _norm, _version_words
+    title = (t["title"] if isinstance(t, dict) else t.title) or ""
+    artists = (t.get("artists") if isinstance(t, dict) else t.artists) or [""]
+    version = ",".join(sorted(_version_words(title) - {"remaster", "remastered"}))  # a remix isn't the song
+    return f"{_norm(title)}|{_norm(artists[0] or '')}|{version}"
 
 
 def _playlist_row(r: sqlite3.Row) -> dict:

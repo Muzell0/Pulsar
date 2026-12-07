@@ -367,6 +367,7 @@ function render(prev) {
 
 function syncLikeButtons() {
   const on = String(!!state?.current && store.liked.has(state.current.id));
+  // the server knows best (it also spots other copies of a liked song)
   $("#np-like").setAttribute("aria-pressed", on);
   $("#bar-like").setAttribute("aria-pressed", on);
 }
@@ -430,6 +431,7 @@ function onEvent(msg) {
       }
     }
     state = msg.state;
+    if (state.current) state.current_liked ? store.liked.add(state.current.id) : store.liked.delete(state.current.id);
     stateAt = performance.now();
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);

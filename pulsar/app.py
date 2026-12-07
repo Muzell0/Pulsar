@@ -54,6 +54,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             asyncio.get_running_loop().create_task(fetch())
 
     player.on_upcoming = warm_up
+    player.is_liked = db.is_liked
 
     def warm_hint(t):
         """The pointer is resting on a song: get it ready in case it gets clicked.

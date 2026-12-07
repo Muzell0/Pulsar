@@ -24,11 +24,11 @@ def _st(request: Request):
 
 def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     st = _st(request)
-    liked, saved = st.db.liked_ids(), st.db.downloaded_ids()
+    saved = st.db.downloaded_ids()
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
-        d["liked"] = d["id"] in liked
+        d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
         out.append(d)
     return out

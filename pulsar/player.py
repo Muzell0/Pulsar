@@ -52,6 +52,7 @@ class Player:
         self.router: Callable[[Track], str | None] | None = None
         self.on_change: Callable[[dict], None] | None = None
         self.external_label: str | None = None  # e.g. "Spotify on ANGELO-PC"
+        self.is_liked: Callable[[Track], bool] | None = None  # so every device's heart is right
 
     # ---- read side ---------------------------------------------------------
     @property
@@ -77,6 +78,7 @@ class Player:
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
             "external": self.external(),
+            "current_liked": bool(self.is_liked and self.current and self.is_liked(self.current)),
             "external_label": self.external_label if self.external() else None,
         }
         if with_queue:
