@@ -79,12 +79,98 @@ def list_playlists(request: Request):
 def summary(request: Request):
     """Everything the 'Your Library' sidebar needs in one call."""
     db = _st(request).db
+    playlists = db.playlists()
+    for p in playlists:
+        # Someone else's playlist you saved on Spotify: lives in the "Saved playlists" group.
+        p["saved"] = p["origin"] == "spotify-sync" and p["owner"] is not None and not p["collaborative"]
     return {
-        "playlists": db.playlists(),
+        "playlists": playlists,
+        "folders": db.folders(),
+        "meta": db.library_meta(),
         "liked": len(db.liked_ids()),
         "downloads": len(db.downloaded_ids()),
         "local": db.local_count(),
     }
+
+
+# ---------- folders, pins, recents ----------
+class FolderIn(BaseModel):
+    name: str = Field(default="New folder", max_length=200)
+    parent_id: str | None = None
+
+
+class FolderEdit(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    parent_id: str | None = None
+    move: bool = False  # True: also set parent_id (None = top level)
+
+
+class PlaylistFolderIn(BaseModel):
+    folder_id: str | None = None
+
+
+class LibraryItemIn(BaseModel):
+    item: str = Field(pattern=r"^(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+)$")
+    pinned: bool = True
+
+
+def _own_folder(request: Request, fid: str) -> dict:
+    f = _st(request).db.folder(fid)
+    if not f:
+        raise HTTPException(404, "That folder doesn't exist anymore")
+    if f["origin"] == "spotify":
+        raise HTTPException(409, "This folder comes from your Spotify app. Change it there and it updates here on the next sync.")
+    return f
+
+
+@router.post("/folders")
+def create_folder(body: FolderIn, request: Request):
+    try:
+        return {"id": _st(request).db.create_folder(body.name, body.parent_id)}
+    except KeyError:
+        raise HTTPException(404, "That folder doesn't exist anymore")
+
+
+@router.patch("/folders/{fid}")
+def edit_folder(fid: str, body: FolderEdit, request: Request):
+    _own_folder(request, fid)
+    try:
+        _st(request).db.update_folder(fid, name=body.name, parent_id=body.parent_id if body.move else False)
+    except KeyError:
+        raise HTTPException(404, "That folder doesn't exist anymore")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@router.delete("/folders/{fid}")
+def delete_folder(fid: str, request: Request):
+    _own_folder(request, fid)
+    _st(request).db.delete_folder(fid)
+    return {"ok": True}
+
+
+@router.put("/playlists/{pid}/folder")
+def move_to_folder(pid: str, body: PlaylistFolderIn, request: Request):
+    """Works for every playlist, Spotify ones too (sync then leaves its folder alone)."""
+    try:
+        _st(request).db.move_playlist(pid, body.folder_id)
+    except KeyError:
+        raise HTTPException(404, "That playlist or folder doesn't exist anymore")
+    return {"ok": True}
+
+
+@router.put("/library/pin")
+def pin(body: LibraryItemIn, request: Request):
+    _st(request).db.pin(body.item, body.pinned)
+    return {"ok": True}
+
+
+@router.put("/library/touch")
+def touch(body: LibraryItemIn, request: Request):
+    """Remember you just opened or played this, for the Recents sort."""
+    _st(request).db.touch(body.item)
+    return {"ok": True}
 
 
 @router.post("/playlists")
@@ -99,8 +185,17 @@ def get_playlist(pid: str, request: Request):
     if not p:
         raise HTTPException(404, "That playlist doesn't exist anymore")
     p["tracks"] = _decorate(request, p["tracks"])
+    for t, (added_at, added_by) in zip(p["tracks"], p.pop("added")):
+        t["added_at"], t["added_by"] = added_at, added_by
     if p["origin"] == "spotify-sync":
-        p["spotify_found"], p["spotify_total"] = _st(request).db.spotify_counts(pid)
+        st = _st(request)
+        info = st.db.spotify_id_for(pid) or {}
+        p["spotify_found"], p["spotify_total"] = info.get("found"), info.get("total")
+        p["spotify_loaded"] = bool(info.get("loaded", 1))
+        p["spotify_loading"] = st.spotify.loading(pid)
+        p["spotify_load_error"] = st.spotify._load_errors.get(pid)
+        me = (st.spotify._token or {}).get("user_id")
+        p["me"] = me
     return p
 
 

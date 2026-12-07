@@ -55,7 +55,8 @@ class FakeSpotify:
 
 
 @pytest.fixture
-def spotify(client):
+def spotify(client, monkeypatch):
+    monkeypatch.setattr("pulsar.spotify.read_folders", lambda me: None)  # no Spotify app in tests
     fake = FakeSpotify()
     client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     assert client.put("/api/spotify/client", json={"client_id": CID}).status_code == 200
@@ -100,12 +101,25 @@ def test_full_sync_lifecycle(client, spotify, monkeypatch, fake_yt):
     s = client.get("/api/spotify").json()
     assert s["connected"] and s["user"] == "Angelo" and s["error"] is None
     assert s["liked"] == 1 and s["playlists"] == 2
-    assert s["unmatched"] == ["Unfindable by Nobody"] and s["total"] == 6
+    assert s["unmatched"] == ["Unfindable by Nobody"] and s["total"] == 4
+    assert s["saved_playlists"] == 1
     assert [t["title"] for t in client.get("/api/likes").json()["tracks"]] == ["x 1"]
     ids = mirror_ids(client)
     assert set(ids) == {"Gym", "Gym Hits"}
     assert titles(client, ids["Gym"]) == ["x 3", "x 4"]            # your playlist, through the API
-    assert titles(client, ids["Gym Hits"]) == ["x 0"]                # someone else's, from its public page
+    gym = client.get(f"/api/playlists/{ids['Gym']}").json()
+    assert gym["owner"] is None and gym["tracks"][0]["added_at"] is not None
+    # someone else's: waits in Saved playlists, songs load from its public page when opened
+    hits = client.get(f"/api/playlists/{ids['Gym Hits']}").json()
+    assert hits["owner"] == "someone" and hits["tracks"] == [] and hits["spotify_loaded"] is False
+    assert client.post(f"/api/spotify/load/{ids['Gym Hits']}").status_code == 200
+    for _ in range(100):
+        hits = client.get(f"/api/playlists/{ids['Gym Hits']}").json()
+        if not hits["spotify_loading"]:
+            break
+        asyncio.run(asyncio.sleep(0.02))
+    assert [t["title"] for t in hits["tracks"]] == ["x 0"] and hits["spotify_loaded"] is True
+    assert client.get("/api/spotify").json()["total"] == 4  # an on-demand load isn't part of the sync numbers
 
     # synced playlists can't be edited here
     assert client.post(f"/api/playlists/{ids['Gym']}/remove", json={"index": 0}).status_code == 409
@@ -168,7 +182,7 @@ def test_errors_and_disconnect(client, spotify, monkeypatch):
     ids = mirror_ids(client)
     client.post("/api/spotify/disconnect")
     assert client.get("/api/spotify").json()["connected"] is False
-    pid = next(iter(ids.values()))
+    pid = ids["Gym"]
     assert client.get(f"/api/playlists/{pid}").json()["origin"] == "spotify"  # kept, now editable
     assert client.post(f"/api/playlists/{pid}/remove", json={"index": 0}).status_code == 200
     assert not sp.token_path.exists()
@@ -226,3 +240,23 @@ def test_upgrade_repairs_old_empty_matches(tmp_path):
     c = sqlite3.connect(path)
     assert c.execute("SELECT COUNT(*) FROM spotify_matches").fetchone()[0] == 0
     assert c.execute("SELECT snapshot_id FROM spotify_playlists").fetchone()[0] is None
+
+
+def test_covers_owners_dates_and_folders(client, spotify, monkeypatch):
+    spotify.playlists["mine"]["images"] = [{"url": "https://i/640", "width": 640}, {"url": "https://i/300", "width": 300}]
+    spotify.playlists["mine"]["description"] = "Lift &amp; <a href='x'>run</a>"
+    spotify.playlists["mine"]["items"][0].update(added_at="2021-12-19T10:00:00Z", added_by={"id": "pagz"})
+    tree = [{"type": "folder", "key": "abc", "name": "Workout", "children": [{"type": "playlist", "id": "mine"}]}]
+    monkeypatch.setattr("pulsar.spotify.read_folders", lambda me: tree)
+    login(client, monkeypatch)
+    s = client.get("/api/library/summary").json()
+    gym = next(p for p in s["playlists"] if p["name"] == "Gym")
+    hits = next(p for p in s["playlists"] if p["name"] == "Gym Hits")
+    assert gym["image"] == "https://i/300" and gym["description"] == "Lift & run" and not gym["saved"]
+    assert hits["saved"] and hits["owner"] == "someone"
+    assert [f["name"] for f in s["folders"]] == ["Workout"] and gym["folder_id"] == s["folders"][0]["id"]
+    assert client.get("/api/spotify").json()["folders"] == 1
+    t = client.get(f"/api/playlists/{gym['id']}").json()["tracks"][0]
+    assert t["added_by"] == "pagz" and t["added_at"] == 1639908000.0
+    # Spotify folders are changed in Spotify, not here
+    assert client.patch(f"/api/folders/{gym['folder_id']}", json={"name": "x"}).status_code == 409

@@ -8,7 +8,11 @@ How it works
   that Pulsar checks every 30 minutes (and on "Sync now"): new likes, added or
   removed songs, new, renamed or removed playlists all carry over.
 - Spotify only lists the songs of playlists you own or collaborate on. Playlists
-  you follow from other people are read from their public page instead.
+  you saved from other people go in one "Saved playlists" group; their songs are
+  read from the public page only when you open one (then kept up to date).
+- Covers, owners, descriptions, date added and who added each song come over too.
+- Folders: Spotify's Web API has none, so they're read from the Spotify desktop
+  app's cache on this PC when it's installed (see spotify_folders.py).
 - Each Spotify song is matched to YouTube Music once and remembered.
 
 Tokens live in data/spotify_token.json, not in pulsar.toml.
@@ -32,6 +36,7 @@ import httpx
 from .db import Database
 from .importers import SearchFailed, Wanted, fetch_spotify_embed, match
 from .models import Track
+from .spotify_folders import FolderReadError, read_folders
 
 log = logging.getLogger("pulsar.spotify")
 
@@ -63,6 +68,9 @@ class SyncStatus:
     unmatched: list[str] = field(default_factory=list)
     unreadable: list[str] = field(default_factory=list)
     search_errors: int = 0  # songs YouTube Music didn't answer for this time
+    saved_playlists: int = 0  # other people's playlists you saved, waiting in "Saved playlists"
+    folders: int | None = None  # folders read from the Spotify app, None = not tried / not found
+    folders_note: str = ""
 
     def public(self) -> dict:
         d = {k: getattr(self, k) for k in self.__dataclass_fields__}
@@ -81,6 +89,8 @@ class Spotify:
         self.status = SyncStatus()
         self._pending: dict[str, str] = {}  # login state -> PKCE verifier
         self._lock = asyncio.Lock()
+        self._loading: set[str] = set()  # saved playlists whose songs are loading now
+        self._load_errors: dict[str, str] = {}
         self._token = self._load_token()
         self.status.connected = self._token is not None
         self.status.user = (self._token or {}).get("user")
@@ -259,10 +269,14 @@ class Spotify:
                 st.running, st.phase = False, ""
             return st
 
-    async def _resolve(self, wanted: list[Wanted]) -> list[Track | None]:
-        """Match songs, reusing earlier matches. Order is kept."""
+    async def _resolve(self, wanted: list[Wanted], counted: bool = True, errors: list[int] | None = None) -> list[Track | None]:
+        """Match songs, reusing earlier matches. Order is kept.
+        counted=False: an on-demand load, kept out of the sync's progress numbers.
+        errors: a one-item list that gets the number of songs YouTube didn't answer for."""
         sem = asyncio.Semaphore(3)
-        self.status.total += len(wanted)
+        st = self.status if counted else SyncStatus()
+        st.total += len(wanted)
+        errors = errors if errors is not None else [0]
 
         async def one(w: Wanted) -> Track | None:
             known, track, when = self.db.spotify_match(w.key)
@@ -271,13 +285,14 @@ class Spotify:
                     try:
                         track = await match(self.youtube, w)
                     except SearchFailed:  # couldn't ask YouTube: try again next sync, don't remember a miss
-                        self.status.done += 1
-                        self.status.search_errors += 1
+                        st.done += 1
+                        st.search_errors += 1
+                        errors[0] += 1
                         return None
                 self.db.save_spotify_match(w.key, track)
-            self.status.done += 1
-            if track is None and w.label not in self.status.unmatched:
-                self.status.unmatched.append(w.label)  # each missing song listed once
+            st.done += 1
+            if track is None and w.label not in st.unmatched:
+                st.unmatched.append(w.label)  # each missing song listed once
             return track
 
         return list(await asyncio.gather(*(one(w) for w in wanted)))
@@ -314,43 +329,48 @@ class Spotify:
         me = self._token.get("user_id") or (await self.get("/me")).get("id")
         playlists = await self._all("/me/playlists")
         mirrored = self.db.spotify_playlists()
-        seen, copied = set(), 0
-        for pl in playlists:
+        seen, copied, saved = set(), 0, 0
+        mirrors: dict[str, str] = {}
+        for pos, pl in enumerate(playlists):
             sid = pl.get("id")
             if not sid:
                 continue
             seen.add(sid)
             name = pl.get("name") or "Spotify playlist"
             snap = pl.get("snapshot_id")
+            owner_info = pl.get("owner") or {}
+            mine = owner_info.get("id") == me
+            collab = bool(pl.get("collaborative"))
+            owner = None if mine else (owner_info.get("display_name") or owner_info.get("id") or "Someone")
+            looks = dict(image=_image(pl), owner=owner, lib_pos=pos, collaborative=collab,
+                         description=_text(pl.get("description")))
             info = mirrored.get(sid)
             pid = info["playlist_id"] if info else None
             if pid and not self.db.playlist(pid):  # deleted in Pulsar: make it again
-                pid = None
-            if pid and info["snapshot_id"] == snap and snap:
-                if info["name"] != name:
-                    self.db.update_playlist(pid, name=name)
-                    self.db.save_spotify_playlist(sid, pid, snap, name)
+                pid, info = None, None
+            if not pid:
+                pid = self.db.create_playlist(name, origin=ORIGIN, origin_url=f"https://open.spotify.com/playlist/{sid}")
+            else:
+                self.db.update_playlist(pid, name=name)
+            self.db.set_playlist_looks(pid, **looks)
+            mirrors[sid] = pid
+            followed = not mine and not collab
+            if followed:
+                saved += 1
+            if followed and not (info and info["loaded"]):
+                # Someone else's playlist you saved: wait in "Saved playlists" until you open it.
+                self.db.save_spotify_playlist(sid, pid, None, name, loaded=False)
+                copied += 1
+                continue
+            if info and info["snapshot_id"] == snap and snap:
+                self.db.save_spotify_playlist(sid, pid, snap, name)
                 copied += 1
                 continue  # nothing changed on Spotify
             self.status.phase = f"Playlist: {name}"
-            wanted = await self._playlist_songs(pl, me)
-            if wanted is None:  # keep what we had; don't create an empty copy
-                self.status.unreadable.append(name)
-                copied += 1 if pid else 0
-                continue
-            errors_before = self.status.search_errors
-            found = await self._resolve(wanted)
-            tracks = [t for t in found if t]
-            complete = self.status.search_errors == errors_before
-            if not pid:
-                pid = self.db.create_playlist(name, pl.get("description") or "", origin=ORIGIN,
-                                              origin_url=f"https://open.spotify.com/playlist/{sid}")
+            if await self._fill(sid, pid, pl, me, name, snap):
+                copied += 1
             else:
-                self.db.update_playlist(pid, name=name)
-            self.db.replace_playlist_items(pid, tracks)
-            # Only remember Spotify's version when every song got checked, so gaps get filled next sync.
-            self.db.save_spotify_playlist(sid, pid, snap if complete else None, name, found=len(tracks), total=len(wanted))
-            copied += 1
+                self.status.unreadable.append(name)
 
         # Removed from your Spotify library: remove the mirror too.
         if playlists or len(mirrored) < 3:  # never wipe everything because of one empty answer
@@ -360,6 +380,72 @@ class Spotify:
                         self.db.delete_playlist(info["playlist_id"])
                     self.db.forget_spotify_playlist(sid)
         self.status.playlists = copied
+        self.status.saved_playlists = saved
+        await self._sync_folders(me, mirrors)
+
+    async def _fill(self, sid: str, pid: str, pl: dict, me: str | None, name: str, snap: str | None,
+                    counted: bool = True) -> bool:
+        """Fetch a playlist's songs, match them and store them. False if Spotify won't show them."""
+        wanted = await self._playlist_songs(pl, me)
+        if wanted is None:
+            return False
+        errors = [0]
+        found = await self._resolve(wanted, counted=counted, errors=errors)
+        complete = errors[0] == 0
+        keep = [(t, (w.added_at, w.added_by)) for w, t in zip(wanted, found) if t]
+        self.db.replace_playlist_items(pid, [t for t, _ in keep], [a for _, a in keep])
+        # Only remember Spotify's version when every song got checked, so gaps get filled next sync.
+        self.db.save_spotify_playlist(sid, pid, snap if complete else None, name,
+                                      found=len(keep), total=len(wanted), loaded=True)
+        return True
+
+    async def _sync_folders(self, me: str | None, mirrors: dict[str, str]) -> None:
+        if not me:
+            return
+        try:
+            tree = await asyncio.to_thread(read_folders, me)
+        except FolderReadError as e:
+            self.status.folders, self.status.folders_note = None, str(e)
+            return
+        except Exception as e:  # never let folders break the rest of the sync
+            log.exception("Reading Spotify folders failed")
+            self.status.folders, self.status.folders_note = None, f"Couldn't read folders from the Spotify app ({e.__class__.__name__})."
+            return
+        if tree is None:
+            self.status.folders = None
+            self.status.folders_note = ("Folders come from the Spotify desktop app, and it isn't on this PC. "
+                                        "Install it and sign in once to bring your folders over.")
+            return
+        self.status.folders = self.db.sync_spotify_folders(tree, mirrors)
+        self.status.folders_note = ""
+
+    def loading(self, pid: str) -> bool:
+        return pid in self._loading
+
+    def load_playlist(self, pid: str) -> bool:
+        """Start loading the songs of a saved (someone else's) playlist. False if it isn't one."""
+        info = self.db.spotify_id_for(pid)
+        if not info:
+            return False
+        if pid not in self._loading:
+            self._loading.add(pid)
+            asyncio.get_running_loop().create_task(self._load(info))
+        return True
+
+    async def _load(self, info: dict) -> None:
+        pid, sid = info["playlist_id"], info["spotify_id"]
+        try:
+            me = self._token.get("user_id") if self._token else None
+            pl = {"id": sid, "name": info["name"], "owner": {}}
+            if not await self._fill(sid, pid, pl, me, info["name"], None, counted=False):
+                self._load_errors[pid] = "Spotify wouldn't show the songs in this playlist."
+            else:
+                self._load_errors.pop(pid, None)
+        except Exception as e:
+            log.exception("Loading %s failed", info["name"])
+            self._load_errors[pid] = f"Couldn't load it ({e.__class__.__name__}). Try again in a bit."
+        finally:
+            self._loading.discard(pid)
 
     async def _playlist_songs(self, pl: dict, me: str | None) -> list[Wanted] | None:
         """Songs of one playlist, or None if Spotify won't show them."""
@@ -367,7 +453,15 @@ class Spotify:
         if owner == me or pl.get("collaborative"):
             try:
                 items = await self._all(f"/playlists/{pl['id']}/items", limit=50)
-                return [w for w in (_wanted(it.get("item") or it.get("track")) for it in items) if w]
+                out = []
+                for it in items:
+                    w = _wanted(it.get("item") or it.get("track"))
+                    if w:
+                        w.added_at = _ts(it.get("added_at"))
+                        who = (it.get("added_by") or {}).get("id")
+                        w.added_by = who or None
+                        out.append(w)
+                return out
             except SpotifyError as e:
                 log.info("Couldn't list %s through the API (%s); trying its public page", pl.get("name"), e)
         try:  # someone else's playlist: read its public page
@@ -388,6 +482,23 @@ def _wanted(t: dict | None) -> Wanted | None:
         duration=(t.get("duration_ms") or 0) / 1000 or None,
         spotify_id=t.get("id") if not t.get("is_local") else None,
     )
+
+
+def _image(pl: dict) -> str | None:
+    """The cover closest to 300px (Spotify sends 60, 300 and 640 sized ones)."""
+    imgs = [i for i in (pl.get("images") or []) if i and i.get("url")]
+    if not imgs:
+        return None
+    return min(imgs, key=lambda i: abs((i.get("width") or 300) - 300))["url"]
+
+
+def _text(html: str | None) -> str | None:
+    """Spotify descriptions arrive HTML-escaped, sometimes with links."""
+    if html is None:
+        return None
+    import html as h
+    import re
+    return h.unescape(re.sub(r"<[^>]+>", "", html)).strip()
 
 
 def _ts(iso: str | None) -> float | None:

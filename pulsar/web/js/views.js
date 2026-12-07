@@ -6,19 +6,27 @@ import {
   coverHTML, trackRowsHTML, cardHTML,
 } from "./ui.js";
 import * as store from "./store.js";
+import * as lib from "./library.js";
 import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
 
 let ctx;            // { play, trackMenu, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
 let pageToken = 0;  // ignore slow responses for pages we already left
+let pageCleanup = null;  // called when leaving the current page
+const storePlaylist = (id) => store.summary.playlists.find((p) => p.id === id);
+
+let sidebar;        // the Your Library list on the left
 
 export function init(context) {
   ctx = context;
+  sidebar = new lib.LibraryView($(".lib"));
   store.onChange((what) => {
     if (what === "likes" || what === "downloads") mounted.forEach((m) => m.refresh());
-    if (what === "library") renderLibraryList();
+    if (what === "library") lib.redrawAll();
   });
 }
+
+export const sidebarFolder = () => sidebar?.folder ?? null;
 
 export function highlight(currentId) {
   $$(".row").forEach((row) => {
@@ -57,7 +65,10 @@ class TrackList {
     }
     this.el.innerHTML = trackRowsHTML(this.tracks, {
       currentId: ctx.currentId(), liked: store.liked, saved: store.saved, draggable: !!this.opts.onMove,
+      added: !!this.opts.added, addedBy: this.opts.addedBy ?? null,
     });
+    this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
+    this.el.classList.toggle("cols-added-by", !!this.opts.added && !!this.opts.addedBy);
   }
 
   refresh() {
@@ -196,6 +207,8 @@ async function playCollection(c) {
   const url = { album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type];
   if (!url) return;
   const data = await attempt(() => api(url));
+  if (c.type === "mine" && data?.spotify_loaded === false) { location.hash = `#/playlist/${c.id}`; return; } // loads on open
+  if (c.type === "mine") lib.touch(`playlist:${c.id}`);
   if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), 0);
 }
 
@@ -204,6 +217,8 @@ export async function render(route) {
   const main = $("#main");
   const token = ++pageToken;
   mounted = [];
+  pageCleanup?.();
+  pageCleanup = null;
   const [name, ...rest] = route;
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
@@ -227,7 +242,8 @@ const PAGES = {
       { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs" },
       ...(s.downloads ? [{ href: "#/downloads", cover: coverHTML(null, { kind: "saved" }), name: "Downloads" }] : []),
       ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files" }] : []),
-      ...s.playlists.slice(0, 5).map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name })),
+      ...lib.allItems().filter((x) => x.kind === "playlist" && !x.saved).sort((a, b) => b.touched - a.touched)
+        .slice(0, 5).map((x) => ({ href: x.href, cover: x.cover, name: x.name })),
     ].slice(0, 8);
 
     const recentCards = data.recent.map((t) => ({ type: "song", title: t.title, subtitle: artists(t), cover: t.cover, track: t }));
@@ -267,24 +283,56 @@ const PAGES = {
   },
 
   async library(main) {
-    const s = store.summary;
-    const cards = [
-      { type: "link", href: "#/liked", title: "Liked Songs", subtitle: plural(s.liked, "song"), kind: "liked" },
-      { type: "link", href: "#/downloads", title: "Downloads", subtitle: plural(s.downloads, "song"), kind: "saved" },
-      ...(s.local ? [{ type: "link", href: "#/local", title: "Local files", subtitle: plural(s.local, "song"), kind: "local" }] : []),
-      ...s.playlists.map((p) => ({ type: "mine", id: p.id, title: p.name, subtitle: `Playlist, ${plural(p.count, "song")}`, covers: p.covers })),
-    ];
-    main.innerHTML = `<div class="page">
-      <div class="pane-row" style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
-        <h1 class="page-title" style="margin:0 auto 0 0">Your Library</h1>
-        <button class="ghost" id="lib-new">New playlist</button>
-        <a class="ghost" href="#/import">Import</a>
+    main.innerHTML = `<div class="page lib-page">
+      <div class="lib-page-head">
+        <h1 class="page-title">Your Library</h1>
+        <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
+        <a class="ghost small" href="#/import">Import</a>
       </div>
-      <div class="grid-cards">${cards.map((c, i) => c.type === "link"
-        ? `<a class="card" href="${c.href}"><div class="card-art">${coverHTML(null, { kind: c.kind })}</div><div class="card-title">${esc(c.title)}</div><div class="card-sub">${esc(c.subtitle)}</div></a>`
-        : cardHTML(c, i)).join("")}</div>
+      <div class="lib-chips" data-chips></div>
+      <div class="lib-tools">
+        <input class="lib-filter" data-filter type="search" placeholder="Search in Your Library" aria-label="Search in Your Library">
+        <button class="lib-sort" data-sort aria-haspopup="menu"><span>Recents</span><svg><use href="#i-list"/></svg></button>
+      </div>
+      <div class="lib-crumb" data-crumb hidden></div>
+      <ul class="lib-list big" data-list></ul>
     </div>`;
-    $("#lib-new").addEventListener("click", async () => { const id = await store.createPlaylist(); if (id) location.hash = `#/playlist/${id}`; });
+    const view = new lib.LibraryView($(".lib-page", main), { compactOk: false });
+    pageCleanup = () => view.destroy();
+    $("#lib-page-new").addEventListener("click", (e) => lib.createMenu(e.currentTarget, view.folder));
+  },
+
+  async folder(main, id, alive) {
+    await store.refreshLibrary();
+    if (!alive()) return;
+    const it = lib.findItem(`folder:${id}`);
+    if (!it) throw new Error("That folder doesn't exist anymore.");
+    lib.touch(it.key);
+    const kids = lib.allItems().filter((x) => x.parent === id);
+    const cards = kids.map((x) => x.kind === "folder"
+      ? { type: "folder", id: x.id, title: x.name, subtitle: `Folder, ${x.sub}` }
+      : { type: "mine", id: x.id, title: x.name, subtitle: x.owner ? `By ${x.owner}` : "Playlist", cover: storePlaylist(x.id)?.image, covers: storePlaylist(x.id)?.covers });
+    main.innerHTML = heroHTML({
+      kind: it.spotify ? "Folder from Spotify" : "Folder", title: it.name, coverHtml: `<div class="cover folder"><svg><use href="#i-folder"/></svg></div>`,
+      meta: [lib.folderPath(id).split(" / ").slice(0, -1).join(" / "), it.sub].filter(Boolean).map(esc).join(", "), tint: "#2a4a6b",
+    }) + `<div class="actions"><button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></div>
+      <div class="page" style="padding-top:0">${cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>`
+        : `<p class="empty" style="padding-left:0">This folder is empty. Drag playlists onto it in Your Library, or use <b>Move to folder</b> on any playlist.</p>`}</div>`;
+    $("[data-act=page-more]", main).addEventListener("click", (e) => ctx.menu(e.currentTarget, lib.itemMenu(lib.findItem(`folder:${id}`))));
+    wireCards(main, [cards]);
+  },
+
+  async saved(main, _, alive) {
+    await store.refreshLibrary();
+    if (!alive()) return;
+    lib.touch("saved");
+    const list = store.summary.playlists.filter((p) => p.saved).sort((a, b) => (a.lib_pos ?? 0) - (b.lib_pos ?? 0));
+    const cards = list.map((p) => ({ type: "mine", id: p.id, title: p.name, subtitle: `By ${p.owner}`, cover: p.image, covers: p.covers }));
+    main.innerHTML = heroHTML({
+      kind: "Group", title: "Saved playlists", coverHtml: `<div class="cover group"><svg><use href="#i-library"/></svg></div>`,
+      meta: `${plural(list.length, "playlist")} you saved on Spotify from other people. Songs load the first time you open one.`, tint: "#4a3b6b",
+    }) + `<div class="page" style="padding-top:8px">${cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>`
+      : `<p class="empty" style="padding-left:0">Playlists you save on Spotify from other people show up here.</p>`}</div>`;
     wireCards(main, [cards]);
   },
 
@@ -292,10 +340,11 @@ const PAGES = {
     const { tracks } = await api("/api/likes");
     if (!alive()) return;
     store.absorb(tracks);
+    lib.touch("liked");
     main.innerHTML = heroHTML({ kind: "Playlist", title: "Liked Songs", coverHtml: coverHTML(null, { kind: "liked" }), meta: `${plural(tracks.length, "song")}${totalTime(tracks) ? `, ${totalTime(tracks)}` : ""}`, tint: "#5b3cc4" })
-      + actionsHTML() + `<div id="list"></div>`;
-    new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song." });
-    wireActions(main, () => tracks);
+      + actionsHTML({ more: true }) + `<div id="list"></div>`;
+    new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
+    wireActions(main, () => tracks, { "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => x.text !== "Play")) });
   },
 
   async downloads(main, _, alive) {
@@ -327,31 +376,55 @@ const PAGES = {
     const p = await api(`/api/playlists/${encodeURIComponent(id)}`);
     if (!alive()) return;
     store.absorb(p.tracks);
+    lib.touch(`playlist:${id}`);
     const synced = p.origin === "spotify-sync";
+    const waiting = synced && p.spotify_loaded === false;  // someone else's playlist, songs not loaded yet
+    if (waiting && !p.spotify_loading && !p.spotify_load_error) {
+      await attempt(() => post(`/api/spotify/load/${id}`));
+      p.spotify_loading = true;
+    }
     const origin = { spotify: "Imported from Spotify", youtube: "Imported from YouTube", soundcloud: "Imported from SoundCloud" }[p.origin];
+    const kind = p.collaborative ? "Collaborative playlist" : p.owner && synced ? "Saved playlist" : "Playlist";
+    const by = p.owner ? `<b>${esc(p.owner)}</b>` : "<b>You</b>";
+    const counts = synced && p.spotify_total != null && p.spotify_found < p.spotify_total
+      ? `${p.spotify_found} of ${plural(p.spotify_total, "song")} found on YouTube Music`
+      : plural(p.count, "song");
+    const folder = p.folder_id ? `<a href="#/folder/${esc(p.folder_id)}">${esc(lib.folderPath(p.folder_id))}</a>` : "";
     main.innerHTML = heroHTML({
-      kind: synced ? "Synced from Spotify" : "Playlist", title: p.name, coverHtml: coverHTML(p.covers), desc: p.description,
+      kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
-      meta: [synced && p.spotify_total != null && p.spotify_found < p.spotify_total
-        ? `${p.spotify_found} of ${plural(p.spotify_total, "song")} found on YouTube Music`
-        : plural(p.count, "song"), totalTime(p.tracks), origin].filter(Boolean).join(", "),
+      meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", "),
     }) + actionsHTML({ more: true }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
-    new TrackList($("#list"), p.tracks, synced ? {
-      empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
-    } : {
-      empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
-      onRemove: async (i) => { await attempt(() => post(`/api/playlists/${id}/remove`, { index: i })); store.refreshLibrary(); reload(); },
-      onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
-    });
+    const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
+    const cols = { added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative ? nameOf : null };
+    if (waiting) {
+      $("#list").innerHTML = p.spotify_load_error
+        ? `<p class="empty">${esc(p.spotify_load_error)} <button class="ghost small" id="load-again">Try again</button></p>`
+        : `<p class="empty"><span class="spinner" aria-hidden="true"></span> Loading the songs from Spotify. This takes a few seconds the first time.</p>`;
+      $("#load-again")?.addEventListener("click", async () => { await attempt(() => post(`/api/spotify/load/${id}`)); reload(); });
+      if (!p.spotify_load_error) setTimeout(() => alive() && reload(), 1500);
+    } else {
+      new TrackList($("#list"), p.tracks, synced ? {
+        ...cols, empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
+      } : {
+        ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
+        onRemove: async (i) => { await attempt(() => post(`/api/playlists/${id}/remove`, { index: i })); store.refreshLibrary(); reload(); },
+        onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
+      });
+    }
     const rename = async () => {
       const name = await ask({ title: "Rename playlist", value: p.name });
       if (name && name !== p.name) { await attempt(() => api(`/api/playlists/${id}`, { method: "PATCH", body: { name } })); store.refreshLibrary(); reload(); }
     };
     if (!synced) $(".hero h1", main).addEventListener("click", rename);
     const queueAll = { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) };
+    const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
+    const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
     wireActions(main, () => p.tracks, {
       "page-more": (b) => ctx.menu(b, synced ? [
+        ...organise(),
+        { sep: true },
         { text: "Make an editable copy", icon: "i-plus", run: async () => {
           const r = await attempt(() => post("/api/playlists", { name: `${p.name} (copy)`, tracks: p.tracks.map(store.clean) }));
           if (r) { await store.refreshLibrary(); location.hash = `#/playlist/${r.id}`; toast("Made an editable copy"); }
@@ -360,6 +433,8 @@ const PAGES = {
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
         ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => navigator.clipboard?.writeText(p.origin_url).then(() => toast("Link copied")) }] : []),
       ] : [
+        ...organise(),
+        { sep: true },
         { text: "Rename", run: rename },
         queueAll,
         { sep: true },
@@ -686,14 +761,17 @@ async function renderSpotify(editable, alive) {
 
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
   const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress"><i style="width:${pct}%"></i></div>` : "";
-  const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists, "playlist")}.` : "Not synced yet.";
+  const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists - (s.saved_playlists || 0), "playlist")} of yours.` : "Not synced yet.";
   const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
   const hiccups = s.search_errors ? `<p style="margin-top:10px">${plural(s.search_errors, "song")} couldn't be checked because YouTube Music didn't answer. They'll be tried again on the next sync.</p>` : "";
   const unreadable = s.unreadable.length ? `<p style="margin-top:10px">Couldn't read: ${esc(s.unreadable.join(", "))}. Spotify keeps some of its own mixes private.</p>` : "";
+  const saved = s.saved_playlists ? `<p style="margin-top:10px">${plural(s.saved_playlists, "playlist")} you saved from other people ${s.saved_playlists === 1 ? "is" : "are"} grouped in <a href="#/saved"><b>Saved playlists</b></a>. Their songs load the first time you open one.</p>` : "";
+  const folders = s.folders != null ? `<p style="margin-top:10px">${plural(s.folders, "folder")} brought over from the Spotify app on this PC.</p>`
+    : s.folders_note ? `<p style="margin-top:10px">${esc(s.folders_note)}</p>` : "";
   body.innerHTML = `<p>Connected as <b>${esc(s.user || "you")}</b>. Pulsar checks Spotify every 30 minutes. Synced playlists say <b>From Spotify</b> in Your Library; change them in Spotify, or make a copy to edit here.</p>
     ${progress}
     ${s.error ? `<p><b>Last sync had a problem:</b> ${esc(s.error)}</p>` : s.running ? "" : `<p>${last}</p>`}
-    ${missing}${hiccups}${unreadable}
+    ${saved}${folders}${missing}${hiccups}${unreadable}
     <div class="settings-row" style="margin-top:14px"><button class="pill" id="sp-sync"${s.running ? " disabled" : ""}>Sync now</button>
     ${s.unmatched_count && !s.running ? `<button class="ghost small" id="sp-retry">Try missing songs again</button>` : ""}
     <button class="ghost small" id="sp-off"${lock}>Disconnect</button></div>`;
@@ -916,33 +994,7 @@ async function saveCopy(name, tracks) {
 }
 
 // ---------- Your Library sidebar ----------
-let libChip = "";
-document.addEventListener("click", (e) => {
-  const c = e.target.closest("[data-lib]");
-  if (!c) return;
-  libChip = libChip === c.dataset.lib ? "" : c.dataset.lib;
-  $$("[data-lib]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.lib === libChip)));
-  renderLibraryList();
-});
-
 export function renderLibraryList() {
-  const ul = $("#lib-list");
-  if (!ul) return;
-  const s = store.summary;
-  const q = ($("#lib-filter")?.value ?? "").trim().toLowerCase();
-  const chip = libChip;
-  const items = [
-    { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs", sub: `Playlist, ${plural(s.liked, "song")}` },
-    { href: "#/downloads", cover: coverHTML(null, { kind: "saved" }), name: "Downloads", sub: plural(s.downloads, "song") },
-    ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files", sub: plural(s.local, "song") }] : []),
-    ...s.playlists.map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name, sub: `${p.origin === "spotify-sync" ? "From Spotify" : "Playlist"}, ${plural(p.count, "song")}`, id: p.id, spotify: p.origin === "spotify-sync" || p.origin === "spotify" })),
-  ].filter((it) => !q || it.name.toLowerCase().includes(q))
-    .filter((it) => !chip
-      || (chip === "playlists" && it.id)
-      || (chip === "spotify" && it.spotify)
-      || (chip === "downloads" && it.href === "#/downloads"));
-  const here = location.hash || "#/home";
-  ul.innerHTML = items.map((it) => `<li><a class="lib-item" href="${it.href}"${it.href === here ? ' aria-current="page"' : ""}${it.id ? ` data-pid="${it.id}"` : ""} title="${esc(it.name)}">
-    ${it.cover}<div class="li-text"><div class="li-name">${esc(it.name)}</div><div class="li-sub">${esc(it.sub)}</div></div></a></li>`).join("")
-    || `<li class="empty" style="padding:8px">No matches</li>`;
+  sidebar?.follow(location.hash);
+  sidebar?.render();
 }

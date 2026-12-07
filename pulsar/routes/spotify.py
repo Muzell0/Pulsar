@@ -93,6 +93,14 @@ async def retry(request: Request):
     return {"forgotten": sp.retry_missing()}
 
 
+@router.post("/load/{pid}")
+async def load(pid: str, request: Request):
+    """Load the songs of a saved playlist (someone else's) the first time you open it."""
+    if not _sp(request).load_playlist(pid):
+        raise HTTPException(404, "That isn't a Spotify playlist.")
+    return {"loading": True}
+
+
 @router.post("/disconnect")
 def disconnect(request: Request):
     _local_only(request)

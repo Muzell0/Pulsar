@@ -41,7 +41,13 @@ CREATE TABLE IF NOT EXISTS playlists (
     origin      TEXT NOT NULL DEFAULT 'pulsar',   -- pulsar | spotify | youtube | soundcloud
     origin_url  TEXT,
     created_at  REAL NOT NULL,
-    updated_at  REAL NOT NULL
+    updated_at  REAL NOT NULL,
+    image       TEXT,                              -- cover picture (Spotify's), else a mosaic of songs
+    owner       TEXT,                              -- who made it, when it isn't you
+    folder_id   TEXT,
+    folder_manual INTEGER NOT NULL DEFAULT 0,      -- you moved it here; Spotify sync leaves it be
+    lib_pos     INTEGER,                           -- place in Spotify's custom order
+    collaborative INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS playlist_items (
@@ -50,6 +56,7 @@ CREATE TABLE IF NOT EXISTS playlist_items (
     track_id    TEXT NOT NULL,
     track       TEXT NOT NULL,                    -- JSON Track
     added_at    REAL NOT NULL,
+    added_by    TEXT,                             -- Spotify user id, for collaborative playlists
     PRIMARY KEY (playlist_id, pos)
 );
 
@@ -76,7 +83,8 @@ CREATE TABLE IF NOT EXISTS spotify_playlists (
     name        TEXT NOT NULL,
     synced_at   REAL NOT NULL,
     found       INTEGER,                           -- songs matched on YouTube Music
-    total       INTEGER                            -- songs in the Spotify playlist
+    total       INTEGER,                           -- songs in the Spotify playlist
+    loaded      INTEGER NOT NULL DEFAULT 1         -- 0: someone else's playlist, songs load when opened
 );
 -- Likes that came from Spotify (so unliking there removes only those here)
 CREATE TABLE IF NOT EXISTS spotify_likes (
@@ -90,6 +98,25 @@ CREATE TABLE IF NOT EXISTS lyrics (
     synced     TEXT,                               -- LRC text with timestamps
     plain      TEXT,
     created_at REAL NOT NULL
+);
+
+-- Playlist folders, like Spotify's. origin 'spotify' ones mirror the Spotify app's folders.
+CREATE TABLE IF NOT EXISTS folders (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    parent_id   TEXT REFERENCES folders(id) ON DELETE SET NULL,
+    origin      TEXT NOT NULL DEFAULT 'pulsar',    -- pulsar | spotify
+    spotify_key TEXT UNIQUE,                       -- Spotify's folder id
+    lib_pos     INTEGER,                           -- place in Spotify's custom order
+    created_at  REAL NOT NULL
+);
+
+-- Pins and "recently opened" for anything in Your Library:
+-- 'playlist:<id>', 'folder:<id>', 'liked', 'downloads', 'local'
+CREATE TABLE IF NOT EXISTS library_meta (
+    item       TEXT PRIMARY KEY,
+    pinned_at  REAL,
+    touched_at REAL
 );
 
 CREATE TABLE IF NOT EXISTS history (
@@ -122,6 +149,25 @@ class Database:
             c.execute("DELETE FROM spotify_matches WHERE track IS NULL")
             c.execute("UPDATE spotify_playlists SET snapshot_id = NULL")
             c.execute("PRAGMA user_version = 2")
+        if version < 3:
+            # 0.6: Spotify covers and owners, folders, Spotify's library order.
+            for col, kind in (("image", "TEXT"), ("owner", "TEXT"), ("folder_id", "TEXT"),
+                              ("folder_manual", "INTEGER NOT NULL DEFAULT 0"), ("lib_pos", "INTEGER"),
+                              ("collaborative", "INTEGER NOT NULL DEFAULT 0")):
+                try:
+                    c.execute(f"ALTER TABLE playlists ADD COLUMN {col} {kind}")
+                except sqlite3.OperationalError:
+                    pass
+            for table, col, kind in (("playlist_items", "added_by", "TEXT"),
+                                     ("spotify_playlists", "loaded", "INTEGER NOT NULL DEFAULT 1")):
+                try:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+                except sqlite3.OperationalError:
+                    pass
+            # Spotify pins Liked Songs for everyone; start the same way.
+            c.execute("INSERT OR IGNORE INTO library_meta (item, pinned_at) VALUES ('liked', ?)", (time.time(),))
+            c.execute("UPDATE spotify_playlists SET snapshot_id = NULL")  # fetch covers and owners once
+            c.execute("PRAGMA user_version = 3")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -201,6 +247,10 @@ class Database:
             rows = c.execute("SELECT track FROM likes ORDER BY liked_at DESC").fetchall()
         return [Track.model_validate_json(r["track"]) for r in rows]
 
+    def liked_dates(self) -> dict[str, float]:
+        with self.conn() as c:
+            return {r["id"]: r["liked_at"] for r in c.execute("SELECT id, liked_at FROM likes")}
+
     def liked_ids(self) -> set[str]:
         with self.conn() as c:
             return {r["id"] for r in c.execute("SELECT id FROM likes")}
@@ -261,10 +311,11 @@ class Database:
             if not r:
                 return None
             items = c.execute(
-                "SELECT track FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,)
+                "SELECT track, added_at, added_by FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,)
             ).fetchall()
             d = _playlist_row(r)
             d["tracks"] = [Track.model_validate_json(i["track"]) for i in items]
+            d["added"] = [[i["added_at"], i["added_by"]] for i in items]
             d["count"] = len(d["tracks"])
             d["covers"] = self._covers(c, pid)
             return d
@@ -293,7 +344,134 @@ class Database:
 
     def delete_playlist(self, pid: str) -> bool:
         with self.conn() as c:
+            c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{pid}",))
             return c.execute("DELETE FROM playlists WHERE id = ?", (pid,)).rowcount > 0
+
+    def set_playlist_looks(self, pid: str, image: str | None, owner: str | None, lib_pos: int | None,
+                           collaborative: bool = False, description: str | None = None) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE playlists SET image = ?, owner = ?, lib_pos = ?, collaborative = ?,"
+                      " description = COALESCE(?, description) WHERE id = ?",
+                      (image, owner, lib_pos, int(collaborative), description, pid))
+
+    # ---- folders ----------------------------------------------------------------------
+    def folders(self) -> list[dict]:
+        with self.conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM folders ORDER BY name COLLATE NOCASE")]
+
+    def folder(self, fid: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT * FROM folders WHERE id = ?", (fid,)).fetchone()
+            return dict(r) if r else None
+
+    def create_folder(self, name: str, parent_id: str | None = None, origin: str = "pulsar",
+                      spotify_key: str | None = None) -> str:
+        fid = uuid.uuid4().hex[:12]
+        with self.conn() as c:
+            if parent_id and not c.execute("SELECT 1 FROM folders WHERE id = ?", (parent_id,)).fetchone():
+                raise KeyError("Folder not found")
+            c.execute("INSERT INTO folders (id, name, parent_id, origin, spotify_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                      (fid, name.strip() or "New folder", parent_id, origin, spotify_key, time.time()))
+        return fid
+
+    def _descendants(self, c: sqlite3.Connection, fid: str) -> set[str]:
+        out, todo = set(), [fid]
+        while todo:
+            cur = todo.pop()
+            for r in c.execute("SELECT id FROM folders WHERE parent_id = ?", (cur,)):
+                if r["id"] not in out:
+                    out.add(r["id"]); todo.append(r["id"])
+        return out
+
+    def update_folder(self, fid: str, name: str | None = None, parent_id: str | None | bool = False) -> None:
+        """parent_id=False leaves the parent alone; None moves it to the top level."""
+        with self.conn() as c:
+            if not c.execute("SELECT 1 FROM folders WHERE id = ?", (fid,)).fetchone():
+                raise KeyError("Folder not found")
+            if name is not None:
+                c.execute("UPDATE folders SET name = ? WHERE id = ?", (name.strip() or "Untitled folder", fid))
+            if parent_id is not False:
+                if parent_id is not None:
+                    if not c.execute("SELECT 1 FROM folders WHERE id = ?", (parent_id,)).fetchone():
+                        raise KeyError("Folder not found")
+                    if parent_id == fid or parent_id in self._descendants(c, fid):
+                        raise ValueError("A folder can't go inside itself.")
+                c.execute("UPDATE folders SET parent_id = ? WHERE id = ?", (parent_id, fid))
+
+    def delete_folder(self, fid: str) -> bool:
+        """Delete a folder; what was inside moves up one level (Spotify deletes the contents, we don't)."""
+        with self.conn() as c:
+            r = c.execute("SELECT parent_id FROM folders WHERE id = ?", (fid,)).fetchone()
+            if not r:
+                return False
+            c.execute("UPDATE playlists SET folder_id = ? WHERE folder_id = ?", (r["parent_id"], fid))
+            c.execute("UPDATE folders SET parent_id = ? WHERE parent_id = ?", (r["parent_id"], fid))
+            c.execute("DELETE FROM library_meta WHERE item = ?", (f"folder:{fid}",))
+            c.execute("DELETE FROM folders WHERE id = ?", (fid,))
+            return True
+
+    def move_playlist(self, pid: str, folder_id: str | None, manual: bool = True) -> None:
+        with self.conn() as c:
+            if folder_id and not c.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone():
+                raise KeyError("Folder not found")
+            if c.execute("UPDATE playlists SET folder_id = ?, folder_manual = ? WHERE id = ?",
+                         (folder_id, int(manual), pid)).rowcount == 0:
+                raise KeyError("Playlist not found")
+
+    def sync_spotify_folders(self, tree: list[dict], mirrors: dict[str, str]) -> int:
+        """Make Pulsar's Spotify folders match the Spotify app.
+        tree: [{'type': 'folder', 'key', 'name', 'children': [...]}, {'type': 'playlist', 'id'}...]
+        mirrors: Spotify playlist id -> Pulsar playlist id. Returns how many folders there are."""
+        with self.conn() as c:
+            existing = {r["spotify_key"]: r["id"] for r in c.execute("SELECT id, spotify_key FROM folders WHERE origin = 'spotify'")}
+            seen: set[str] = set()
+            pos = 0
+
+            def walk(nodes: list[dict], parent: str | None) -> None:
+                nonlocal pos
+                for n in nodes:
+                    pos += 1
+                    if n["type"] == "folder":
+                        fid = existing.get(n["key"])
+                        if fid:
+                            c.execute("UPDATE folders SET name = ?, parent_id = ?, lib_pos = ? WHERE id = ?",
+                                      (n["name"], parent, pos, fid))
+                        else:
+                            fid = existing[n["key"]] = uuid.uuid4().hex[:12]
+                            c.execute("INSERT INTO folders (id, name, parent_id, origin, spotify_key, lib_pos, created_at)"
+                                      " VALUES (?, ?, ?, 'spotify', ?, ?, ?)", (fid, n["name"], parent, n["key"], pos, time.time()))
+                        seen.add(n["key"])
+                        walk(n.get("children", []), fid)
+                    elif n.get("id") in mirrors:
+                        c.execute("UPDATE playlists SET lib_pos = ?, folder_id = CASE WHEN folder_manual THEN folder_id ELSE ? END"
+                                  " WHERE id = ?", (pos, parent, mirrors[n["id"]]))
+
+            walk(tree, None)
+            for key, fid in existing.items():
+                if key not in seen:  # gone from the Spotify app
+                    parent = c.execute("SELECT parent_id FROM folders WHERE id = ?", (fid,)).fetchone()
+                    up = parent["parent_id"] if parent else None
+                    c.execute("UPDATE playlists SET folder_id = ? WHERE folder_id = ?", (up, fid))
+                    c.execute("UPDATE folders SET parent_id = ? WHERE parent_id = ?", (up, fid))
+                    c.execute("DELETE FROM folders WHERE id = ?", (fid,))
+            return len(seen)
+
+    # ---- pins and recents -------------------------------------------------------------
+    def library_meta(self) -> dict[str, dict]:
+        with self.conn() as c:
+            return {r["item"]: {"pinned_at": r["pinned_at"], "touched_at": r["touched_at"]}
+                    for r in c.execute("SELECT * FROM library_meta")}
+
+    def pin(self, item: str, pinned: bool) -> None:
+        with self.conn() as c:
+            c.execute("INSERT INTO library_meta (item, pinned_at) VALUES (?, ?)"
+                      " ON CONFLICT(item) DO UPDATE SET pinned_at = excluded.pinned_at",
+                      (item, time.time() if pinned else None))
+
+    def touch(self, item: str) -> None:
+        with self.conn() as c:
+            c.execute("INSERT INTO library_meta (item, touched_at) VALUES (?, ?)"
+                      " ON CONFLICT(item) DO UPDATE SET touched_at = excluded.touched_at", (item, time.time()))
 
     def add_to_playlist(self, pid: str, tracks: list[Track]) -> int:
         with self.conn() as c:
@@ -308,14 +486,17 @@ class Database:
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
         return len(tracks)
 
-    def replace_playlist_items(self, pid: str, tracks: list[Track]) -> None:
-        """Set a playlist's songs to exactly this list (used by Spotify sync)."""
+    def replace_playlist_items(self, pid: str, tracks: list[Track],
+                               added: list[tuple[float | None, str | None]] | None = None) -> None:
+        """Set a playlist's songs to exactly this list (used by Spotify sync).
+        added: (date added, added by) for each song, when known."""
         now = time.time()
+        added = added or [(None, None)] * len(tracks)
         with self.conn() as c:
             c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
             c.executemany(
-                "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, ?, ?, ?, ?)",
-                [(pid, i, t.id, t.model_dump_json(), now) for i, t in enumerate(tracks)],
+                "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
+                [(pid, i, t.id, t.model_dump_json(), a[0] or now, a[1]) for i, (t, a) in enumerate(zip(tracks, added))],
             )
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
 
@@ -349,16 +530,23 @@ class Database:
             return {r["spotify_id"]: dict(r) for r in c.execute("SELECT * FROM spotify_playlists")}
 
     def save_spotify_playlist(self, spotify_id: str, playlist_id: str, snapshot_id: str | None, name: str,
-                              found: int | None = None, total: int | None = None) -> None:
+                              found: int | None = None, total: int | None = None, loaded: bool | None = None) -> None:
         with self.conn() as c:
-            old = c.execute("SELECT found, total FROM spotify_playlists WHERE spotify_id = ?", (spotify_id,)).fetchone()
+            old = c.execute("SELECT found, total, loaded FROM spotify_playlists WHERE spotify_id = ?", (spotify_id,)).fetchone()
             if found is None and old:  # a rename only: keep the counts
                 found, total = old["found"], old["total"]
+            if loaded is None:
+                loaded = bool(old["loaded"]) if old else True
             c.execute(
-                "INSERT OR REPLACE INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at, found, total)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (spotify_id, playlist_id, snapshot_id, name, time.time(), found, total),
+                "INSERT OR REPLACE INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at, found, total, loaded)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (spotify_id, playlist_id, snapshot_id, name, time.time(), found, total, int(loaded)),
             )
+
+    def spotify_id_for(self, playlist_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT * FROM spotify_playlists WHERE playlist_id = ?", (playlist_id,)).fetchone()
+            return dict(r) if r else None
 
     def spotify_counts(self, playlist_id: str) -> tuple[int | None, int | None]:
         with self.conn() as c:
@@ -481,6 +669,8 @@ def _playlist_row(r: sqlite3.Row) -> dict:
         "id": r["id"], "name": r["name"], "description": r["description"],
         "origin": r["origin"], "origin_url": r["origin_url"],
         "created_at": r["created_at"], "updated_at": r["updated_at"],
+        "image": r["image"], "owner": r["owner"], "folder_id": r["folder_id"], "lib_pos": r["lib_pos"],
+        "collaborative": bool(r["collaborative"]), "folder_manual": bool(r["folder_manual"]),
     }
 
 

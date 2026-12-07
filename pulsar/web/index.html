@@ -50,15 +50,15 @@
     <aside class="panel lib" aria-label="Your Library">
       <header class="lib-head">
         <a class="lib-title" href="#/library" data-tab-link="library"><svg><use href="#i-library"/></svg><span>Your Library</span></a>
-        <button class="create-btn" id="new-playlist" aria-label="Create playlist" title="Create playlist"><svg><use href="#i-plus"/></svg><span>Create</span></button>
+        <button class="create-btn" id="new-playlist" aria-label="Create a playlist or folder" title="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg><span>Create</span></button>
       </header>
-      <div class="lib-chips" role="group" aria-label="Show">
-        <button class="chip" data-lib="playlists" aria-pressed="false">Playlists</button>
-        <button class="chip" data-lib="spotify" aria-pressed="false">From Spotify</button>
-        <button class="chip" data-lib="downloads" aria-pressed="false">Downloaded</button>
+      <div class="lib-chips" role="group" aria-label="Show" data-chips></div>
+      <div class="lib-tools">
+        <input class="lib-filter" id="lib-filter" data-filter type="search" placeholder="Search in Your Library" aria-label="Search in Your Library">
+        <button class="lib-sort" data-sort aria-haspopup="menu" title="Sort and view"><span>Recents</span><svg><use href="#i-list"/></svg></button>
       </div>
-      <input class="lib-filter" id="lib-filter" type="search" placeholder="Search in Your Library" aria-label="Search in Your Library">
-      <ul class="lib-list" id="lib-list"></ul>
+      <div class="lib-crumb" data-crumb hidden></div>
+      <ul class="lib-list" id="lib-list" data-list></ul>
     </aside>
 
     <!-- middle: the current page -->
@@ -174,6 +174,8 @@
     <symbol id="i-pulsar" viewBox="0 0 32 32"><circle cx="16" cy="16" r="5" fill="currentColor"/><path d="M16 1v8M16 23v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/></symbol>
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M14.5 3.5 20.5 9.5l-2.2.6-3.6 3.6.4 4.1-1.6 1.6-3.7-3.7L5 20.5l-1.5.0v-1.5l4.8-4.8-3.7-3.7 1.6-1.6 4.1.4 3.6-3.6z" fill="currentColor"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-library" viewBox="0 0 24 24"><path d="M5 4v16M9.5 4v16M14 4.5l5.5 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 16v2.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>

@@ -66,7 +66,11 @@ async def rescan(request: Request):
 
 @router.get("/likes")
 async def likes(request: Request):
-    return {"tracks": _with_likes(request, _state(request).db.likes())}
+    db = _state(request).db
+    tracks, dates = _with_likes(request, db.likes()), db.liked_dates()
+    for t in tracks:
+        t["added_at"] = dates.get(t["id"])
+    return {"tracks": tracks}
 
 
 @router.put("/likes")
@@ -94,12 +98,12 @@ def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
 
 # ---- player ------------------------------------------------------------------
 class PlayBody(BaseModel):
-    tracks: list[Track] = Field(min_length=1, max_length=2000)
+    tracks: list[Track] = Field(min_length=1, max_length=20000)
     start: int = 0
 
 
 class TracksBody(BaseModel):
-    tracks: list[Track] = Field(min_length=1, max_length=2000)
+    tracks: list[Track] = Field(min_length=1, max_length=20000)
 
 
 class IndexBody(BaseModel):

@@ -40,6 +40,8 @@ class Wanted:
     album: str | None = None
     duration: float | None = None  # seconds
     spotify_id: str | None = None
+    added_at: float | None = None   # when it went into the playlist (Spotify only)
+    added_by: str | None = None     # Spotify user id of who added it
 
     @property
     def key(self) -> str:

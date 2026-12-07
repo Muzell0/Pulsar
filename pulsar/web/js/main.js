@@ -6,6 +6,7 @@ import { Engine } from "./engine.js";
 import { $, $$, esc, artists, clock, toast, attempt, openMenu, ask } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
+import { createMenu } from "./library.js";
 import "./theme.js";
 
 const app = $(".app");
@@ -114,11 +115,7 @@ $("#np-close").addEventListener("click", () => {
   setNp(true);
 });
 
-$("#lib-filter").addEventListener("input", views.renderLibraryList);
-$("#new-playlist").addEventListener("click", async () => {
-  const id = await store.createPlaylist();
-  if (id) location.hash = `#/playlist/${id}`;
-});
+$("#new-playlist").addEventListener("click", (e) => createMenu(e.currentTarget, views.sidebarFolder()));
 
 
 // ---------- engine (only does anything on the speaker device) ----------

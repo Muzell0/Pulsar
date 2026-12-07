@@ -60,8 +60,16 @@ developer.spotify.com/dashboard (Redirect URI `http://127.0.0.1:8765/api/spotify
 API), paste its Client ID into Settings, and click Connect Spotify. Pulsar copies your Liked Songs and
 every playlist, then checks every 30 minutes: new likes, added or removed songs, renamed, new or
 removed playlists all carry over. Synced playlists say "From Spotify" and change only in Spotify; make
-a copy to edit one in Pulsar. Likes you add in Pulsar are never touched. Spotify's own mixes (Daily
-Mix and so on) usually can't be read. Disconnecting keeps everything as normal playlists.
+a copy to edit one in Pulsar. Likes you add in Pulsar are never touched. Covers, descriptions, date
+added and (on collaborative playlists) who added each song come over too. Playlists you saved from
+other people wait in one **Saved playlists** group and load their songs the first time you open one.
+Spotify's Web API has no folders, so if the Spotify desktop app is installed on the same PC, Pulsar
+reads your folder tree from its cache (read only) and mirrors it. Disconnecting keeps everything as
+normal playlists.
+
+**Your Library.** Pin anything to the top, make folders (folders inside folders work), drag playlists
+onto a folder or use **Move to folder** from the right-click menu (press and hold on a phone), sort by
+Recents, Recently added, Alphabetical, Creator or Spotify's custom order, and switch to a compact view.
 
 **Importing without connecting.** Spotify's API now needs a Premium developer account and
 only allows five users per app, so Pulsar doesn't log in to Spotify. Instead: request **Account data**
@@ -111,6 +119,7 @@ for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 | `pulsar/cache.py` | Downloads and the SoundCloud cache |
 | `pulsar/importers.py` | Spotify links, Spotify data export, CSV, and song matching |
 | `pulsar/spotify.py` | Connect Spotify: login, and the 30-minute sync of likes and playlists |
+| `pulsar/spotify_folders.py` | Reads your playlist folders from the Spotify desktop app's cache |
 | `pulsar/lyrics.py`, `pulsar/whisper.py` | LRCLIB lookups and Whisper-made lyrics |
 | `pulsar/updater.py`, `install.bat` | Install and one-click updates through git |
 | `pulsar/routes/` | The API (player, library, settings, streaming) |

@@ -205,3 +205,55 @@ def test_search_hiccups_are_not_remembered_as_missing(client, monkeypatch):
 
 async def _noop():
     return None
+
+
+def test_folders_pins_and_recents(client):
+    a = client.post("/api/playlists", json={"name": "A"}).json()["id"]
+    b = client.post("/api/playlists", json={"name": "B"}).json()["id"]
+    gym = client.post("/api/folders", json={"name": "Gym"}).json()["id"]
+    heavy = client.post("/api/folders", json={"name": "Heavy", "parent_id": gym}).json()["id"]
+    assert client.put(f"/api/playlists/{a}/folder", json={"folder_id": heavy}).status_code == 200
+    assert client.put(f"/api/playlists/{b}/folder", json={"folder_id": "nope"}).status_code == 404
+    # a folder can't go inside itself
+    assert client.patch(f"/api/folders/{gym}", json={"parent_id": heavy, "move": True}).status_code == 400
+    assert client.patch(f"/api/folders/{heavy}", json={"name": "Heavy days"}).status_code == 200
+    assert client.put("/api/library/pin", json={"item": f"folder:{gym}"}).status_code == 200
+    assert client.put("/api/library/pin", json={"item": "bad item"}).status_code == 422
+    client.put("/api/library/touch", json={"item": f"playlist:{b}"})
+    s = client.get("/api/library/summary").json()
+    assert {f["name"] for f in s["folders"]} == {"Gym", "Heavy days"}
+    assert next(p for p in s["playlists"] if p["id"] == a)["folder_id"] == heavy
+    assert s["meta"][f"folder:{gym}"]["pinned_at"] and s["meta"][f"playlist:{b}"]["touched_at"]
+    assert s["meta"]["liked"]["pinned_at"]  # Liked Songs starts pinned, like Spotify
+    # deleting a folder keeps what's inside, one level up
+    client.delete(f"/api/folders/{heavy}")
+    s = client.get("/api/library/summary").json()
+    assert next(p for p in s["playlists"] if p["id"] == a)["folder_id"] == gym
+
+
+def test_spotify_folders_mirror_the_app(tmp_path):
+    from pathlib import Path
+    from pulsar.db import Database
+    from pulsar.spotify_folders import read_folders
+    tree = read_folders("angelo123", [Path(__file__).parent / "fixtures" / "spotify-cache"])
+    assert [n.get("name") for n in tree] == ["Gym Stuff", None]
+    db = Database(tmp_path / "x.db")
+    a, b, c = (db.create_playlist(n, origin="spotify-sync") for n in "abc")
+    assert db.sync_spotify_folders(tree, {"A" * 22: a, "B" * 22: b, "C" * 22: c}) == 2
+    folders = {f["name"]: f for f in db.folders()}
+    assert folders["Heavy"]["parent_id"] == folders["Gym Stuff"]["id"]
+    by = {p["name"]: p for p in db.playlists()}
+    assert by["a"]["folder_id"] == folders["Gym Stuff"]["id"] and by["b"]["folder_id"] == folders["Heavy"]["id"]
+    assert by["c"]["folder_id"] is None and by["a"]["lib_pos"] < by["b"]["lib_pos"] < by["c"]["lib_pos"]
+    # you moved one yourself: the next sync leaves it alone; a folder removed in Spotify goes away
+    db.move_playlist(b, None)
+    tree[0]["children"].pop()  # Heavy deleted in the Spotify app
+    assert db.sync_spotify_folders(tree, {"A" * 22: a, "B" * 22: b, "C" * 22: c}) == 1
+    assert {p["name"]: p["folder_id"] for p in db.playlists()}["b"] is None
+    assert [f["name"] for f in db.folders()] == ["Gym Stuff"]
+
+
+def test_snappy_matches_the_reference():
+    from pulsar.spotify_folders import snappy_decompress
+    # "hello hello hello hello" compressed by Google's snappy
+    assert snappy_decompress(bytes.fromhex("171468656c6c6f20420600")) == b"hello hello hello hello"

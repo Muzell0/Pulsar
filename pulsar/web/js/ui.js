@@ -122,8 +122,19 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   return `<div class="cover${r} ${cls}"><svg><use href="#i-pulsar"/></svg></div>`;
 }
 
-export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, draggable = false } = {}) {
-  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span>Album</span><span></span><span class="r-time">Time</span><span></span></div>`;
+/** "Dec 19, 2021", or "3 days ago" when it's recent, like Spotify's Date added column. */
+export function addedDate(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), days = (Date.now() - d) / 864e5;
+  if (days < 1 / 24) return "Just now";
+  if (days < 1) return `${Math.floor(days * 24)} hour${Math.floor(days * 24) === 1 ? "" : "s"} ago`;
+  if (days < 30) return `${Math.floor(days)} day${Math.floor(days) === 1 ? "" : "s"} ago`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, draggable = false, added = false, addedBy = null } = {}) {
+  // addedBy: null to hide the column, else a function turning a Spotify user id into a name
+  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span>Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
   const rows = tracks.map((t, i) => {
     const thumb = t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
     const isSaved = saved?.has(t.id) || t.downloaded;
@@ -136,6 +147,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
       <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<svg class="play-glyph"><use href="#i-play"/></svg></span>
       <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span></div></div></div>
       <div class="r-album">${album}</div>
+      ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
       <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>
       <span class="r-time">${t.duration ? clock(t.duration) : ""}</span>
       <button class="icon-btn more" data-act="more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
@@ -145,11 +157,12 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
 }
 
 export function cardHTML(c, i) {
-  // types: song, artist, album, playlist (YouTube), mine (a Pulsar playlist)
-  const href = { artist: `#/artist/${c.id}`, album: `#/album/${c.id}`, playlist: `#/ytplaylist/${c.id}`, mine: `#/playlist/${c.id}` }[c.type] ?? "";
-  const play = c.type !== "artist" ? `<button class="big-play card-play" data-act="card-play" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : "";
+  // types: song, artist, album, playlist (YouTube), mine (a Pulsar playlist), folder
+  const href = { artist: `#/artist/${c.id}`, album: `#/album/${c.id}`, playlist: `#/ytplaylist/${c.id}`, mine: `#/playlist/${c.id}`, folder: `#/folder/${c.id}` }[c.type] ?? "";
+  const art = c.type === "folder" ? `<div class="cover folder"><svg><use href="#i-folder"/></svg></div>` : null;
+  const play = c.type !== "artist" && c.type !== "folder" ? `<button class="big-play card-play" data-act="card-play" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : "";
   return `<div class="card" data-i="${i}"${href ? ` data-href="${esc(href)}"` : ""} tabindex="0" role="link" aria-label="${esc(c.title)}">
-    <div class="card-art">${coverHTML(c.cover ? [c.cover] : c.covers, { round: c.type === "artist" })}${play}</div>
+    <div class="card-art">${art ?? coverHTML(c.cover ? [c.cover] : c.covers, { round: c.type === "artist" })}${play}</div>
     <div class="card-title">${esc(c.title)}</div>
     <div class="card-sub">${esc(c.subtitle ?? "")}</div>
   </div>`;

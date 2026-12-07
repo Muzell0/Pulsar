@@ -6,7 +6,7 @@ import { attempt, toast, ask, plural } from "./ui.js";
 
 export const liked = new Set();
 export const saved = new Set();
-export let summary = { playlists: [], liked: 0, downloads: 0, local: 0 };
+export let summary = { playlists: [], folders: [], meta: {}, liked: 0, downloads: 0, local: 0 };
 
 const listeners = new Set();
 export const onChange = (fn) => listeners.add(fn);
