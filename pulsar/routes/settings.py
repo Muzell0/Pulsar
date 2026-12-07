@@ -64,6 +64,7 @@ def get_settings(request: Request):
         "music_dirs": [str(p) for p in st.music_dirs],
         "audio_quality": st.audio_quality,
         "whisper_model": st.whisper_model,
+        "auto_update": st.auto_update,
         "whisper_installed": request.app.state.whisper._installed,
         "share": st.shared,
         "port": st.port,
@@ -80,6 +81,7 @@ class SettingsIn(BaseModel):
     music_dirs: list[str] | None = Field(default=None, max_length=50)
     audio_quality: str | None = None
     whisper_model: str | None = None
+    auto_update: bool | None = None
     share: bool | None = None
     new_token: bool = False
 
@@ -110,6 +112,9 @@ async def put_settings(body: SettingsIn, request: Request):
         if body.whisper_model not in MODELS:
             raise HTTPException(400, "Whisper model must be off, base, small or medium")
         st.whisper_model = body.whisper_model
+
+    if body.auto_update is not None:
+        st.auto_update = body.auto_update
 
     if body.share is not None:
         st.host = "0.0.0.0" if body.share else "127.0.0.1"

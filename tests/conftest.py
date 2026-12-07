@@ -22,11 +22,13 @@ class FakeYouTube:
     """Stands in for YouTube so tests never touch the network."""
 
     def __init__(self):
+        self.searches = 0
         self.resolves = 0
         self.prefetched: list[str] = []
         self.forgotten: list[str] = []
 
     async def search(self, query, kind="songs", limit=20):
+        self.searches += 1
         if query == "nothing":
             return []
         if query == "boom":

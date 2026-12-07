@@ -20,8 +20,9 @@ from .cache import Downloads
 from .importers import Importer
 from .lyrics import Lyrics
 from .updater import Updater
+from .spotify import Spotify
 from .whisper import WhisperMaker
-from .routes import api, library, lyrics as lyrics_routes, settings as settings_routes, stream, update
+from .routes import api, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, update
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
 from .sources.youtube import YouTubeSource
@@ -62,6 +63,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         if scan_on_start:
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, settings.music_dirs)
             background.append(asyncio.create_task(app.state.updater.background()))
+            background.append(asyncio.create_task(app.state.spotify.background()))
         yield
         for task in background:
             task.cancel()
@@ -79,6 +81,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
+    app.state.spotify = Spotify(db, settings, yt, lambda: app.state.http)
     app.state.player = player
 
     @app.middleware("http")
@@ -101,6 +104,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(settings_routes.router)
     app.include_router(update.router)
     app.include_router(lyrics_routes.router)
+    app.include_router(spotify_routes.router)
     app.include_router(stream.router)
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
     return app

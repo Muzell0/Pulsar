@@ -86,6 +86,7 @@ def main() -> None:
     )
 
     quitting = threading.Event()
+    quitting_for_restart = threading.Event()
 
     def on_closing():
         if quitting.is_set():
@@ -100,6 +101,7 @@ def main() -> None:
 
     if app is not None:
         def restart():
+            quitting_for_restart.set()
             relaunch("pulsar.desktop")
             quitting.set()
             if tray:
@@ -114,6 +116,12 @@ def main() -> None:
         tray.stop()
     if server:
         server.should_exit = True
+    if app is not None and settings.auto_update and app.state.updater.status.behind and not quitting_for_restart.is_set():
+        try:  # like Singularity: a waiting update installs as Pulsar closes
+            app.state.updater._apply_blocking()
+            log.info("Installed the waiting update on quit.")
+        except Exception as e:
+            log.warning("Couldn't install the update on quit: %s", e)
 
 
 def _set_window_icon(window) -> None:

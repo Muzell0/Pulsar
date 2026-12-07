@@ -62,6 +62,26 @@ CREATE TABLE IF NOT EXISTS downloads (
     used_at   REAL NOT NULL
 );
 
+-- Spotify sync: which Spotify song is which Pulsar song (matched once, reused)
+CREATE TABLE IF NOT EXISTS spotify_matches (
+    spotify_key TEXT PRIMARY KEY,                  -- Spotify track id, or "name|artist" when there's no id
+    track       TEXT,                              -- JSON Track, NULL = not found on YouTube Music
+    matched_at  REAL NOT NULL
+);
+-- Spotify playlists mirrored into Pulsar
+CREATE TABLE IF NOT EXISTS spotify_playlists (
+    spotify_id  TEXT PRIMARY KEY,
+    playlist_id TEXT NOT NULL,                     -- the Pulsar playlist it mirrors into
+    snapshot_id TEXT,
+    name        TEXT NOT NULL,
+    synced_at   REAL NOT NULL
+);
+-- Likes that came from Spotify (so unliking there removes only those here)
+CREATE TABLE IF NOT EXISTS spotify_likes (
+    spotify_key TEXT PRIMARY KEY,
+    track_id    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS lyrics (
     track_id   TEXT PRIMARY KEY,
     source     TEXT NOT NULL,                      -- lrclib | whisper | instrumental | none
@@ -148,11 +168,11 @@ class Database:
             return c.execute("SELECT COUNT(*) FROM local_tracks").fetchone()[0]
 
     # ---- likes -----------------------------------------------------------
-    def like(self, track: Track) -> None:
+    def like(self, track: Track, liked_at: float | None = None) -> None:
         with self.conn() as c:
             c.execute(
                 "INSERT OR REPLACE INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
-                (track.id, track.model_dump_json(), time.time()),
+                (track.id, track.model_dump_json(), liked_at or time.time()),
             )
 
     def unlike(self, track_id: str) -> None:
@@ -270,6 +290,73 @@ class Database:
             )
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
         return len(tracks)
+
+    def replace_playlist_items(self, pid: str, tracks: list[Track]) -> None:
+        """Set a playlist's songs to exactly this list (used by Spotify sync)."""
+        now = time.time()
+        with self.conn() as c:
+            c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
+            c.executemany(
+                "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, ?, ?, ?, ?)",
+                [(pid, i, t.id, t.model_dump_json(), now) for i, t in enumerate(tracks)],
+            )
+            c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
+
+    def playlist_origin(self, pid: str) -> str | None:
+        with self.conn() as c:
+            r = c.execute("SELECT origin FROM playlists WHERE id = ?", (pid,)).fetchone()
+            return r["origin"] if r else None
+
+    def set_playlist_origin(self, pid: str, origin: str) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE playlists SET origin = ? WHERE id = ?", (origin, pid))
+
+    # ---- Spotify sync bookkeeping ------------------------------------------------------
+    def spotify_match(self, key: str) -> tuple[bool, Track | None, float]:
+        """(known, track or None if not found, when it was matched)"""
+        with self.conn() as c:
+            r = c.execute("SELECT track, matched_at FROM spotify_matches WHERE spotify_key = ?", (key,)).fetchone()
+        if not r:
+            return False, None, 0.0
+        return True, (Track.model_validate_json(r["track"]) if r["track"] else None), r["matched_at"]
+
+    def save_spotify_match(self, key: str, track: Track | None) -> None:
+        with self.conn() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO spotify_matches (spotify_key, track, matched_at) VALUES (?, ?, ?)",
+                (key, track.model_dump_json() if track else None, time.time()),
+            )
+
+    def spotify_playlists(self) -> dict[str, dict]:
+        with self.conn() as c:
+            return {r["spotify_id"]: dict(r) for r in c.execute("SELECT * FROM spotify_playlists")}
+
+    def save_spotify_playlist(self, spotify_id: str, playlist_id: str, snapshot_id: str | None, name: str) -> None:
+        with self.conn() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO spotify_playlists (spotify_id, playlist_id, snapshot_id, name, synced_at) VALUES (?, ?, ?, ?, ?)",
+                (spotify_id, playlist_id, snapshot_id, name, time.time()),
+            )
+
+    def forget_spotify_playlist(self, spotify_id: str) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM spotify_playlists WHERE spotify_id = ?", (spotify_id,))
+
+    def spotify_likes(self) -> dict[str, str]:
+        with self.conn() as c:
+            return {r["spotify_key"]: r["track_id"] for r in c.execute("SELECT * FROM spotify_likes")}
+
+    def set_spotify_like(self, key: str, track_id: str | None) -> None:
+        with self.conn() as c:
+            if track_id:
+                c.execute("INSERT OR REPLACE INTO spotify_likes (spotify_key, track_id) VALUES (?, ?)", (key, track_id))
+            else:
+                c.execute("DELETE FROM spotify_likes WHERE spotify_key = ?", (key,))
+
+    def clear_spotify(self) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM spotify_playlists")
+            c.execute("DELETE FROM spotify_likes")
 
     def _rewrite_items(self, c: sqlite3.Connection, pid: str, rows: list[sqlite3.Row]) -> None:
         c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))

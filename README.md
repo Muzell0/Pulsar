@@ -15,7 +15,8 @@ All of them share one queue, and you can move the music between devices mid-song
 
 **Updates:** Pulsar checks GitHub on its own every few hours. When there's an update, Settings shows
 what's new and an **Update and restart** button. It pulls the new code with git, installs any new
-packages, and restarts itself. No downloading files by hand.
+packages, and restarts itself. Or switch on **Install updates automatically when I quit Pulsar**.
+No downloading files by hand.
 
 Everything Pulsar needs is installed with it, including Deno (unlocks YouTube streams), ffmpeg
 (converts SoundCloud streams) and Whisper (writes lyrics). Your settings, library and downloads live
@@ -51,7 +52,15 @@ lost. Settings can only be changed on the PC itself.
 | Offline mode | Download any song, album or playlist. Downloads play with no internet. |
 | Lyrics | Synced lyrics that follow the song (tap a line to jump there). When no lyrics exist, Whisper listens on your PC and writes them. |
 
-**Importing your whole Spotify library.** Spotify's API now needs a Premium developer account and
+**Connect Spotify (keeps your library in sync).** With Spotify Premium, make your own free app at
+developer.spotify.com/dashboard (Redirect URI `http://127.0.0.1:8765/api/spotify/callback`, tick Web
+API), paste its Client ID into Settings, and click Connect Spotify. Pulsar copies your Liked Songs and
+every playlist, then checks every 30 minutes: new likes, added or removed songs, renamed, new or
+removed playlists all carry over. Synced playlists say "From Spotify" and change only in Spotify; make
+a copy to edit one in Pulsar. Likes you add in Pulsar are never touched. Spotify's own mixes (Daily
+Mix and so on) usually can't be read. Disconnecting keeps everything as normal playlists.
+
+**Importing without connecting.** Spotify's API now needs a Premium developer account and
 only allows five users per app, so Pulsar doesn't log in to Spotify. Instead: request **Account data**
 at spotify.com/account/privacy, wait for the email (usually a few days), and drop the zip on the
 **Import** page. Pulsar matches each song to YouTube Music in the background and shows anything it
@@ -92,6 +101,7 @@ for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 | `pulsar/sources/` | YouTube, SoundCloud, local files, and the bundled helper lookup |
 | `pulsar/cache.py` | Downloads and the SoundCloud cache |
 | `pulsar/importers.py` | Spotify links, Spotify data export, CSV, and song matching |
+| `pulsar/spotify.py` | Connect Spotify: login, and the 30-minute sync of likes and playlists |
 | `pulsar/lyrics.py`, `pulsar/whisper.py` | LRCLIB lookups and Whisper-made lyrics |
 | `pulsar/updater.py`, `install.bat` | Install and one-click updates through git |
 | `pulsar/routes/` | The API (player, library, settings, streaming) |

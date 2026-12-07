@@ -39,6 +39,12 @@ class Wanted:
     artists: list[str]
     album: str | None = None
     duration: float | None = None  # seconds
+    spotify_id: str | None = None
+
+    @property
+    def key(self) -> str:
+        """Stable id for remembering the match: Spotify's id, else name and artist."""
+        return self.spotify_id or f"{self.title.lower()}|{(self.artists[0] if self.artists else '').lower()}"
 
     @property
     def label(self) -> str:
@@ -78,6 +84,7 @@ def parse_spotify_embed(html: str) -> tuple[str, list[Wanted]]:
                 title=_clean(t.get("title", "")),
                 artists=_split_artists(t.get("subtitle", "")),
                 duration=(t.get("duration") or 0) / 1000 or None,
+                spotify_id=_track_id(t.get("uri")),
             )
             for t in entity["trackList"] if t.get("title")
         ]
@@ -88,6 +95,11 @@ def parse_spotify_embed(html: str) -> tuple[str, list[Wanted]]:
             duration=(entity.get("duration") or 0) / 1000 or None,
         )]
     return name, [s for s in songs if s.title]
+
+
+def _track_id(uri: str | None) -> str | None:
+    m = re.fullmatch(r"spotify:track:([A-Za-z0-9]{22})", uri or "")
+    return m.group(1) if m else None
 
 
 def _find_entity(node):

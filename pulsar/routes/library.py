@@ -104,6 +104,7 @@ def get_playlist(pid: str, request: Request):
 
 @router.patch("/playlists/{pid}")
 def edit_playlist(pid: str, body: PlaylistEdit, request: Request):
+    _editable(request, pid)
     if not _st(request).db.update_playlist(pid, body.name, body.description):
         raise HTTPException(404, "That playlist doesn't exist anymore")
     return {"ok": True}
@@ -116,8 +117,14 @@ def delete_playlist(pid: str, request: Request):
     return {"ok": True}
 
 
+def _editable(request: Request, pid: str) -> None:
+    if _st(request).db.playlist_origin(pid) == "spotify-sync":
+        raise HTTPException(409, "This playlist mirrors Spotify, so change it in Spotify. Or make a copy to edit it here.")
+
+
 @router.post("/playlists/{pid}/tracks")
 def add_tracks(pid: str, body: TracksIn, request: Request):
+    _editable(request, pid)
     try:
         n = _st(request).db.add_to_playlist(pid, body.tracks)
     except KeyError:
@@ -127,6 +134,7 @@ def add_tracks(pid: str, body: TracksIn, request: Request):
 
 @router.post("/playlists/{pid}/remove")
 def remove_track(pid: str, body: IndexIn, request: Request):
+    _editable(request, pid)
     try:
         _st(request).db.remove_from_playlist(pid, body.index)
     except IndexError as e:
@@ -136,6 +144,7 @@ def remove_track(pid: str, body: IndexIn, request: Request):
 
 @router.post("/playlists/{pid}/move")
 def move_track(pid: str, body: MoveIn, request: Request):
+    _editable(request, pid)
     try:
         _st(request).db.move_in_playlist(pid, body.src, body.dst)
     except IndexError as e:

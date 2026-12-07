@@ -335,13 +335,17 @@ const PAGES = {
     const p = await api(`/api/playlists/${encodeURIComponent(id)}`);
     if (!alive()) return;
     store.absorb(p.tracks);
+    const synced = p.origin === "spotify-sync";
     const origin = { spotify: "Imported from Spotify", youtube: "Imported from YouTube", soundcloud: "Imported from SoundCloud" }[p.origin];
     main.innerHTML = heroHTML({
-      kind: "Playlist", title: p.name, coverHtml: coverHTML(p.covers), desc: p.description, editable: true,
+      kind: synced ? "Synced from Spotify" : "Playlist", title: p.name, coverHtml: coverHTML(p.covers), desc: p.description,
+      editable: !synced, tint: synced ? "#1d6b46" : undefined,
       meta: [plural(p.count, "song"), totalTime(p.tracks), origin].filter(Boolean).join(", "),
     }) + actionsHTML({ more: true }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
-    new TrackList($("#list"), p.tracks, {
+    new TrackList($("#list"), p.tracks, synced ? {
+      empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
+    } : {
       empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
       onRemove: async (i) => { await attempt(() => post(`/api/playlists/${id}/remove`, { index: i })); store.refreshLibrary(); reload(); },
       onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
@@ -350,11 +354,20 @@ const PAGES = {
       const name = await ask({ title: "Rename playlist", value: p.name });
       if (name && name !== p.name) { await attempt(() => api(`/api/playlists/${id}`, { method: "PATCH", body: { name } })); store.refreshLibrary(); reload(); }
     };
-    $(".hero h1", main).addEventListener("click", rename);
+    if (!synced) $(".hero h1", main).addEventListener("click", rename);
+    const queueAll = { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) };
     wireActions(main, () => p.tracks, {
-      "page-more": (b) => ctx.menu(b, [
+      "page-more": (b) => ctx.menu(b, synced ? [
+        { text: "Make an editable copy", icon: "i-plus", run: async () => {
+          const r = await attempt(() => post("/api/playlists", { name: `${p.name} (copy)`, tracks: p.tracks.map(store.clean) }));
+          if (r) { await store.refreshLibrary(); location.hash = `#/playlist/${r.id}`; toast("Made an editable copy"); }
+        } },
+        queueAll,
+        { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
+        ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => navigator.clipboard?.writeText(p.origin_url).then(() => toast("Link copied")) }] : []),
+      ] : [
         { text: "Rename", run: rename },
-        { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) },
+        queueAll,
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
           if (!await confirmBox(`Delete ${p.name}?`, "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
@@ -405,6 +418,11 @@ const PAGES = {
     main.innerHTML = `<div class="page">
       <h1 class="greeting">Bring your music</h1>
       <section class="block">
+        <h2>Keep Spotify in sync</h2>
+        <p>Connect your Spotify account once and Pulsar copies your Liked Songs and every playlist, then keeps them up to date every 30 minutes.</p>
+        <a class="pill" href="#/settings">Set up Connect Spotify</a>
+      </section>
+      <section class="block">
         <h2>Paste a link</h2>
         <p>YouTube or YouTube Music videos and playlists, SoundCloud songs and sets, or public Spotify playlists and albums. Playlists get saved to Your Library.</p>
         <form class="inline-form" id="link-form">
@@ -447,6 +465,10 @@ PAGES.settings = async function settings(main, _, alive) {
   main.innerHTML = `<div class="page">
     <h1 class="greeting">Settings</h1>
     ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
+    <section class="block" id="spotify-block">
+      <h2>Spotify</h2>
+      <div id="spotify-body"><p>Loading…</p></div>
+    </section>
     <section class="block">
       <h2>Music folders</h2>
       <p>Pulsar plays every song in these folders and their subfolders. One folder per line.</p>
@@ -505,7 +527,8 @@ PAGES.settings = async function settings(main, _, alive) {
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
-  renderUpdates(st.editable, alive);
+  renderUpdates(st.editable, alive, false, st.auto_update);
+  renderSpotify(st.editable, alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
     save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");
@@ -513,7 +536,7 @@ PAGES.settings = async function settings(main, _, alive) {
 };
 
 // ---------- updates ----------
-async function renderUpdates(editable, alive, refresh = false) {
+async function renderUpdates(editable, alive, refresh = false, autoUpdate = null) {
   const body = $("#update-body");
   if (!body) return;
   const u = refresh ? await attempt(() => post("/api/update/check")) : await api("/api/update").catch(() => null);
@@ -528,17 +551,23 @@ async function renderUpdates(editable, alive, refresh = false) {
     return;
   }
   const checked = u.last_checked ? `Last checked ${new Date(u.last_checked * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
+  const autoSwitch = autoUpdate === null ? "" : `<label class="switch" style="margin-top:16px"><input type="checkbox" id="auto-update" ${autoUpdate ? "checked" : ""}${editable ? "" : " disabled"}>Install updates automatically when I quit Pulsar</label>`;
+  const wireAuto = () => $("#auto-update")?.addEventListener("change", async (e) => {
+    const r = await attempt(() => api("/api/settings", { method: "PUT", body: { auto_update: e.target.checked } }));
+    if (r) toast(e.target.checked ? "Updates will install when you quit Pulsar" : "Updates will wait for you to click Update");
+  });
   if (u.behind > 0) {
     body.innerHTML = `<p>${version} <b>An update is ready</b> with ${plural(u.behind, "change")}:</p>
       <ul style="color:var(--haze);margin:0 0 16px;padding-left:20px">${u.incoming.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
-      <div class="settings-row"><button class="pill" id="update-now"${editable ? "" : " disabled"}>Update and restart</button></div>`;
+      <div class="settings-row"><button class="pill" id="update-now"${editable ? "" : " disabled"}>Update and restart</button></div>${autoSwitch}`;
   } else {
     body.innerHTML = `<p>${version} ${u.error ? `<br><b>Couldn't check:</b> ${esc(u.error)}` : `You're up to date. ${checked}`}</p>
-      <div class="settings-row"><button class="ghost" id="update-check"${editable ? "" : " disabled"}>Check for updates</button></div>`;
+      <div class="settings-row"><button class="ghost" id="update-check"${editable ? "" : " disabled"}>Check for updates</button></div>${autoSwitch}`;
   }
+  wireAuto();
   $("#update-check")?.addEventListener("click", () => {
     body.querySelector("p").insertAdjacentHTML("beforeend", " Checking…");
-    renderUpdates(editable, alive, true);
+    renderUpdates(editable, alive, true, autoUpdate);
   });
   $("#update-now")?.addEventListener("click", async () => {
     body.innerHTML = `<p>Updating… this can take a minute if there are new packages.</p>`;
@@ -559,6 +588,84 @@ function waitForRestart(commit) {
     setTimeout(poll, 1000);
   };
   setTimeout(poll, 2500);
+}
+
+// ---------- Connect Spotify ----------
+let spotifyTimer;
+async function renderSpotify(editable, alive) {
+  clearTimeout(spotifyTimer);
+  const body = $("#spotify-body");
+  if (!body || !alive()) return;
+  const s = await api("/api/spotify").catch(() => null);
+  if (!s || !$("#spotify-body")) return;
+  const lock = editable ? "" : " disabled";
+  const when = (t) => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+
+  if (!s.client_id_set) {
+    body.innerHTML = `<p>Keep Pulsar in sync with your Spotify Liked Songs and playlists. It needs your own free Spotify developer app (Spotify requires Premium for that).</p>
+      <ol>
+        <li>Go to <b>developer.spotify.com/dashboard</b> and click <b>Create app</b>.</li>
+        <li>Name it Pulsar, add this Redirect URI exactly: <code>${esc(s.redirect_uri)}</code>, tick <b>Web API</b>, and save.</li>
+        <li>Open the app's Settings, copy the <b>Client ID</b> (not the secret), and paste it here.</li>
+      </ol>
+      <form class="inline-form" id="client-form"><input id="client-id" placeholder="Client ID" autocomplete="off" spellcheck="false"${lock}><button class="pill"${lock}>Save</button></form>`;
+    $("#client-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await attempt(() => api("/api/spotify/client", { method: "PUT", body: { client_id: $("#client-id").value.trim() } }));
+      if (r) { toast("Client ID saved"); renderSpotify(editable, alive); }
+    });
+    return;
+  }
+
+  if (!s.connected) {
+    body.innerHTML = `<p>Your Spotify app is set up. Connect to log in on Spotify's page; Pulsar never sees your password.</p>
+      <div class="settings-row"><button class="pill" id="sp-connect"${lock}>Connect Spotify</button>
+      <button class="ghost small" id="sp-change"${lock}>Change Client ID</button></div>
+      <p id="sp-wait" hidden style="margin-top:14px">Finish logging in on the Spotify page that opened in your browser. <a id="sp-link" target="_blank" rel="noopener"><b>Open it again</b></a></p>`;
+    $("#sp-connect")?.addEventListener("click", async () => {
+      const r = await attempt(() => post("/api/spotify/connect"));
+      if (!r) return;
+      $("#sp-wait").hidden = false;
+      $("#sp-link").href = r.url;
+      const poll = async () => {
+        if (!alive() || !$("#spotify-body")) return;
+        const now = await api("/api/spotify").catch(() => null);
+        if (now?.connected) { toast(`Connected to Spotify as ${now.user}`); return renderSpotify(editable, alive); }
+        spotifyTimer = setTimeout(poll, 2000);
+      };
+      poll();
+    });
+    $("#sp-change")?.addEventListener("click", async () => {
+      await attempt(() => api("/api/spotify/client", { method: "PUT", body: { client_id: "" } }));
+      renderSpotify(editable, alive);
+    });
+    return;
+  }
+
+  const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
+  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress"><i style="width:${pct}%"></i></div>` : "";
+  const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists, "playlist")}.` : "Not synced yet.";
+  const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
+  const unreadable = s.unreadable.length ? `<p style="margin-top:10px">Couldn't read: ${esc(s.unreadable.join(", "))}. Spotify keeps some of its own mixes private.</p>` : "";
+  body.innerHTML = `<p>Connected as <b>${esc(s.user || "you")}</b>. Pulsar checks Spotify every 30 minutes. Synced playlists say <b>From Spotify</b> in Your Library; change them in Spotify, or make a copy to edit here.</p>
+    ${progress}
+    ${s.error ? `<p><b>Last sync had a problem:</b> ${esc(s.error)}</p>` : s.running ? "" : `<p>${last}</p>`}
+    ${missing}${unreadable}
+    <div class="settings-row" style="margin-top:14px"><button class="pill" id="sp-sync"${s.running ? " disabled" : ""}>Sync now</button>
+    <button class="ghost small" id="sp-off"${lock}>Disconnect</button></div>`;
+  $("#sp-sync")?.addEventListener("click", async () => { await attempt(() => post("/api/spotify/sync")); renderSpotify(editable, alive); });
+  $("#sp-off")?.addEventListener("click", async () => {
+    if (!await confirmBox("Disconnect Spotify?", "Syncing stops. Your synced playlists stay in Pulsar as normal playlists you can edit.", "Disconnect")) return;
+    await attempt(() => post("/api/spotify/disconnect"));
+    store.refreshLibrary();
+    renderSpotify(editable, alive);
+  });
+  if (s.running) {
+    spotifyTimer = setTimeout(async () => {
+      await renderSpotify(editable, alive);
+      store.refreshLibrary();
+    }, 1500);
+  }
 }
 
 // ---------- lyrics ----------
@@ -761,7 +868,7 @@ export function renderLibraryList() {
     { href: "#/liked", cover: coverHTML(null, { kind: "liked" }), name: "Liked Songs", sub: `Playlist, ${plural(s.liked, "song")}` },
     { href: "#/downloads", cover: coverHTML(null, { kind: "saved" }), name: "Downloads", sub: plural(s.downloads, "song") },
     ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files", sub: plural(s.local, "song") }] : []),
-    ...s.playlists.map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name, sub: `Playlist, ${plural(p.count, "song")}`, id: p.id })),
+    ...s.playlists.map((p) => ({ href: `#/playlist/${p.id}`, cover: coverHTML(p.covers), name: p.name, sub: `${p.origin === "spotify-sync" ? "From Spotify" : "Playlist"}, ${plural(p.count, "song")}`, id: p.id })),
   ].filter((it) => !q || it.name.toLowerCase().includes(q));
   const here = location.hash || "#/home";
   ul.innerHTML = items.map((it) => `<li><a class="lib-item" href="${it.href}"${it.href === here ? ' aria-current="page"' : ""}${it.id ? ` data-pid="${it.id}"` : ""} title="${esc(it.name)}">

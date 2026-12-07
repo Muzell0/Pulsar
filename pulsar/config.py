@@ -37,6 +37,10 @@ class Settings:
     audio_quality: str = "compat"
     # Whisper model for making lyrics when none exist: off, base (fast), small, medium (best).
     whisper_model: str = "small"
+    # Your own Spotify developer app's Client ID (Settings > Spotify). No secret needed.
+    spotify_client_id: str = ""
+    # Install waiting updates automatically when Pulsar quits.
+    auto_update: bool = False
     # The file these settings came from (and get saved back to).
     path: Path | None = None
 
@@ -98,6 +102,10 @@ def load_settings(path: Path | None = None) -> Settings:
         if w not in ("off", "base", "small", "medium"):
             raise ValueError("whisper_model must be off, base, small or medium")
         s.whisper_model = w
+    if "spotify_client_id" in raw:
+        s.spotify_client_id = str(raw["spotify_client_id"]).strip()
+    if "auto_update" in raw:
+        s.auto_update = bool(raw["auto_update"])
     return s
 
 
@@ -117,6 +125,8 @@ def save_settings(s: Settings) -> Path:
         f"token = {q(s.token)}",
         f"audio_quality = {q(s.audio_quality)}",
         f"whisper_model = {q(s.whisper_model)}",
+        f"spotify_client_id = {q(s.spotify_client_id)}",
+        f"auto_update = {'true' if s.auto_update else 'false'}",
         f"data_dir = {q(s.data_dir)}",
         "",
     ]

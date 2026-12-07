@@ -38,8 +38,8 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Add to queue", icon: "i-plus", run: () => attempt(async () => { await post("/api/player/add", { tracks: [store.clean(t)] }); toast("Added to queue"); }) },
     { text: "Add to playlist", icon: "i-library", sub: () => [
       { text: "New playlist", icon: "i-plus", run: async () => { const id = await store.createPlaylist([t]); if (id) location.hash = `#/playlist/${id}`; } },
-      ...(store.summary.playlists.length ? [{ sep: true }] : []),
-      ...store.summary.playlists.map((p) => ({ text: p.name, run: () => store.addToPlaylist(p.id, [t]) })),
+      ...(store.summary.playlists.some((p) => p.origin !== "spotify-sync") ? [{ sep: true }] : []),
+      ...store.summary.playlists.filter((p) => p.origin !== "spotify-sync").map((p) => ({ text: p.name, run: () => store.addToPlaylist(p.id, [t]) })),
     ] },
     { text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) },
     ...(t.source !== "local" ? [isSaved
