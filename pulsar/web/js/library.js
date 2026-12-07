@@ -70,7 +70,7 @@ export function allItems() {
     + folders.filter((f) => f.parent_id === fid).length;
   const saved = (s.playlists ?? []).filter((p) => p.saved);
   const items = [
-    { key: "liked", kind: "special", href: "#/liked", name: "Liked Songs", cover: coverHTML(null, { kind: "liked" }), sub: `Playlist, ${plural(s.liked ?? 0, "song")}`, order: -3 },
+    { key: "liked", kind: "special", href: "#/liked", name: "Liked Songs", cover: coverHTML(null, { kind: "liked" }), sub: plural(s.liked ?? 0, "song"), order: -3 },
     { key: "downloads", kind: "special", href: "#/downloads", name: "Downloads", cover: coverHTML(null, { kind: "saved" }), sub: plural(s.downloads ?? 0, "song"), order: -2 },
     ...(s.local ? [{ key: "local", kind: "special", href: "#/local", name: "Local files", cover: coverHTML(null, { kind: "local" }), sub: plural(s.local, "song"), order: -1 }] : []),
     ...(saved.length ? [{ key: "saved", kind: "saved", href: "#/saved", name: "Saved playlists", cover: savedCover(), sub: `${plural(saved.length, "playlist")} from other people`, order: 0 }] : []),
@@ -81,7 +81,7 @@ export function allItems() {
     })),
     ...(s.playlists ?? []).map((p) => ({
       key: `playlist:${p.id}`, kind: "playlist", id: p.id, href: `#/playlist/${p.id}`, name: p.name, cover: coverFor(p),
-      sub: `${p.collaborative ? "Collaborative playlist" : "Playlist"}${p.owner ? `, by ${p.owner}` : ""}, ${plural(p.count ?? 0, "song")}`,
+      sub: `${p.owner ? `By ${p.owner}, ` : ""}${plural(p.count ?? 0, "song")}`,  // no "Playlist" label: obvious
       parent: p.folder_id, saved: p.saved, owner: p.owner,  // saved ones you put in a folder show there too
       synced: p.origin === "spotify-sync", editable: p.origin !== "spotify-sync", url: p.origin_url,
       downloaded: p.downloaded ?? 0, fullyDownloaded: p.count > 0 && (p.downloaded ?? 0) >= p.count,
