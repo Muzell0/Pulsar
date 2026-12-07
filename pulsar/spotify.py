@@ -43,7 +43,9 @@ log = logging.getLogger("pulsar.spotify")
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 API = "https://api.spotify.com/v1"
-SCOPES = "playlist-read-private playlist-read-collaborative user-library-read"
+SCOPES = ("playlist-read-private playlist-read-collaborative user-library-read "
+          "user-read-playback-state user-modify-playback-state")  # the last two: "Play through Spotify"
+CONTROL_SCOPE = "user-modify-playback-state"
 SYNC_EVERY = 30 * 60
 RETRY_UNMATCHED_AFTER = 7 * 24 * 3600
 ORIGIN = "spotify-sync"
@@ -89,6 +91,7 @@ class Spotify:
         self.status = SyncStatus()
         self._pending: dict[str, str] = {}  # login state -> PKCE verifier
         self._lock = asyncio.Lock()
+        self.on_synced = None  # called after each sync (playback refreshes its song map)
         self._loading: set[str] = set()  # saved playlists whose songs are loading now
         self._load_errors: dict[str, str] = {}
         self._token = self._load_token()
@@ -172,6 +175,7 @@ class Spotify:
             "access_token": data["access_token"],
             "refresh_token": data.get("refresh_token") or old.get("refresh_token"),
             "expires_at": time.time() + int(data.get("expires_in", 3600)) - 60,
+            "scope": data.get("scope") or old.get("scope") or "",
         }
         self._write_token()
 
@@ -220,6 +224,36 @@ class Spotify:
             return r.json()
         raise SpotifyError("Spotify kept saying slow down. Try Sync now again in a minute.")
 
+    @property
+    def can_control(self) -> bool:
+        """Did the login include permission to control playback? (Older logins didn't.)"""
+        return bool(self._token) and CONTROL_SCOPE in (self._token.get("scope") or "")
+
+    async def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> dict | None:
+        """Any Web API request. Returns the JSON answer, or None for 'no content'."""
+        for attempt in range(3):
+            r = await self._http().request(method, API + path, params=params, json=body,
+                                           headers={"Authorization": f"Bearer {await self._access()}"}, timeout=15)
+            if r.status_code == 429:
+                await asyncio.sleep(min(10, int(r.headers.get("Retry-After", "1")) + 0.5))
+                continue
+            if r.status_code == 401 and attempt == 0:
+                self._token["expires_at"] = 0
+                continue
+            if r.status_code >= 400:
+                try:
+                    reason = (r.json().get("error") or {}).get("reason") or (r.json().get("error") or {}).get("message")
+                except (ValueError, AttributeError):
+                    reason = None
+                raise SpotifyError(reason or f"Spotify answered {r.status_code}", )
+            if r.status_code == 204 or not r.content:
+                return None
+            try:
+                return r.json()
+            except ValueError:
+                return None
+        raise SpotifyError("Spotify kept saying slow down.")
+
     async def _all(self, path: str, limit: int = 50) -> list[dict]:
         out, url, params = [], path, {"limit": limit}
         while url:
@@ -258,6 +292,8 @@ class Spotify:
                 await self._sync_likes()
                 await self._sync_playlists()
                 st.last_sync = time.time()
+                if self.on_synced:
+                    self.on_synced()
             except SpotifyError as e:
                 st.error = str(e)
             except httpx.HTTPError as e:

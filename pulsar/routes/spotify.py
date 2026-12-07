@@ -28,7 +28,25 @@ def _local_only(request: Request) -> None:
 def status(request: Request):
     sp = _sp(request)
     return {**sp.status.public(), "client_id_set": bool(request.app.state.settings.spotify_client_id),
-            "redirect_uri": sp.redirect_uri}
+            "redirect_uri": sp.redirect_uri, "playback": request.app.state.spotify_playback.status()}
+
+
+class PlaybackIn(BaseModel):
+    enabled: bool
+
+
+@router.put("/playback")
+def set_playback(body: PlaybackIn, request: Request):
+    """The "Play through Spotify" switch."""
+    _local_only(request)
+    st = request.app.state
+    st.settings.spotify_playback = body.enabled
+    save_settings(st.settings)
+    pb = st.spotify_playback
+    pb.failed.clear()
+    pb.note = ""
+    st.player._changed()  # the current song may move to (or from) the Spotify app right now
+    return pb.status()
 
 
 class ClientIn(BaseModel):

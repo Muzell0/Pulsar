@@ -182,6 +182,7 @@ def parse_youtube_url(url: str) -> tuple[str, str] | None:
 
 class YouTubeSource:
     def __init__(self, quality: str = "compat"):
+        self._videos: dict[str, str | None] = {}  # song id -> music video id (None = has none)
         self.format = FORMATS.get(quality, FORMATS["compat"])
         self._ytm = None
         self._cache: dict[str, ResolvedStream] = {}
@@ -218,6 +219,29 @@ class YouTubeSource:
             raise SourceError(f"Couldn't start a radio from that song: {_short(e)}.") from e
         tracks = [t for t in (to_track(i) for i in data.get("tracks", [])) if t]
         return [t for t in tracks if t.id != track_id]
+
+    async def video_for(self, track_id: str) -> str | None:
+        """The music video to show behind a song (like Spotify's video/Canvas), if there is one.
+        A video upload is its own video; a YouTube Music song points to its video counterpart."""
+        if not track_id.startswith("yt:"):
+            return None
+        if track_id in self._videos:
+            return self._videos[track_id]
+        vid = _yt_id(track_id)
+        found = None
+        try:
+            data = await asyncio.to_thread(self.ytm.get_watch_playlist, videoId=vid, limit=1)
+            first = next((t for t in data.get("tracks", []) if t.get("videoId") == vid), None) or (data.get("tracks") or [{}])[0]
+            kind = first.get("videoType") or ""
+            if kind in ("MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC", "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC"):
+                found = vid
+            elif (first.get("counterpart") or {}).get("videoId"):
+                found = first["counterpart"]["videoId"]
+        except Exception as e:
+            log.info("No video lookup for %s: %s", vid, e)
+            return None  # don't remember failures; try again next time
+        self._videos[track_id] = found
+        return found
 
     # ---- browsing (Home, artist, album, playlist pages) ----------------------
     async def _call(self, what: str, fn, *args, **kwargs):

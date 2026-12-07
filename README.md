@@ -67,6 +67,15 @@ Spotify's Web API has no folders, so if the Spotify desktop app is installed on 
 reads your folder tree from its cache (read only) and mirrors it. Disconnecting keeps everything as
 normal playlists.
 
+**Play through Spotify.** Settings > Spotify has a switch that plays songs from your Spotify library
+in the Spotify app itself (real Spotify audio) with Pulsar as the remote: Pulsar's queue, controls and
+phone remote all still work, and songs from elsewhere still play in Pulsar. The Spotify app has to be
+open; if it isn't, the song plays in Pulsar as before. Turning it on the first time asks you to
+reconnect Spotify once so Pulsar may control playback.
+
+**Music videos.** If a song has a music video on YouTube, it plays muted over the cover in Now playing
+and follows the song. The Video button on the cover switches back to the cover.
+
 **Your Library.** Pin anything to the top, make folders (folders inside folders work), drag playlists
 onto a folder or use **Move to folder** from the right-click menu (press and hold on a phone), sort by
 Recents, Recently added, Alphabetical, Creator or Spotify's custom order, and switch to a compact view.

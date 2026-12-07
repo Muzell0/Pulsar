@@ -47,6 +47,11 @@ class Player:
         # Hooks the app wires up (history, prefetching).
         self.on_track_start: Callable[[Track], None] | None = None
         self.on_upcoming: Callable[[Track], None] | None = None
+        # "Play through Spotify": decides which songs play somewhere else ("spotify"),
+        # and hears about every change so it can steer the Spotify app.
+        self.router: Callable[[Track], str | None] | None = None
+        self.on_change: Callable[[dict], None] | None = None
+        self.external_label: str | None = None  # e.g. "Spotify on ANGELO-PC"
 
     # ---- read side ---------------------------------------------------------
     @property
@@ -71,10 +76,21 @@ class Player:
             "repeat": self.repeat,
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
+            "external": self.external(),
+            "external_label": self.external_label if self.external() else None,
         }
         if with_queue:
             snap["queue"] = [t.model_dump() for t in self.queue]
         return snap
+
+    def external(self) -> str | None:
+        """Where the current song plays when it isn't Pulsar's own player (None = Pulsar)."""
+        if not self.router or not self.current:
+            return None
+        try:
+            return self.router(self.current)
+        except Exception:
+            return None
 
     # ---- clients -----------------------------------------------------------
     def connect(self, client_id: str, name: str) -> Client:
@@ -255,6 +271,23 @@ class Player:
         self.repeat = mode
         self._changed()
 
+    def external_progress(self, position: float, playing: bool) -> None:
+        """Where the Spotify app really is (like report(), from the Spotify side)."""
+        self.position, self.position_at = max(0.0, float(position)), time.time()
+        if playing != self.playing:
+            self.playing = playing
+            self._changed()
+        else:
+            self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
+
+    def external_ended(self) -> None:
+        if self.repeat == "one":
+            self.seek(0)
+            self._freeze(playing=True)
+            self._changed()
+        else:
+            self.next()
+
     def report(self, client_id: str, position: float, playing: bool) -> None:
         """The output device tells us where it really is (keeps remotes in sync)."""
         if client_id != self.output:
@@ -300,6 +333,11 @@ class Player:
         if extra:
             msg.update(extra)
         self._broadcast(msg)
+        if self.on_change:
+            try:
+                self.on_change(extra or {})
+            except Exception:
+                pass
 
     def _broadcast(self, msg: dict) -> None:
         for c in list(self.clients.values()):

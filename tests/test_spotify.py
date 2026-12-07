@@ -28,6 +28,10 @@ class FakeSpotify:
         self.calls = []
         self.refreshes = 0
         self.fail_403 = False
+        # the Spotify app, for "Play through Spotify"
+        self.devices = [{"id": "dev1", "name": "ANGELO-PC", "type": "Computer", "is_active": False, "is_restricted": False}]
+        self.now = None   # what GET /me/player answers
+        self.commands = []
 
     def __call__(self, req: httpx.Request):
         path = req.url.path
@@ -37,12 +41,26 @@ class FakeSpotify:
             if form["grant_type"] == ["refresh_token"]:
                 self.refreshes += 1
             assert form["client_id"] == [CID]
-            return httpx.Response(200, json={"access_token": "tok", "refresh_token": "ref", "expires_in": 3600})
+            return httpx.Response(200, json={"access_token": "tok", "refresh_token": "ref", "expires_in": 3600,
+                                             "scope": "playlist-read-private user-modify-playback-state"})
         if req.url.host == "open.spotify.com":
             return httpx.Response(200, text=EMBED)
         assert req.headers["authorization"] == "Bearer tok"
         if self.fail_403:
             return httpx.Response(403, json={})
+        if path.startswith("/v1/me/player"):
+            body = json.loads(req.content) if req.content else None
+            self.commands.append((req.method, path, dict(req.url.params), body))
+            if path == "/v1/me/player/devices":
+                return httpx.Response(200, json={"devices": self.devices})
+            if path == "/v1/me/player" and req.method == "GET":
+                return httpx.Response(200, json=self.now) if self.now else httpx.Response(204)
+            if req.method == "PUT" and path == "/v1/me/player/play" and body:
+                tid = body["uris"][0].split(":")[-1]
+                self.now = {"is_playing": True, "progress_ms": body.get("position_ms", 0), "item": {"id": tid, "duration_ms": 200000}}
+            elif req.method == "PUT" and path == "/v1/me/player/pause" and self.now:
+                self.now["is_playing"] = False
+            return httpx.Response(204)
         if path == "/v1/me":
             return httpx.Response(200, json={"id": "angelo", "display_name": "Angelo"})
         if path == "/v1/me/tracks":
@@ -260,3 +278,55 @@ def test_covers_owners_dates_and_folders(client, spotify, monkeypatch):
     assert t["added_by"] == "pagz" and t["added_at"] == 1639908000.0
     # Spotify folders are changed in Spotify, not here
     assert client.patch(f"/api/folders/{gym['folder_id']}", json={"name": "x"}).status_code == 409
+
+
+def _wait_for(cond, tries=150):
+    import time as _t
+    for _ in range(tries):
+        if cond():
+            return True
+        _t.sleep(0.02)
+    return False
+
+
+def test_play_through_spotify(client, spotify, monkeypatch):
+    login(client, monkeypatch)
+    assert client.get("/api/spotify").json()["playback"]["can_control"] is True
+    assert client.put("/api/spotify/playback", json={"enabled": True}).json()["active"] is True
+    player = client.app.state.player
+    player.connect("pc", "PC")
+    gym = client.get(f"/api/playlists/{mirror_ids(client)['Gym']}").json()["tracks"]
+    local_song = {"id": "yt:zzzzzzzzzzz", "source": "youtube", "title": "Not from Spotify"}
+    client.post("/api/player/play", json={"tracks": gym + [local_song]}, headers={"X-Pulsar-Client": "pc"})
+    assert player.snapshot()["external"] == "spotify"
+    plays = lambda: [c for c in spotify.commands if c[0] == "PUT" and c[1] == "/v1/me/player/play" and c[3]]
+    assert _wait_for(lambda: len(plays()) == 1)
+    assert plays()[0][2]["device_id"] == "dev1" and plays()[0][3]["uris"] == ["spotify:track:s3" + "x" * 20]
+
+    # pausing in Pulsar pauses the Spotify app
+    client.post("/api/player/pause")
+    assert _wait_for(lambda: any(c[1] == "/v1/me/player/pause" for c in spotify.commands))
+
+    # the song ends in Spotify: Pulsar moves on and tells Spotify to play the next one
+    client.post("/api/player/resume", headers={"X-Pulsar-Client": "pc"})
+    spotify.now.update(is_playing=True, progress_ms=199000)
+    assert _wait_for(lambda: abs(player.position - 199) < 0.5, tries=300)
+    spotify.now.update(is_playing=False, progress_ms=0)
+    assert _wait_for(lambda: player.index == 1, tries=300)
+    assert _wait_for(lambda: len(plays()) == 2) and plays()[1][3]["uris"] == ["spotify:track:s4" + "x" * 20]
+
+    # a song that isn't from Spotify plays in Pulsar as usual, and the Spotify app gets paused
+    client.post("/api/player/next")
+    assert player.snapshot()["external"] is None
+
+
+def test_spotify_app_closed_falls_back_to_pulsar(client, spotify, monkeypatch):
+    login(client, monkeypatch)
+    client.put("/api/spotify/playback", json={"enabled": True})
+    spotify.devices = []
+    player = client.app.state.player
+    player.connect("pc", "PC")
+    gym = client.get(f"/api/playlists/{mirror_ids(client)['Gym']}").json()["tracks"]
+    client.post("/api/player/play", json={"tracks": gym}, headers={"X-Pulsar-Client": "pc"})
+    assert _wait_for(lambda: player.snapshot()["external"] is None)
+    assert "Spotify app isn't open" in client.get("/api/spotify").json()["playback"]["note"]

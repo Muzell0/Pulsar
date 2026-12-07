@@ -77,6 +77,8 @@
         <div class="orb" id="orb">
           <div class="beam" aria-hidden="true"></div>
           <img class="orb-art" id="np-art" alt="" hidden>
+          <div class="orb-video" id="np-video" hidden><div id="np-video-player"></div></div>
+          <button class="video-switch" id="np-video-btn" hidden aria-pressed="true" title="Show the music video">Video</button>
           <div class="orb-blank" id="np-blank" aria-hidden="true"><svg><use href="#i-pulsar"/></svg></div>
         </div>
         <div class="np-meta">
@@ -95,7 +97,7 @@
             <button class="icon-btn" data-ctl="prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
             <button class="play-btn" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
             <button class="icon-btn" data-ctl="next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
-            <button class="icon-btn" data-ctl="repeat" aria-label="Repeat"><svg><use href="#i-repeat"/></svg></button>
+            <button class="icon-btn" data-ctl="repeat" aria-label="Repeat: off" data-mode="off"><svg><use href="#i-repeat"/></svg><i class="one">1</i></button>
           </div>
           <div class="np-extra">
             <button class="device-btn" data-ctl="device" aria-haspopup="menu"><svg><use href="#i-speaker"/></svg><span class="device-line">No speaker yet</span></button>

@@ -785,14 +785,38 @@ async function renderSpotify(editable, alive) {
   const saved = s.saved_playlists ? `<p style="margin-top:10px">${plural(s.saved_playlists, "playlist")} you saved from other people ${s.saved_playlists === 1 ? "is" : "are"} grouped in <a href="#/saved"><b>Saved playlists</b></a>. Their songs load the first time you open one.</p>` : "";
   const folders = s.folders != null ? `<p style="margin-top:10px">${plural(s.folders, "folder")} brought over from the Spotify app on this PC.</p>`
     : s.folders_note ? `<p style="margin-top:10px">${esc(s.folders_note)}</p>` : "";
+  const pb = s.playback || {};
+  const playback = `<div style="margin-top:18px">
+      <label class="switch"><input type="checkbox" id="sp-play"${pb.enabled ? " checked" : ""}${lock}>Play through Spotify</label>
+      <p style="margin-top:6px;color:var(--haze)">Songs that came from your Spotify library play in the Spotify app (real Spotify audio), with Pulsar as the remote. Everything else still plays in Pulsar. The Spotify app needs to be open.</p>
+      ${pb.enabled && !pb.can_control ? `<p style="margin-top:8px"><b>One more step:</b> Spotify needs to give Pulsar permission to control playback. <button class="pill small" id="sp-reauth"${lock}>Reconnect Spotify</button></p>` : ""}
+      ${pb.active && pb.device ? `<p style="margin-top:8px;color:var(--haze)">Using ${esc(pb.device)}.</p>` : ""}
+      ${pb.note ? `<p style="margin-top:8px">Last time: ${esc(pb.note)} That song played in Pulsar instead.</p>` : ""}
+    </div>`;
   body.innerHTML = `<p>Connected as <b>${esc(s.user || "you")}</b>. Pulsar checks Spotify every 30 minutes. Synced playlists say <b>From Spotify</b> in Your Library; change them in Spotify, or make a copy to edit here.</p>
     ${progress}
     ${s.error ? `<p><b>Last sync had a problem:</b> ${esc(s.error)}</p>` : s.running ? "" : `<p>${last}</p>`}
-    ${saved}${folders}${missing}${hiccups}${unreadable}
+    ${saved}${folders}${missing}${hiccups}${unreadable}${playback}
     <div class="settings-row" style="margin-top:14px"><button class="pill" id="sp-sync"${s.running ? " disabled" : ""}>Sync now</button>
     ${s.unmatched_count && !s.running ? `<button class="ghost small" id="sp-retry">Try missing songs again</button>` : ""}
     <button class="ghost small" id="sp-off"${lock}>Disconnect</button></div>`;
   $("#sp-sync")?.addEventListener("click", async () => { await attempt(() => post("/api/spotify/sync")); renderSpotify(editable, alive); });
+  $("#sp-play")?.addEventListener("change", async (e) => {
+    const r = await attempt(() => api("/api/spotify/playback", { method: "PUT", body: { enabled: e.target.checked } }));
+    if (r) toast(e.target.checked ? (r.can_control ? "Spotify songs now play in the Spotify app" : "Almost: reconnect Spotify to allow playback control") : "Everything plays in Pulsar again");
+    renderSpotify(editable, alive);
+  });
+  $("#sp-reauth")?.addEventListener("click", async () => {
+    const r = await attempt(() => post("/api/spotify/connect"));
+    if (r) toast("Approve it on the Spotify page that just opened, then come back here.");
+    const poll = async () => {
+      if (!alive() || !$("#spotify-body")) return;
+      const now = await api("/api/spotify").catch(() => null);
+      if (now?.playback?.can_control) { toast("Spotify playback control is on"); return renderSpotify(editable, alive); }
+      spotifyTimer = setTimeout(poll, 2000);
+    };
+    poll();
+  });
   $("#sp-retry")?.addEventListener("click", async () => {
     const r = await attempt(() => post("/api/spotify/retry"));
     if (r) toast(`Searching again for ${plural(r.forgotten, "song")}…`);

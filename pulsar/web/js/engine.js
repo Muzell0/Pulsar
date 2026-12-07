@@ -37,7 +37,11 @@ export class Engine {
       this.onError?.();
     });
 
-    // Web Audio (for the beam) can only start after a user gesture.
+    // Web Audio (for the beam) can only start after a user gesture. On iPhones and iPads,
+    // sending audio through Web Audio makes it cut out (tapping around, locking the screen),
+    // so the beam just doesn't react to the music there.
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (ios) return;
     const arm = () => { this.setupAnalyser(); window.removeEventListener("pointerdown", arm); window.removeEventListener("keydown", arm); };
     window.addEventListener("pointerdown", arm);
     window.addEventListener("keydown", arm);
@@ -68,7 +72,13 @@ export class Engine {
       // Taking over mid-song from another device: pick up where it left off.
       if (state.position > 1) a.addEventListener("loadedmetadata", () => { a.currentTime = state.position; }, { once: true });
     } else if (seekTo !== undefined) {
-      a.currentTime = seekTo;
+      if (seekTo === 0 && a.ended) {
+        // Repeat one: start the file over (a song that streamed in while downloading can't rewind)
+        this.switching = true;
+        a.src = streamUrl(this.trackId);
+      } else {
+        a.currentTime = seekTo;
+      }
     }
 
     a.volume = state.volume;

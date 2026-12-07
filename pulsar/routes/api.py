@@ -237,6 +237,14 @@ async def ended(request: Request, client: str | None = Client):
 
 
 # Must stay below every other /player/<name> route, since it matches any name.
+@router.get("/visual/{track_id}")
+async def visual(track_id: str, request: Request):
+    """A music video to play (muted) behind the song in Now playing."""
+    yt = _state(request).youtube
+    vid = await yt.video_for(track_id) if hasattr(yt, "video_for") else None
+    return {"video": vid}
+
+
 @router.post("/player/warm")
 async def warm(track: Track, request: Request):
     """A hint that this song may be played next (the pointer is resting on it)."""

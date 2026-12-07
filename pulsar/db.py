@@ -553,6 +553,17 @@ class Database:
             r = c.execute("SELECT found, total FROM spotify_playlists WHERE playlist_id = ?", (playlist_id,)).fetchone()
             return (r["found"], r["total"]) if r else (None, None)
 
+    def spotify_track_ids(self) -> dict[str, str]:
+        """Pulsar song id -> Spotify track id, for every song matched from Spotify."""
+        out: dict[str, str] = {}
+        with self.conn() as c:
+            for r in c.execute("SELECT spotify_key, json_extract(track, '$.id') AS tid FROM spotify_matches"
+                               " WHERE track IS NOT NULL"):
+                key = r["spotify_key"]
+                if r["tid"] and len(key) == 22 and key.isalnum():  # a real Spotify id, not a name|artist key
+                    out.setdefault(r["tid"], key)
+        return out
+
     def forget_unmatched(self) -> int:
         with self.conn() as c:
             n = c.execute("DELETE FROM spotify_matches WHERE track IS NULL").rowcount

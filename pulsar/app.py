@@ -21,6 +21,7 @@ from .importers import Importer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify import Spotify
+from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
 from .routes import api, diagnostics as diagnostics_routes, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, update
 from .sources import local, tools
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
     app.state.spotify = Spotify(db, settings, yt, lambda: app.state.http)
+    app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, db, settings)
     app.state.player = player
 
     @app.middleware("http")

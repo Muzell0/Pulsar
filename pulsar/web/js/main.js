@@ -9,6 +9,7 @@ import * as views from "./views.js";
 import { createMenu } from "./library.js";
 import "./theme.js";
 import "./panels.js";
+import * as video from "./video.js";
 
 const app = $(".app");
 const audio = $("#audio");
@@ -111,10 +112,46 @@ function setNp(hidden) {
 }
 setNp((() => { try { return !!localStorage.getItem(NP_KEY); } catch { return false; } })());
 $("#btn-np").addEventListener("click", () => setNp(!app.classList.contains("np-off")));
+// where closing Now playing (on phones) goes back to
+let lastPage = /^#\/(now|lyrics)/.test(location.hash) || !location.hash ? "#/home" : location.hash;
+window.addEventListener("hashchange", () => {
+  if (!/^#\/(now|lyrics)/.test(location.hash)) lastPage = location.hash || "#/home";
+});
+function closeNow() {
+  if (location.hash.startsWith("#/now")) location.replace(lastPage); // replace: back doesn't bring it back
+}
 $("#np-close").addEventListener("click", () => {
-  if (matchMedia("(max-width: 1060px)").matches) return history.length > 1 ? history.back() : (location.hash = "#/home");
+  if (matchMedia("(max-width: 1060px)").matches) return closeNow();
   setNp(true);
 });
+
+// Phones: swipe Now playing down to close it, like Spotify.
+(() => {
+  const np = $(".np"), scroller = $(".np-scroll");
+  let startY = null, dy = 0;
+  np.addEventListener("touchstart", (e) => {
+    if (!location.hash.startsWith("#/now") || e.touches.length !== 1) return;
+    if (e.target.closest("input[type=range], .queue, .np-controls")) return; // sliders and the queue scroll on their own
+    if (scroller.scrollTop > 0) return;
+    startY = e.touches[0].clientY; dy = 0;
+    np.classList.remove("snap-back");
+  }, { passive: true });
+  np.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    dy = Math.max(0, e.touches[0].clientY - startY);
+    if (dy > 4) { np.classList.add("dragging-down"); np.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  const end = () => {
+    if (startY === null) return;
+    startY = null;
+    np.classList.remove("dragging-down");
+    if (dy > 110) { np.style.transform = ""; closeNow(); return; }
+    np.classList.add("snap-back");
+    np.style.transform = "";
+  };
+  np.addEventListener("touchend", end);
+  np.addEventListener("touchcancel", end);
+})();
 
 $("#new-playlist").addEventListener("click", (e) => createMenu(e.currentTarget, views.sidebarFolder()));
 
@@ -157,7 +194,7 @@ function setPlaying(want) {
   state.playing = want;
   drawPlayButtons();
   app.classList.toggle("is-playing", want);
-  if (isOutput()) engine.setPlaying(want);
+  if (isOutput() && !state.external) engine.setPlaying(want);
   return attempt(() => post(want ? "/api/player/resume" : "/api/player/pause"));
 }
 
@@ -166,7 +203,12 @@ const controls = {
   next: () => attempt(() => post("/api/player/next")),
   prev: () => attempt(() => post("/api/player/previous")),
   shuffle: () => attempt(async () => { await post("/api/player/shuffle"); toast("Shuffled what's next"); }),
-  repeat: () => attempt(() => post("/api/player/repeat", { mode: { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"] })),
+  repeat: async () => {
+    const mode = { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"];
+    if (await attempt(() => post("/api/player/repeat", { mode }))) {
+      toast({ all: "Repeating the whole queue", one: "Repeating this song", off: "Repeat off" }[mode]);
+    }
+  },
   device: (el) => deviceMenu(el),
 };
 document.addEventListener("click", (e) => {
@@ -311,11 +353,13 @@ function render(prev) {
 
   const out = s.output;
   const here = out?.id === clientId;
-  $$(".device-line").forEach((el) => (el.textContent = !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`));
-  $$('[data-ctl="device"]').forEach((el) => el.classList.toggle("is-elsewhere", !!out && !here));
+  const ext = s.external ? (s.external_label || "Spotify") : null;
+  $$(".device-line").forEach((el) => (el.textContent = ext ? `Playing in ${ext}` : !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`));
+  $$('[data-ctl="device"]').forEach((el) => el.classList.toggle("is-elsewhere", !!ext || (!!out && !here)));
   const strip = $("#device-strip");
-  strip.hidden = !out || here;
-  if (out && !here) strip.textContent = `Playing on ${out.name}`;
+  strip.hidden = !ext && (!out || here);
+  if (ext) strip.textContent = `Playing in ${ext}`;
+  else if (out && !here) strip.textContent = `Playing on ${out.name}`;
 
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
@@ -328,9 +372,10 @@ function syncLikeButtons() {
 }
 store.onChange((what) => { if (what === "likes") syncLikeButtons(); });
 
+video.setClock(() => currentPosition());
 function currentPosition() {
   if (!state?.current) return 0;
-  if (isOutput() && audio.getAttribute("src")) return engine.position;
+  if (isOutput() && !state.external && audio.getAttribute("src")) return engine.position;
   return state.position + (state.playing ? (performance.now() - stateAt) / 1000 : 0);
 }
 
@@ -387,7 +432,8 @@ function onEvent(msg) {
     state = msg.state;
     stateAt = performance.now();
     render(prev);
-    engine.sync(state, isOutput(), msg.seek);
+    engine.sync(state, isOutput() && !state.external, msg.seek);
+    video.follow(state);
   } else if (msg.type === "position" && state) {
     state.position = msg.position;
     state.playing = msg.playing;
