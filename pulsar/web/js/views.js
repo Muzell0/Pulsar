@@ -327,7 +327,7 @@ const PAGES = {
     lib.touch(it.key);
     const all = lib.allItems();
     const toCard = (x) => (x.kind === "folder"
-      ? { type: "folder", id: x.id, title: x.name, subtitle: `Folder, ${x.sub}` }
+      ? { type: "folder", id: x.id, title: x.name, subtitle: x.sub }
       : { type: "mine", id: x.id, title: x.name, subtitle: x.owner ? `By ${x.owner}` : "Playlist", cover: storePlaylist(x.id)?.image, covers: storePlaylist(x.id)?.covers });
     const kids = all.filter((x) => x.parent === id);
     const subs = kids.filter((x) => x.kind === "folder").sort((a, b) => a.name.localeCompare(b.name));

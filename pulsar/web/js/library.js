@@ -489,7 +489,7 @@ export class LibraryView {
       const drop = it.kind === "folder" ? ` data-drop="${esc(it.id)}"` : "";
       const pin = (it.pinned ? `<svg class="pin" aria-label="Pinned"><use href="#i-pin"/></svg>` : "")
         + (it.fullyDownloaded ? `<svg class="pin" aria-label="Downloaded"><use href="#i-down-done"/></svg>` : "");
-      const sub = it.kind === "folder" ? `Folder, ${it.sub}` : it.sub;
+      const sub = it.sub;  // a folder just says how many playlists, like Spotify
       const indent = it.depth ? ` style="--depth:${it.depth}"` : "";
       const chev = it.inTree ? `<svg class="li-chev${it.open ? " open" : ""}" aria-hidden="true"><use href="#i-chev-right"/></svg>` : "";
       const subAttr = it.inTree ? ` data-sub="1" aria-expanded="${it.open}"` : "";
