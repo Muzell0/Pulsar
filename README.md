@@ -76,6 +76,11 @@ reconnect Spotify once so Pulsar may control playback.
 **Music videos.** If a song has a music video on YouTube, it plays muted over the cover in Now playing
 and follows the song. The Video button on the cover switches back to the cover.
 
+**Colors and keys.** Playlist and album pages, the phone player, the mini player and lyrics take on
+the color of the cover. Keyboard: Space plays or pauses, Ctrl+Right/Left skips, Shift+Right/Left jumps
+5 seconds, Ctrl+Up/Down changes the volume, and / or Ctrl+K jumps to search (the full list is at the
+bottom of Settings).
+
 **Your Library.** Pin anything to the top and drag pins (or use Move pin up/down) to order them, make
 folders (folders inside folders work, including your own subfolders inside folders that came from
 Spotify; inside a folder its subfolders open and close in place, and Settings > Appearance picks whether

@@ -1,7 +1,7 @@
 // Small shared helpers: DOM, formatting, toasts, menus, dialogs, and the
 // HTML for the building blocks every page uses (track rows, cards, covers).
 
-import { ApiError } from "./api.js";
+import { ApiError, getToken } from "./api.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -9,6 +9,16 @@ export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const artists = (t) => (t.artists?.length ? t.artists.join(", ") : "Unknown artist");
 export const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+
+// Covers of your own files come from Pulsar itself. On a phone those need the token too,
+// and an <img> can't send headers, so it goes in the address.
+export function art(url) {
+  if (!url || !url.startsWith("/api/")) return url;
+  const t = getToken();
+  return t ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}` : url;
+}
+
+export const skeletonHTML = (rows = 7) => `<div class="skeleton" aria-busy="true" aria-label="Loading">${"<i></i>".repeat(rows)}</div>`;
 
 export function clock(s) {
   if (!Number.isFinite(s) || s < 0) return "0:00";
@@ -50,12 +60,13 @@ let menuAnchor = null;
 export function openMenu(anchor, items, at) {
   const el = menu();
   menuAnchor = anchor;
+  const anyIcon = items.some((it) => it.icon);  // then every row leaves room for one, so the words line up
   el.innerHTML = items.map((it, i) => {
     if (it.sep) return "<hr>";
     if (it.label) return `<p>${esc(it.label)}</p>`;
     const role = it.checked !== undefined ? "menuitemradio" : "menuitem";
     const checked = it.checked !== undefined ? ` aria-checked="${it.checked}"` : "";
-    const icon = it.icon ? `<svg><use href="#${it.icon}"/></svg>` : "";
+    const icon = it.icon ? `<svg><use href="#${it.icon}"/></svg>` : anyIcon ? "<svg></svg>" : "";
     return `<button role="${role}" data-i="${i}"${checked} class="${it.cls ?? ""}">${icon}<span>${esc(it.text)}</span></button>`;
   }).join("");
   el.hidden = false;
@@ -117,8 +128,8 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   if (kind === "liked") return `<div class="cover liked ${cls}"><svg><use href="#i-heart"/></svg></div>`;
   if (kind === "saved") return `<div class="cover saved ${cls}"><svg><use href="#i-down"/></svg></div>`;
   if (kind === "local") return `<div class="cover local ${cls}"><svg><use href="#i-folder"/></svg></div>`;
-  if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join("")}</div>`;
-  if (list.length) return `<div class="cover${r} ${cls}"><img src="${esc(list[0])}" alt="" loading="lazy"></div>`;
+  if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(art(u))}" alt="" loading="lazy">`).join("")}</div>`;
+  if (list.length) return `<div class="cover${r} ${cls}"><img src="${esc(art(list[0]))}" alt="" loading="lazy"></div>`;
   return `<div class="cover${r} ${cls}"><svg><use href="#i-pulsar"/></svg></div>`;
 }
 
@@ -136,7 +147,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
   // addedBy: null to hide the column, else a function turning a Spotify user id into a name
   const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
   const rows = tracks.map((t, i) => {
-    const thumb = t.cover ? `<img class="thumb" src="${esc(t.cover)}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
+    const thumb = t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
     const isSaved = saved?.has(t.id) || t.downloaded;
     const src = isSaved
       ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`
@@ -144,7 +155,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
     const artistLine = t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}" data-stop>${esc(artists(t))}</a>` : esc(artists(t));
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
     return `<div class="row${t.id === currentId ? " is-current" : ""}" data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
-      <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<svg class="play-glyph"><use href="#i-play"/></svg></span>
+      <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<i class="eq" aria-hidden="true"><b></b><b></b><b></b></i><svg class="play-glyph"><use href="#i-play"/></svg></span>
       <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span></div></div></div>
       <div class="r-album">${album}</div>
       ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
