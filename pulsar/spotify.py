@@ -48,6 +48,7 @@ SCOPES = ("playlist-read-private playlist-read-collaborative user-library-read "
 CONTROL_SCOPE = "user-modify-playback-state"
 SYNC_EVERY = 30 * 60
 RETRY_UNMATCHED_AFTER = 7 * 24 * 3600
+MIN_GAP = 0.35  # seconds between Web API requests
 ORIGIN = "spotify-sync"
 
 
@@ -91,6 +92,8 @@ class Spotify:
         self.status = SyncStatus()
         self._pending: dict[str, str] = {}  # login state -> PKCE verifier
         self._lock = asyncio.Lock()
+        self._blocked_until = 0.0   # Spotify said "wait" (rate limit) until this time
+        self._last_call = 0.0
         self.on_synced = None  # called after each sync (playback refreshes its song map)
         self._loading: set[str] = set()  # saved playlists whose songs are loading now
         self._load_errors: dict[str, str] = {}
@@ -204,12 +207,39 @@ class Spotify:
             self._save_token(data)
         return self._token["access_token"]
 
+    async def _pace(self) -> None:
+        """Keep a steady, polite pace (big libraries otherwise trip Spotify's rate limit),
+        and don't knock at all while Spotify has asked us to wait."""
+        wait = self._blocked_until - time.time()
+        if wait > 0:
+            raise SpotifyError(f"Spotify asked Pulsar to slow down. Syncing picks up again after "
+                               f"{time.strftime('%I:%M %p', time.localtime(self._blocked_until)).lstrip('0')}.")
+        gap = self._last_call + MIN_GAP - time.monotonic()
+        if gap > 0:
+            await asyncio.sleep(gap)
+        self._last_call = time.monotonic()
+
+    def _rate_limited(self, r: httpx.Response) -> float:
+        """Seconds Spotify wants us to wait. Long waits are remembered instead of slept through."""
+        try:
+            wait = float(r.headers.get("Retry-After", "2"))
+        except ValueError:
+            wait = 5.0
+        if wait > 30:
+            self._blocked_until = time.time() + wait
+            log.warning("Spotify rate limit: asked to wait %.0f s", wait)
+        return wait
+
     async def get(self, path: str, params: dict | None = None) -> dict:
         url = path if path.startswith("http") else API + path
         for attempt in range(5):
+            await self._pace()
             r = await self._http().get(url, params=params, headers={"Authorization": f"Bearer {await self._access()}"}, timeout=25)
             if r.status_code == 429:  # rate limited: wait as long as Spotify asks
-                await asyncio.sleep(min(30, int(r.headers.get("Retry-After", "2")) + 1))
+                wait = self._rate_limited(r)
+                if wait > 30:
+                    await self._pace()  # raises the friendly "picks up again after" error
+                await asyncio.sleep(wait + 1)
                 continue
             if r.status_code == 401 and attempt == 0:
                 self._token["expires_at"] = 0  # force a refresh and retry once
@@ -232,10 +262,14 @@ class Spotify:
     async def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> dict | None:
         """Any Web API request. Returns the JSON answer, or None for 'no content'."""
         for attempt in range(3):
+            await self._pace()
             r = await self._http().request(method, API + path, params=params, json=body,
                                            headers={"Authorization": f"Bearer {await self._access()}"}, timeout=15)
             if r.status_code == 429:
-                await asyncio.sleep(min(10, int(r.headers.get("Retry-After", "1")) + 0.5))
+                wait = self._rate_limited(r)
+                if wait > 30:
+                    await self._pace()
+                await asyncio.sleep(wait + 0.5)
                 continue
             if r.status_code == 401 and attempt == 0:
                 self._token["expires_at"] = 0
@@ -302,8 +336,20 @@ class Spotify:
                 log.exception("Spotify sync crashed")
                 st.error = f"Sync stopped partway ({e.__class__.__name__}: {e}). Details are in pulsar.log."
             finally:
+                if st.error:  # folders come from the Spotify app on this PC, not the API: still do them
+                    await self.sync_folders_only()
                 st.running, st.phase = False, ""
             return st
+
+    async def sync_folders_only(self) -> int | None:
+        """Bring over folders from the Spotify app without asking Spotify's servers anything."""
+        me = (self._token or {}).get("user_id")
+        mirrors = {sid: info["playlist_id"] for sid, info in self.db.spotify_playlists().items()}
+        try:
+            await self._sync_folders(me, mirrors)
+        except Exception:
+            log.exception("Folder sync failed")
+        return self.status.folders
 
     async def _resolve(self, wanted: list[Wanted], counted: bool = True, errors: list[int] | None = None) -> list[Track | None]:
         """Match songs, reusing earlier matches. Order is kept.

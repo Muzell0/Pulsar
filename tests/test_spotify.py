@@ -75,6 +75,7 @@ class FakeSpotify:
 @pytest.fixture
 def spotify(client, monkeypatch):
     monkeypatch.setattr("pulsar.spotify.read_folders", lambda me: None)  # no Spotify app in tests
+    monkeypatch.setattr("pulsar.spotify.MIN_GAP", 0)
     fake = FakeSpotify()
     client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     assert client.put("/api/spotify/client", json={"client_id": CID}).status_code == 200
@@ -330,3 +331,22 @@ def test_spotify_app_closed_falls_back_to_pulsar(client, spotify, monkeypatch):
     client.post("/api/player/play", json={"tracks": gym}, headers={"X-Pulsar-Client": "pc"})
     assert _wait_for(lambda: player.snapshot()["external"] is None)
     assert "Spotify app isn't open" in client.get("/api/spotify").json()["playback"]["note"]
+
+
+def test_long_rate_limit_waits_instead_of_hammering(client, spotify, monkeypatch):
+    login(client, monkeypatch)
+    real = spotify.__call__
+    def limited(req):
+        if req.url.host == "api.spotify.com" and req.url.path == "/v1/me/tracks":
+            return httpx.Response(429, headers={"Retry-After": "3600"})
+        return real(req)
+    client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(limited))
+    tree = [{"type": "folder", "key": "abc", "name": "Workout", "children": [{"type": "playlist", "id": "mine"}]}]
+    monkeypatch.setattr("pulsar.spotify.read_folders", lambda me: tree)
+    client.post("/api/spotify/sync")
+    s = wait(client)
+    assert "picks up again after" in s["error"]
+    assert s["folders"] == 1  # folders still came over from the Spotify app
+    before = len(spotify.calls)
+    client.post("/api/spotify/sync"); wait(client)
+    assert len(spotify.calls) == before  # didn't knock again while Spotify said wait

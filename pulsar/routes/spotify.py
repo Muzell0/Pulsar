@@ -111,6 +111,14 @@ async def retry(request: Request):
     return {"forgotten": sp.retry_missing()}
 
 
+@router.post("/folders")
+async def folders(request: Request):
+    """Read folders from the Spotify app on this PC right now (no Spotify servers involved)."""
+    sp = _sp(request)
+    n = await sp.sync_folders_only()
+    return {"folders": n, "note": sp.status.folders_note}
+
+
 @router.post("/load/{pid}")
 async def load(pid: str, request: Request):
     """Load the songs of a saved playlist (someone else's) the first time you open it."""
