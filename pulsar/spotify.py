@@ -332,8 +332,10 @@ class Spotify:
             st.running, st.error, st.done, st.total = True, None, 0, 0
             st.unmatched, st.unreadable, st.search_errors = [], [], 0
             try:
-                await self._sync_likes()
+                # Playlists first: listing them is cheap and fixes covers, owners and folders
+                # even when Liked Songs (the big one) runs into Spotify's limits.
                 await self._sync_playlists()
+                await self._sync_likes()
                 st.last_sync = time.time()
                 if self.on_synced:
                     self.on_synced()
