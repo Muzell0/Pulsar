@@ -340,6 +340,13 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .r-sub { color: var(--haze); font-size: 14px; display: flex; align-items: center; gap: 6px; }
 .r-sub .src { width: 14px; height: 14px; opacity: .8; }
 .r-sub .src.dl { color: var(--beam); opacity: 1; }
+.r-where { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--star) 9%, transparent); color: var(--haze); }
+/* search: your own songs first, then the source */
+.search-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+#search-results .shelf-title { padding: 0 24px; margin: 18px 0 8px; font-size: 20px; }
+#search-results .search-head .shelf-title { padding-right: 0; }
+#search-results .search-head .ghost { margin-right: 24px; }
+.search-lib { padding-bottom: 6px; }
 .r-album { color: var(--haze); font-size: 14px; }
 .r-album a:hover, .r-sub a:hover, .row:hover .r-sub, .row:hover .r-album { color: var(--star); }
 .r-album a:hover, .r-sub a:hover { text-decoration: underline; }
@@ -529,6 +536,14 @@ h2.shelf-title:first-child { margin-top: 4px; }
 #btn-repeat .one, [data-ctl="repeat"] .one { display: none; position: absolute; right: 3px; bottom: 3px; font: 700 9px var(--body); color: var(--beam); font-style: normal; }
 [data-ctl="repeat"]:not([data-mode="off"]) { color: var(--beam); }
 [data-ctl="repeat"][data-mode="one"] .one, #btn-repeat[data-mode="one"] .one { display: block; }
+/* shuffle on: accent color plus a dot under it, like repeat */
+[data-ctl="shuffle"][aria-pressed="true"]::after { content: ""; position: absolute; bottom: 1px; left: 50%; translate: -50% 0; width: 4px; height: 4px; border-radius: 50%; background: var(--beam); }
+/* sleep timer: a moon, with the time left next to it while it runs */
+.sleep-btn { display: flex; align-items: center; gap: 5px; height: 34px; min-width: 34px; padding: 0 8px; border-radius: 999px; color: var(--haze); font: 600 12px var(--body); font-variant-numeric: tabular-nums; transition: color .12s, background .12s; }
+.sleep-btn svg { width: 18px; height: 18px; flex: none; }
+.sleep-btn:hover { color: var(--star); }
+.sleep-btn.on { color: var(--beam); background: color-mix(in srgb, var(--beam) 14%, transparent); }
+.sleep-left { white-space: nowrap; }
 .seek { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 12px; color: var(--haze); font-variant-numeric: tabular-nums; }
 .seek span { width: 40px; }
 .seek span:first-child { text-align: right; }
@@ -566,6 +581,11 @@ input[type="range"]:hover::-moz-range-thumb, input[type="range"]:focus-visible::
 .menu .back { color: var(--haze); }
 .toast { position: fixed; left: 50%; bottom: calc(var(--bar-h) + 18px); translate: -50% 0; z-index: 30; padding: 11px 16px; border-radius: 8px; background: #3d91f4; color: #fff; font-weight: 600; max-width: min(90vw, 520px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 :root[data-theme="pulsar"] .toast { background: var(--star); color: var(--void); }
+.toast:has(.toast-btn) { display: flex; align-items: center; gap: 14px; padding-right: 8px; }
+.toast[hidden] { display: none; }
+.toast-btn { flex: none; padding: 5px 12px; border-radius: 999px; font-weight: 800; color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); }
+.toast-btn:hover { background: color-mix(in srgb, currentColor 26%, transparent); }
+:root[data-theme="pulsar"] .toast-btn { color: var(--rise); }
 .unlock { position: fixed; left: 50%; top: 18px; translate: -50% 0; z-index: 30; padding: 12px 20px; border-radius: 999px; background: var(--beam); color: var(--on-beam); font-weight: 700; }
 dialog { background: var(--rise); color: var(--star); border: 0; border-radius: 10px; padding: 24px; width: min(92vw, 420px); box-shadow: 0 24px 60px rgba(0, 0, 0, .7); }
 dialog::backdrop { background: rgba(0, 0, 0, .7); }
@@ -695,6 +715,10 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .buttons.big .icon-btn { width: 44px; height: 44px; }
   .buttons.big .icon-btn svg { width: 24px; height: 24px; }
   .np-extra { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+  .np-extra .sleep-btn { height: 40px; }
+  .np-extra .sleep-btn svg { width: 22px; height: 22px; }
+  #search-results .shelf-title { padding: 0 14px; }
+  #search-results .search-head .ghost { margin-right: 14px; }
   .q-item .icon-btn { opacity: 1; }
 
   /* pages */

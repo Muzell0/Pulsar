@@ -2,7 +2,7 @@
 
 import { api, post } from "./api.js";
 import {
-  $, $$, esc, artists, plural, totalTime, toast, attempt, ask, confirmBox,
+  $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
   coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
@@ -148,15 +148,6 @@ class TrackList {
   }
 }
 
-function shuffled(list) {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 // Hero header + action row shared by playlists, albums, Liked Songs, etc.
 function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = false, tint }) {
   return `<header class="hero"${tint ? ` style="--tint:${tint}"` : ""}>
@@ -188,8 +179,9 @@ function wireActions(root, getTracks, handlers = {}) {
     const act = b.dataset.act;
     if (handlers[act]) return handlers[act](b);
     if (!tracks.length) return toast("Nothing to play here yet");
-    if (act === "play") ctx.play(tracks, 0);
-    if (act === "shuffle") ctx.play(shuffled(tracks), 0);
+    // Play starts at the top, or anywhere when shuffle is on. Shuffle play turns shuffle on.
+    if (act === "play") ctx.play(tracks, null);
+    if (act === "shuffle") ctx.play(tracks, null, { shuffle: true });
     if (act === "download") store.download(tracks);
   });
 }
@@ -227,7 +219,7 @@ async function playCollection(c) {
   const data = await attempt(() => api(url));
   if (c.type === "mine" && data?.spotify_loaded === false) { location.hash = `#/playlist/${c.id}`; return; } // loads on open
   if (c.type === "mine") lib.touch(`playlist:${c.id}`);
-  if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), 0);
+  if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), null);
 }
 
 // Playlist, album and artist pages take the color of their cover. Pages with a drawn cover
@@ -311,11 +303,11 @@ const PAGES = {
         if (searchState.q) runSearch();
       });
     });
-    if (searchState.tracks.length && searchState.q) showResults();
+    if ((searchState.tracks.length || searchState.lib.length) && searchState.q) showResults();
     else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
       <p class="empty" style="padding-left:0">${matchMedia("(hover: none)").matches
-        ? "Search YouTube Music, YouTube or SoundCloud. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
-        : "Type in the search bar at the top to search YouTube Music, YouTube or SoundCloud. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p></div>`;
+        ? "Search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have show first. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
+        : "Type in the search bar at the top to search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have (liked, downloaded, your files and playlists) show first. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p></div>`;
     if (!matchMedia("(hover: none)").matches) $("#search-input")?.focus();
   },
 
@@ -466,7 +458,12 @@ const PAGES = {
         ...cols, empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
       } : {
         ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
-        onRemove: async (i) => { await attempt(() => post(`/api/playlists/${id}/remove`, { index: i })); store.refreshLibrary(); reload(); },
+        onRemove: async (i) => {
+          const r = await attempt(() => post(`/api/playlists/${id}/remove`, { index: i }));
+          store.refreshLibrary();
+          reload();
+          if (r) undoToast(`Removed from ${p.name}`, r.undo, () => { store.refreshLibrary(); if (location.hash === `#/playlist/${id}`) reload(); });
+        },
         onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
       });
     }
@@ -1032,8 +1029,10 @@ function followAlong(main, lines, alive) {
 }
 
 // ---------- search ----------
-const searchState = { q: "", kind: "songs", tracks: [] };
+// Your own songs (liked, files, downloads, playlists) show first, then the chosen source.
+const searchState = { q: "", kind: "songs", tracks: [], lib: [], libAll: false };
 let searchSeq = 0;
+const LIB_FIRST = 4;  // library matches shown before "Show all"
 
 export const searchQuery = () => searchState.q;
 
@@ -1041,7 +1040,7 @@ export const searchQuery = () => searchState.q;
 export async function search(q) {
   searchState.q = q;
   if (!location.hash.startsWith("#/search")) { location.hash = "#/search"; await new Promise((r) => setTimeout(r, 0)); }
-  if (!q) { searchState.tracks = []; return render(["search"]); }
+  if (!q) { searchState.tracks = []; searchState.lib = []; return render(["search"]); }
   if (!$("#search-results")) await render(["search"]);
   return runSearch();
 }
@@ -1050,20 +1049,68 @@ async function runSearch() {
   const q = searchState.q;
   if (!q || !$("#search-results")) return;
   const seq = ++searchSeq;
-  $("#search-results").innerHTML = skeletonHTML(6);
+  const sameQuery = searchState.libFor === q;
+  searchState.libAll = sameQuery && searchState.libAll;
+  if (!sameQuery) searchState.lib = [];
+  searchLayout();
+  showLibrary();
+  $("#search-web").innerHTML = skeletonHTML(6);
+  // Your library answers from this PC (fast, works offline), so it lands first.
+  api(`/api/library/search?q=${encodeURIComponent(q)}`).then((d) => {
+    if (seq !== searchSeq || !$("#search-lib")) return;
+    searchState.lib = store.absorb(d.tracks);
+    searchState.libFor = q;
+    showLibrary();
+  }).catch(() => {});
   const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchState.kind}`));
-  if (seq !== searchSeq || !$("#search-results")) return;
-  mounted = mounted.filter((m) => m.el.isConnected);
+  if (seq !== searchSeq || !$("#search-web")) return;
   searchState.tracks = store.absorb(data?.tracks ?? []);
-  if (!data) { $("#search-results").innerHTML = `<p class="empty">Search didn't go through. Try again in a moment.</p>`; return; }
-  showResults();
+  if (!data) {
+    $("#search-web").innerHTML = `<p class="empty">Search didn't go through. Try again in a moment.${searchState.lib.length ? " Your own songs above still play." : ""}</p>`;
+    return;
+  }
+  showWeb();
+}
+
+const searchSources = () => ({ songs: "YouTube Music", videos: "YouTube", soundcloud: "SoundCloud" }[searchState.kind]);
+
+function searchLayout() {
+  const box = $("#search-results");
+  if (!box || $("#search-web", box)) return;
+  box.innerHTML = `<section class="search-lib" id="search-lib" aria-label="In your library" hidden></section><section id="search-web"></section>`;
+  mounted = mounted.filter((m) => m.el.isConnected);
 }
 
 function showResults() {
-  const where = { songs: "YouTube Music", videos: "YouTube", soundcloud: "SoundCloud" }[searchState.kind];
-  mounted = mounted.filter((m) => m.el.id !== "search-results");
-  new TrackList($("#search-results"), searchState.tracks, {
-    empty: `Nothing on ${where} for "${esc(searchState.q)}". Try fewer words or another source.`,
+  searchLayout();
+  showLibrary();
+  showWeb();
+}
+
+function showLibrary() {
+  const sec = $("#search-lib");
+  if (!sec) return;
+  const hits = searchState.lib;
+  sec.hidden = !hits.length;
+  const webHead = $("#search-web .shelf-title");
+  if (webHead) webHead.hidden = !hits.length;
+  if (!hits.length) { sec.innerHTML = ""; mounted = mounted.filter((m) => m.el.isConnected); return; }
+  const more = hits.length > LIB_FIRST;
+  sec.innerHTML = `<div class="search-head"><h2 class="shelf-title">In your library</h2>${more
+    ? `<button class="ghost small" data-lib-more>${searchState.libAll ? "Show less" : `Show all ${hits.length}`}</button>` : ""}</div><div></div>`;
+  mounted = mounted.filter((m) => m.el.isConnected);
+  new TrackList(sec.lastElementChild, searchState.libAll ? hits : hits.slice(0, LIB_FIRST));
+  $("[data-lib-more]", sec)?.addEventListener("click", () => { searchState.libAll = !searchState.libAll; showLibrary(); });
+}
+
+function showWeb() {
+  const sec = $("#search-web");
+  if (!sec) return;
+  // The source gets its own heading only when your library is showing above it.
+  sec.innerHTML = `<h2 class="shelf-title"${searchState.lib.length ? "" : " hidden"}>On ${searchSources()}</h2><div></div>`;
+  mounted = mounted.filter((m) => m.el.isConnected);
+  new TrackList(sec.lastElementChild, searchState.tracks, {
+    empty: `Nothing on ${searchSources()} for "${esc(searchState.q)}". Try fewer words or another source.`,
   });
 }
 

@@ -1,7 +1,7 @@
 // Small shared helpers: DOM, formatting, toasts, menus, dialogs, and the
 // HTML for the building blocks every page uses (track rows, cards, covers).
 
-import { ApiError, getToken } from "./api.js";
+import { ApiError, getToken, post } from "./api.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -35,13 +35,36 @@ export function totalTime(tracks) {
 }
 
 // ---------- toast ----------
+// toast("Saved"), or with a button: toast("Removed from the queue", { action: "Undo", run }).
 let toastTimer;
-export function toast(msg) {
+export function toast(msg, { action, run } = {}) {
   const el = $("#toast");
   el.textContent = msg;
+  if (action && run) {
+    const b = document.createElement("button");
+    b.className = "toast-btn";
+    b.textContent = action;
+    b.addEventListener("click", () => { el.hidden = true; clearTimeout(toastTimer); run(); }, { once: true });
+    el.append(b);
+  }
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 3400);
+  toastTimer = setTimeout(() => (el.hidden = true), action ? 6500 : 3400);  // time to reach Undo
+}
+
+// A "Removed from ..." message with Undo. `token` comes from the server; after the undo
+// worked, `done` redraws whatever the page shows.
+export function undoToast(msg, token, done) {
+  if (!token) return toast(msg);
+  toast(msg, {
+    action: "Undo",
+    run: async () => {
+      if (await attempt(() => post(`/api/undo/${encodeURIComponent(token)}`))) {
+        toast("Put back");
+        done?.();
+      }
+    },
+  });
 }
 
 export async function attempt(fn) {
@@ -156,7 +179,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
     return `<div class="row${t.id === currentId ? " is-current" : ""}" data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
       <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<i class="eq" aria-hidden="true"><b></b><b></b><b></b></i><svg class="play-glyph"><use href="#i-play"/></svg></span>
-      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span></div></div></div>
+      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span>${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div></div></div>
       <div class="r-album">${album}</div>
       ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
       <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>

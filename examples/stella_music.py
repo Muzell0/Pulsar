@@ -69,6 +69,23 @@ def set_volume(percent: int) -> str:
     return f"Volume at {percent}."
 
 
+def shuffle(on: bool) -> str:
+    """Turn shuffle on or off."""
+    r = _post("/api/player/shuffle", {"on": bool(on)})
+    return r.get("say") or ("Shuffle is on." if on else "Shuffle is off.")
+
+
+def sleep_timer(minutes: float = 0, end_of_song: bool = False) -> str:
+    """Stop the music after some minutes, or when this song ends. minutes=0 turns it off."""
+    body = {"end_of_song": True} if end_of_song else ({"minutes": minutes} if minutes else {})
+    r = _post("/api/player/sleep", body)
+    if r.get("say"):
+        return r["say"]
+    if end_of_song:
+        return "I'll stop the music when this song ends."
+    return f"I'll stop the music in {minutes:g} minutes." if minutes else "Sleep timer off."
+
+
 def now_playing() -> str:
     try:
         return _client.get("/api/now-playing").json()["say"]
@@ -97,7 +114,15 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "set_volume", "description": "Set the volume from 0 to 100.",
         "parameters": {"type": "object", "properties": {"percent": {"type": "integer"}}, "required": ["percent"]}}},
+    {"type": "function", "function": {
+        "name": "shuffle", "description": "Turn shuffle on or off.",
+        "parameters": {"type": "object", "properties": {"on": {"type": "boolean"}}, "required": ["on"]}}},
+    {"type": "function", "function": {
+        "name": "sleep_timer", "description": "Stop the music later: after some minutes, or when the current song ends. 0 minutes turns the timer off.",
+        "parameters": {"type": "object", "properties": {
+            "minutes": {"type": "number", "description": "Minutes until the music stops"},
+            "end_of_song": {"type": "boolean", "description": "Stop when the current song ends instead"}}}}},
     {"type": "function", "function": {"name": "now_playing", "description": "Say what's playing.", "parameters": {"type": "object", "properties": {}}}},
 ]
 
-FUNCTIONS = {f.__name__: f for f in (play, play_next, queue, pause, resume, skip, previous, set_volume, now_playing)}
+FUNCTIONS = {f.__name__: f for f in (play, play_next, queue, pause, resume, skip, previous, set_volume, shuffle, sleep_timer, now_playing)}

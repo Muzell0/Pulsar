@@ -2,7 +2,7 @@
 // plus the actions that change them. Pages subscribe to "changed" to redraw.
 
 import { api, post } from "./api.js";
-import { attempt, toast, ask, plural } from "./ui.js";
+import { attempt, toast, undoToast, ask, plural } from "./ui.js";
 
 export const liked = new Set();
 export const saved = new Set();
@@ -40,7 +40,13 @@ export async function toggleLike(t) {
     ? api(`/api/likes/${encodeURIComponent(t.id)}`, { method: "DELETE", body: clean(t) })  // also other copies of the song
     : api("/api/likes", { method: "PUT", body: clean(t) })));
   if (!ok) { was ? liked.add(t.id) : liked.delete(t.id); emit("likes"); return; }
-  toast(was ? "Removed from Liked Songs" : "Added to Liked Songs");
+  if (was) {
+    undoToast("Removed from Liked Songs", ok.undo, () => {
+      liked.add(t.id);
+      emit("likes");
+      refreshLibrary();
+    });
+  } else toast("Added to Liked Songs");
   refreshLibrary();
 }
 
