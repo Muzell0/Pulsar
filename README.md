@@ -117,6 +117,7 @@ color, so your phone and PC can look different.
 
 Keys: <kbd>/</kbd> search, <kbd>Space</kbd> play/pause, <kbd>N</kbd> next, <kbd>P</kbd> previous,
 <kbd>L</kbd> like. Right-click any song for its menu. Drag songs to reorder playlists and the queue.
+On a phone, swipe a song right to add it to the queue, or left to play it next.
 Media keys and the Windows and lock-screen controls work. Closing the window keeps the music playing
 in the tray.
 
