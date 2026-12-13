@@ -158,7 +158,25 @@ for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 | `pulsar/web/` | The app UI (plain HTML/CSS/JS modules, no build step) |
 | `pulsar/desktop.py` | The desktop window and tray icon |
 | `pulsar.spec`, `build.bat` | Packaging into Pulsar.exe |
-| `tests/` | `python -m pytest` (no internet needed) |
+| `tests/` | `pip install -r requirements-test.txt`, then `python -m pytest` (no internet needed). Screenshot tests: see below |
+
+## Screenshot tests
+
+`tests/test_visual.py` opens Pulsar in a hidden Chromium (Playwright) with fake YouTube and SoundCloud
+and two made-up songs, and compares Home, Local files, Search and Settings with saved pictures in
+`tests/visual_baselines/`. A look change you didn't mean fails the test, with a diff picture in
+`tests/.tmp/visual/`.
+
+```powershell
+pip install -r requirements-test.txt
+python -m playwright install chromium     # once
+python -m pytest tests/test_visual.py
+```
+
+The first run on a new PC saves that PC's pictures (`-win32` on Windows) and fails once; run it again.
+After a look change you meant, save new pictures with `$env:PULSAR_UPDATE_SNAPSHOTS=1` and run again
+(then `Remove-Item Env:PULSAR_UPDATE_SNAPSHOTS`), and commit them. Without Playwright or its Chromium
+these tests are skipped, so `python -m pytest` still works as before.
 
 ## Lyrics
 
