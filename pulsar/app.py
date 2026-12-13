@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, load_settings
 from .db import Database
-from .player import Player, load_prefs, save_prefs
+from .player import Player, crossfade_pref, load_prefs, save_prefs
 from .undo import UndoBook
 from .cache import Downloads
 from .importers import Importer
@@ -41,7 +41,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     downloads = Downloads(db, settings.data_dir / "downloads", settings.audio_quality)
     player = Player()
     player.on_track_start = db.add_history
-    player.shuffle = bool(load_prefs(settings.data_dir).get("shuffle", False))  # stays on between runs
+    prefs = load_prefs(settings.data_dir)
+    player.shuffle = bool(prefs.get("shuffle", False))  # stays on between runs
+    player.crossfade = crossfade_pref(prefs)
     player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
 
     def warm_up(t):

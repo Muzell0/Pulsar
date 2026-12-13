@@ -22,6 +22,7 @@ from .models import Track
 Repeat = Literal["off", "all", "one"]
 RESTART_THRESHOLD = 3.0  # "previous" restarts the song if we're past this many seconds
 SLEEP_MAX_MINUTES = 12 * 60
+CROSSFADE_MAX = 12.0  # seconds, like Spotify's slider
 
 
 class Client:
@@ -53,6 +54,9 @@ class Player:
         self.sleep_at: float | None = None
         self.sleep_after_song: bool = False
         self._sleep_handle: asyncio.TimerHandle | None = None
+        # Crossfade: how many seconds one song fades into the next (0 = off, songs follow
+        # each other gaplessly). The speaker does the fading; this is just the setting.
+        self.crossfade: float = 0.0
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
@@ -68,7 +72,7 @@ class Player:
         self.on_change: Callable[[dict], None] | None = None
         self.external_label: str | None = None  # e.g. "Spotify on ANGELO-PC"
         self.is_liked: Callable[[Track], bool] | None = None  # so every device's heart is right
-        self.on_prefs: Callable[[dict], None] | None = None  # saves shuffle so it survives a restart
+        self.on_prefs: Callable[[dict], None] | None = None  # saves shuffle/crossfade so they survive a restart
 
     # ---- read side ---------------------------------------------------------
     @property
@@ -93,6 +97,8 @@ class Player:
             "repeat": self.repeat,
             "shuffle": self.shuffle,
             "sleep": self.sleep_state(),
+            "crossfade": self.crossfade,
+            "auto_next": self.auto_next(),
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
             "external": self.external(),
@@ -102,6 +108,27 @@ class Player:
         if with_queue:
             snap["queue"] = [t.model_dump() for t in self.queue]
         return snap
+
+    def auto_next(self) -> dict | None:
+        """The song that follows on its own when this one ends, so the speaker can get it
+        ready (gapless) or fade into it (crossfade). None when the music stops there, or
+        when the same song repeats. "external" means it plays in the Spotify app instead."""
+        if self.current is None or self.sleep_after_song or self.repeat == "one":
+            return None
+        if self.index + 1 < len(self.queue):
+            i = self.index + 1
+        elif self.repeat == "all":
+            i = 0
+        else:
+            return None
+        t = self.queue[i]
+        ext = None
+        if self.router:
+            try:
+                ext = self.router(t)
+            except Exception:
+                ext = None
+        return {"index": i, "id": t.id, "external": bool(ext)}
 
     def external(self) -> str | None:
         """Where the current song plays when it isn't Pulsar's own player (None = Pulsar)."""
@@ -476,6 +503,23 @@ class Player:
             self._sleep_handle.cancel()
             self._sleep_handle = None
 
+    # ---- crossfade -------------------------------------------------------------------
+    def set_crossfade(self, seconds: float) -> None:
+        """0 turns crossfade off (songs then follow each other with no gap)."""
+        seconds = float(seconds)
+        if not 0 <= seconds <= CROSSFADE_MAX:
+            raise ValueError(f"Crossfade can be from 0 to {CROSSFADE_MAX:g} seconds")
+        seconds = round(seconds, 1)
+        if seconds == self.crossfade:
+            return
+        self.crossfade = seconds
+        if self.on_prefs:
+            try:
+                self.on_prefs({"crossfade": seconds})
+            except Exception:
+                pass
+        self._changed()
+
     def set_repeat(self, mode: Repeat) -> None:
         if mode not in ("off", "all", "one"):
             raise ValueError("repeat must be off, all or one")
@@ -573,12 +617,21 @@ PREFS_FILE = "player.json"
 
 
 def load_prefs(data_dir: Path) -> dict:
-    """Player settings that outlive a restart (just shuffle for now)."""
+    """Player settings that outlive a restart (shuffle and crossfade)."""
     try:
         d = json.loads((Path(data_dir) / PREFS_FILE).read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def crossfade_pref(prefs: dict) -> float:
+    """The saved crossfade, or 0 (off) when it's missing or makes no sense."""
+    try:
+        v = float(prefs.get("crossfade", 0) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(v, 1) if 0 <= v <= CROSSFADE_MAX else 0.0
 
 
 def save_prefs(data_dir: Path, changes: dict) -> None:

@@ -171,6 +171,10 @@ class SleepBody(BaseModel):
     end_of_song: bool = False     # or when the song that's playing ends
 
 
+class CrossfadeBody(BaseModel):
+    seconds: float  # 0 = off (gapless), up to 12
+
+
 class ReportBody(BaseModel):
     position: float
     playing: bool
@@ -256,6 +260,14 @@ async def sleep(body: SleepBody, request: Request):
     p = _state(request).player
     _run(p.set_sleep, body.minutes, body.end_of_song)
     return {**_ack(request), "sleep": p.sleep_state()}
+
+
+@router.post("/player/crossfade")
+async def crossfade(body: CrossfadeBody, request: Request):
+    """How many seconds songs fade into each other: {"seconds": 6}, or {"seconds": 0} for off."""
+    p = _state(request).player
+    _run(p.set_crossfade, body.seconds)
+    return {**_ack(request), "crossfade": p.crossfade}
 
 
 @router.post("/player/seek")
