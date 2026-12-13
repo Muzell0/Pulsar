@@ -76,6 +76,11 @@ reconnect Spotify once so Pulsar may control playback.
 **Music videos.** If a song has a music video on YouTube, it plays muted over the cover in Now playing
 and follows the song. The Video button on the cover switches back to the cover.
 
+**Gapless and crossfade.** While a song plays, the next one loads quietly, so it starts the moment
+the first one ends, with no gap. **Settings > Playback > Crossfade songs** fades each song into the
+next instead (1 to 12 seconds). It's one setting for every device and works on whichever one is
+playing, except iPhones and iPads (Safari can't change volume) and songs playing in the Spotify app.
+
 **Colors and keys.** Playlist and album pages, the phone player, the mini player and lyrics take on
 the color of the cover. Keyboard: Space plays or pauses, Ctrl+Right/Left skips, Shift+Right/Left jumps
 5 seconds, Ctrl+Up/Down changes the volume, and / or Ctrl+K jumps to search (the full list is at the

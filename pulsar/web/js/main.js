@@ -69,6 +69,7 @@ views.init({
   current: () => state?.current,
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
+  crossfade: () => state?.crossfade ?? 0,
   go: () => route(),
 });
 
@@ -179,16 +180,16 @@ $("#new-playlist").addEventListener("click", (e) => createMenu(e.currentTarget, 
 
 
 // ---------- engine (only does anything on the speaker device) ----------
+let failuresInARow = 0;  // songs in a row that wouldn't play (see songFailed)
 const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
   onError: () => songFailed(),
   onEnergy: (e) => document.documentElement.style.setProperty("--energy", e.toFixed(3)),
+  onPlaying: () => { failuresInARow = 0; },
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
 
 // When a song won't play: say why, skip it, but stop after 3 in a row instead of burning the queue.
-let failuresInARow = 0;
-audio.addEventListener("playing", () => { failuresInARow = 0; });
 async function songFailed() {
   const t = state?.current;
   let reason = "";
@@ -266,7 +267,7 @@ const vol = $("#volume");
 let volTimer;
 vol.addEventListener("input", () => {
   setFill(vol);
-  if (isOutput()) audio.volume = Number(vol.value);
+  if (isOutput()) engine.setVolume(Number(vol.value));
   clearTimeout(volTimer);
   volTimer = setTimeout(() => attempt(() => post("/api/player/volume", { value: Number(vol.value) })), 150);
 });
@@ -335,7 +336,7 @@ const FADE_SECONDS = 10;
 function sleepFade() {
   if (!isOutput() || state?.external || !state?.sleep || state.sleep.end_of_song || !state.playing) return;
   const left = sleepLeft();
-  if (left !== null && left < FADE_SECONDS) audio.volume = Math.max(0, state.volume * (left / FADE_SECONDS));
+  if (left !== null && left < FADE_SECONDS) engine.setVolume(Math.max(0, state.volume * (left / FADE_SECONDS)));
 }
 
 // ---------- queue ----------
@@ -482,7 +483,7 @@ store.onChange((what) => { if (what === "likes") syncLikeButtons(); });
 video.setClock(() => currentPosition());
 function currentPosition() {
   if (!state?.current) return 0;
-  if (isOutput() && !state.external && audio.getAttribute("src")) return engine.position;
+  if (isOutput() && !state.external && engine.hasSource) return engine.position;
   return state.position + (state.playing ? (performance.now() - stateAt) / 1000 : 0);
 }
 

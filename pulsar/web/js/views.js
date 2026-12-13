@@ -9,6 +9,7 @@ import { tintOf } from "./tint.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
 import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
+import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 
 let ctx;            // { play, trackMenu, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
@@ -631,6 +632,7 @@ PAGES.settings = async function settings(main, arg, alive) {
           `<button class="chip" data-subfolders="${k}" aria-pressed="${lib.subMode() === k}">${label}</button>`).join("")}
       </div>
     </section>
+    ${playbackHTML(ctx.crossfade())}
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
@@ -742,12 +744,50 @@ PAGES.settings = async function settings(main, arg, alive) {
     $("#yt-result").innerHTML = `<p>${what ? `Updated ${esc(what)}.` : "Already on the newest versions."}${r.will_restart ? " Restarting Pulsar…" : r.restart_needed ? " Restart Pulsar to use them." : ""}</p>`;
     if (r.will_restart) setTimeout(() => location.reload(), 8000);
   });
+  wirePlayback(main);
   renderSpotify(st.editable, alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
     save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");
   });
 };
+
+// ---------- playback (crossfade) ----------
+// A player setting, like shuffle: any device can change it, and it works on whichever one plays.
+const DEFAULT_CROSSFADE = 6;
+function playbackHTML(cf) {
+  const on = cf > 0, secs = on ? cf : DEFAULT_CROSSFADE;
+  return `<section class="block" id="playback-block">
+      <h2>Playback</h2>
+      <p>Songs follow each other with no gap. Turn on crossfade to fade each song into the next one instead. It works on whichever device is playing, except iPhones and iPads (Safari can't fade) and songs playing in the Spotify app.</p>
+      <label class="switch"><input type="checkbox" id="set-crossfade" ${on ? "checked" : ""}>Crossfade songs</label>
+      <div class="settings-row crossfade-row"${on ? "" : " hidden"}>
+        <input type="range" id="crossfade-secs" min="1" max="${CROSSFADE_MAX}" step="1" value="${secs}" aria-label="Crossfade length" style="--fill:${((secs - 1) / (CROSSFADE_MAX - 1)) * 100}%">
+        <span class="crossfade-secs">${crossfadeWords(secs)}</span>
+      </div>
+    </section>`;
+}
+
+function wirePlayback(main) {
+  const box = $("#set-crossfade", main), slider = $("#crossfade-secs", main), label = $(".crossfade-secs", main);
+  if (!box) return;
+  const send = async (seconds) => {
+    const r = await attempt(() => post("/api/player/crossfade", { seconds }));
+    if (!r) return;
+    toast(r.crossfade > 0 ? `Crossfade: ${crossfadeWords(r.crossfade)}` : "Crossfade off. Songs follow each other with no gap.");
+  };
+  const show = () => {
+    const v = Number(slider.value);
+    label.textContent = crossfadeWords(v);
+    slider.style.setProperty("--fill", `${((v - 1) / (CROSSFADE_MAX - 1)) * 100}%`);
+  };
+  box.addEventListener("change", () => {
+    $(".crossfade-row", main).hidden = !box.checked;
+    send(box.checked ? Number(slider.value) : 0);
+  });
+  slider.addEventListener("input", show);
+  slider.addEventListener("change", () => { show(); if (box.checked) send(Number(slider.value)); });
+}
 
 // ---------- updates ----------
 async function renderUpdates(editable, alive, refresh = false, autoUpdate = null) {
