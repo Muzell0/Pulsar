@@ -378,6 +378,20 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .card-sub { color: var(--haze); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .card-play { position: absolute; right: 8px; bottom: 8px; width: 48px; height: 48px; opacity: 0; translate: 0 8px; transition: opacity .2s, translate .2s; }
 .card:hover .card-play, .card-play:focus-visible { opacity: 1; translate: 0 0; }
+/* arrows on the sideways shelves: show when you point at a shelf, only toward more cards */
+.shelf-wrap { position: relative; }
+.shelf-arrow {
+  position: absolute; z-index: 2; top: 38%; translate: 0 -50%; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--star); background: color-mix(in srgb, var(--void) 82%, transparent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s, background .15s, scale .15s;
+}
+.shelf-arrow svg { width: 18px; height: 18px; }
+.shelf-arrow.prev { left: -6px; }
+.shelf-arrow.next { right: -6px; }
+.shelf-wrap:hover .shelf-arrow:not(.off), .shelf-arrow:not(.off):focus-visible { opacity: 1; }
+.shelf-arrow:hover { background: var(--rise); scale: 1.06; }
+.shelf-arrow.off { visibility: hidden; pointer-events: none; }
+@media (hover: none) { .shelf-arrow { display: none; } }  /* touch screens swipe the shelf */
 .card-play svg { width: 22px; height: 22px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 8px; }

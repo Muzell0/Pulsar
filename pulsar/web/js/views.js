@@ -1,6 +1,7 @@
 // Every page in the main panel. The router in main.js calls render(route).
 
 import { api, post } from "./api.js";
+import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
   coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art,
@@ -188,7 +189,8 @@ function wireActions(root, getTracks, handlers = {}) {
 
 function shelfHTML(title, cards) {
   if (!cards.length) return "";
-  return `<h2 class="shelf-title">${esc(title)}</h2><div class="shelf">${cards.map(cardHTML).join("")}</div>`;
+  const [prev, next] = shelfArrowsHTML(esc(title));
+  return `<h2 class="shelf-title">${esc(title)}</h2><div class="shelf-wrap">${prev}<div class="shelf">${cards.map(cardHTML).join("")}</div>${next}</div>`;
 }
 
 function wireCards(root, cardLists) {
@@ -254,7 +256,10 @@ export async function render(route) {
   } catch (e) {
     if (token === pageToken) main.innerHTML = `<p class="empty" style="padding-top:28px">${esc(e.message || "Something went wrong loading this page.")}</p>`;
   }
-  if (token === pageToken) tintPage(main, () => token === pageToken);
+  if (token === pageToken) {
+    tintPage(main, () => token === pageToken);
+    wireShelves(main);  // arrows on the sideways shelves
+  }
   renderLibraryList();
 }
 
