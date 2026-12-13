@@ -6,12 +6,13 @@ import {
   coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
+import { enableSwipe } from "./swipe.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
 import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 
-let ctx;            // { play, trackMenu, currentId, go }
+let ctx;            // { play, trackMenu, enqueue, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
 let pageToken = 0;  // ignore slow responses for pages we already left
 let pageCleanup = null;  // called when leaving the current page
@@ -64,6 +65,8 @@ class TrackList {
       this.menu(row, Number(row.dataset.i), { x: e.clientX, y: e.clientY });
     });
     if (opts.onMove) this.enableDrag();
+    // Touch screens: swipe a song right to add it to the queue, left to play it next.
+    enableSwipe(el, { onSwipe: (row, action) => ctx.enqueue(this.tracks[Number(row.dataset.i)], action === "next") });
     // Resting the pointer on a song gets it ready, so the click starts faster.
     el.addEventListener("pointerover", (e) => {
       if (e.pointerType !== "mouse") return;

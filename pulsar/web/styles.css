@@ -319,6 +319,18 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .row:hover, .row:focus-within { background: color-mix(in srgb, var(--star) 10%, transparent); }
 .row.is-current .r-title { color: var(--beam); }
 .row.drop-before { box-shadow: inset 0 2px 0 var(--beam); }
+/* swipe a song to queue it (touch screens) */
+.tracks { position: relative; overflow-x: clip; }
+.row.swiping { transition: none; position: relative; z-index: 1; }
+.row.swipe-back { transition: transform .2s ease, background .12s; }
+.swipe-hint {
+  position: absolute; z-index: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap;
+  padding: 0 14px; border-radius: 4px; font-size: 13px; font-weight: 700; pointer-events: none;
+  color: var(--star); background: color-mix(in srgb, var(--star) 14%, transparent); transition: background .12s, color .12s;
+}
+.swipe-hint[data-side="right"] { flex-direction: row-reverse; }
+.swipe-hint.armed { background: var(--beam); color: var(--on-beam); }
+.swipe-hint svg { width: 20px; height: 20px; flex: none; }
 .r-num { color: var(--haze); text-align: right; font-variant-numeric: tabular-nums; position: relative; }
 .r-num .play-glyph { display: none; color: var(--star); width: 14px; height: 14px; }
 .row:hover .r-num .n { display: none; }

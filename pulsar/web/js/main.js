@@ -37,12 +37,21 @@ async function radio(t) {
   toast(`Radio started from ${t.title}`);
 }
 
+// next: right after the song playing (Play next), otherwise at the end of the queue.
+function enqueue(t, next = false) {
+  if (!t) return;
+  return attempt(async () => {
+    await post(next ? "/api/player/next-up" : "/api/player/add", { tracks: [store.clean(t)] });
+    toast(next ? `${t.title} plays next` : `Added ${t.title} to the queue`);
+  });
+}
+
 function trackMenu(anchor, t, { at, extra = [] } = {}) {
   if (!t) return;
   const isSaved = store.saved.has(t.id);
   const items = [
-    { text: "Play next", icon: "i-next", run: () => attempt(async () => { await post("/api/player/next-up", { tracks: [store.clean(t)] }); toast(`${t.title} plays next`); }) },
-    { text: "Add to queue", icon: "i-plus", run: () => attempt(async () => { await post("/api/player/add", { tracks: [store.clean(t)] }); toast("Added to queue"); }) },
+    { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
+    { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
     { text: "Add to playlist", icon: "i-library", sub: () => [
       { text: "New playlist", icon: "i-plus", run: async () => { const id = await store.createPlaylist([t]); if (id) location.hash = `#/playlist/${id}`; } },
       ...(store.summary.playlists.some((p) => p.origin !== "spotify-sync") ? [{ sep: true }] : []),
@@ -63,7 +72,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
 }
 
 views.init({
-  play, radio, trackMenu,
+  play, radio, trackMenu, enqueue,
   menu: openMenu,
   currentId: () => state?.current?.id,
   current: () => state?.current,
