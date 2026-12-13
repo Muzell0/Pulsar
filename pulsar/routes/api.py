@@ -57,6 +57,18 @@ async def library(request: Request, q: str = "", limit: int = Query(500, le=5000
     return {"tracks": _with_likes(request, db.local_tracks(q, limit, offset)), "total": db.local_count()}
 
 
+@router.get("/library/search")
+async def library_search(request: Request, q: str = Query(min_length=1, max_length=200),
+                         limit: int = Query(20, ge=1, le=100)):
+    """Songs you already have (liked, your files, downloads, playlists) that match: shown
+    above the YouTube Music results, and it works with no internet."""
+    hits = await asyncio.to_thread(_state(request).db.search_library, q, limit)
+    tracks = _with_likes(request, [h["track"] for h in hits])
+    for t, h in zip(tracks, hits):
+        t["where"] = h["where"]
+    return {"tracks": tracks}
+
+
 @router.post("/library/rescan")
 async def rescan(request: Request):
     st = _state(request)
@@ -88,8 +100,26 @@ async def unlike(track_id: str, request: Request):
         same_song = Track.model_validate(body) if body else None
     except Exception:
         same_song = None
-    _state(request).db.unlike(track_id, same_song=same_song)
-    _state(request).player._changed()  # the hearts on every device update
+    st = _state(request)
+    removed = st.db.unlike(track_id, same_song=same_song)
+    st.player._changed()  # the hearts on every device update
+
+    def put_back():
+        st.db.restore_likes(removed)
+        st.player._changed()
+    return {"ok": True, "undo": st.undo.add(put_back) if removed else None}
+
+
+# ---- undo ----------------------------------------------------------------------
+@router.post("/undo/{token}")
+async def undo(token: str, request: Request):
+    """The Undo button on a "Removed from ..." message."""
+    try:
+        _state(request).undo.run(token)
+    except KeyError as e:
+        raise HTTPException(410, str(e).strip("'\""))
+    except (IndexError, ValueError) as e:
+        raise HTTPException(409, str(e).strip("'\""))
     return {"ok": True}
 
 
@@ -107,7 +137,8 @@ def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
 # ---- player ------------------------------------------------------------------
 class PlayBody(BaseModel):
     tracks: list[Track] = Field(min_length=1, max_length=20000)
-    start: int = 0
+    start: int | None = 0  # None: from the top (a random song when shuffle is on)
+    shuffle: bool | None = None  # True/False also turns shuffle on/off (Shuffle play)
 
 
 class TracksBody(BaseModel):
@@ -129,6 +160,15 @@ class ValueBody(BaseModel):
 
 class RepeatBody(BaseModel):
     mode: str
+
+
+class ShuffleBody(BaseModel):
+    on: bool
+
+
+class SleepBody(BaseModel):
+    minutes: float | None = None  # stop after this long
+    end_of_song: bool = False     # or when the song that's playing ends
 
 
 class ReportBody(BaseModel):
@@ -153,7 +193,7 @@ async def player_state(request: Request):
 
 @router.post("/player/play")
 async def play(body: PlayBody, request: Request, client: str | None = Client):
-    _run(_state(request).player.play, body.tracks, body.start, requester=client)
+    _run(_state(request).player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle)
     return _ack(request)
 
 
@@ -177,8 +217,12 @@ async def jump(body: IndexBody, request: Request, client: str | None = Client):
 
 @router.post("/player/remove")
 async def remove(body: IndexBody, request: Request):
-    _run(_state(request).player.remove, body.index)
-    return _ack(request)
+    p = _state(request).player
+    try:
+        gone = p.remove(body.index)
+    except IndexError as e:
+        raise HTTPException(400, str(e).strip("'\""))
+    return {**_ack(request), "undo": _state(request).undo.add(lambda: p.put_back(gone))}
 
 
 @router.post("/player/move")
@@ -189,14 +233,29 @@ async def move(body: MoveBody, request: Request):
 
 @router.post("/player/clear")
 async def clear(request: Request):
-    _state(request).player.clear()
-    return _ack(request)
+    p = _state(request).player
+    before = p.clear()
+    return {**_ack(request), "undo": _state(request).undo.add(lambda: p.unclear(before))}
 
 
 @router.post("/player/shuffle")
-async def shuffle(request: Request):
-    _state(request).player.shuffle_upcoming()
-    return _ack(request)
+async def shuffle(request: Request, body: ShuffleBody | None = None):
+    """With {"on": true/false}: the shuffle switch. With no body: shuffle what's next once
+    (older remotes and scripts)."""
+    p = _state(request).player
+    if body is None:
+        p.shuffle_upcoming()
+    else:
+        p.set_shuffle(body.on)
+    return {**_ack(request), "shuffle": p.shuffle}
+
+
+@router.post("/player/sleep")
+async def sleep(body: SleepBody, request: Request):
+    """Sleep timer: {"minutes": 30}, {"end_of_song": true}, or {} to turn it off."""
+    p = _state(request).player
+    _run(p.set_sleep, body.minutes, body.end_of_song)
+    return {**_ack(request), "sleep": p.sleep_state()}
 
 
 @router.post("/player/seek")

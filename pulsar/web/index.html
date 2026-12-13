@@ -94,7 +94,7 @@
         <div class="np-controls only-phone">
           <div class="seek"><span id="m-pos">0:00</span><input type="range" id="m-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="m-dur">0:00</span></div>
           <div class="buttons big">
-            <button class="icon-btn" data-ctl="shuffle" aria-label="Shuffle what's next"><svg><use href="#i-shuffle"/></svg></button>
+            <button class="icon-btn" data-ctl="shuffle" aria-label="Turn on shuffle" aria-pressed="false"><svg><use href="#i-shuffle"/></svg></button>
             <button class="icon-btn" data-ctl="prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
             <button class="play-btn" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
             <button class="icon-btn" data-ctl="next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
@@ -102,6 +102,7 @@
           </div>
           <div class="np-extra">
             <button class="device-btn" data-ctl="device" aria-haspopup="menu"><svg><use href="#i-speaker"/></svg><span class="device-line">No speaker yet</span></button>
+            <button class="sleep-btn" data-ctl="sleep" aria-haspopup="menu" aria-label="Sleep timer"><svg><use href="#i-moon"/></svg><span class="sleep-left" hidden></span></button>
             <a class="icon-btn" href="#/lyrics" aria-label="Lyrics"><svg><use href="#i-mic"/></svg></a>
           </div>
         </div>
@@ -127,7 +128,7 @@
       </div>
       <div class="transport">
         <div class="buttons">
-          <button class="icon-btn" id="btn-shuffle" data-ctl="shuffle" aria-label="Shuffle what's next" title="Shuffle what's next"><svg><use href="#i-shuffle"/></svg></button>
+          <button class="icon-btn" id="btn-shuffle" data-ctl="shuffle" aria-label="Turn on shuffle" aria-pressed="false" title="Shuffle: off"><svg><use href="#i-shuffle"/></svg></button>
           <button class="icon-btn" id="btn-prev" data-ctl="prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
           <button class="play-btn" id="btn-play" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
           <button class="icon-btn" id="btn-next" data-ctl="next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
@@ -142,6 +143,7 @@
       <div class="bar-side">
         <button class="icon-btn" id="btn-np" aria-label="Now playing view" title="Now playing view" aria-pressed="true"><svg><use href="#i-np"/></svg></button>
         <a class="icon-btn" id="btn-lyrics" href="#/lyrics" aria-label="Lyrics" title="Lyrics"><svg><use href="#i-mic"/></svg></a>
+        <button class="sleep-btn" id="btn-sleep" data-ctl="sleep" aria-haspopup="menu" aria-label="Sleep timer" title="Sleep timer"><svg><use href="#i-moon"/></svg><span class="sleep-left" hidden></span></button>
         <button class="icon-btn" id="btn-device" data-ctl="device" aria-haspopup="menu" title="Connect to a device"><svg><use href="#i-speaker"/></svg></button>
         <label class="vol"><svg aria-hidden="true"><use href="#i-volume"/></svg><input type="range" id="volume" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></label>
       </div>
@@ -201,6 +203,7 @@
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="18.5" cy="12" r="1.8" fill="currentColor"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-update" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3.5V8h-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16.5 3.5v3M15 5h3M20 8.5v2M19 9.5h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>

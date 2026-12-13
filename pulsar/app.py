@@ -15,7 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, load_settings
 from .db import Database
-from .player import Player
+from .player import Player, load_prefs, save_prefs
+from .undo import UndoBook
 from .cache import Downloads
 from .importers import Importer
 from .lyrics import Lyrics
@@ -40,6 +41,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     downloads = Downloads(db, settings.data_dir / "downloads", settings.audio_quality)
     player = Player()
     player.on_track_start = db.add_history
+    player.shuffle = bool(load_prefs(settings.data_dir).get("shuffle", False))  # stays on between runs
+    player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
 
     def warm_up(t):
         """Get the next song ready so skipping feels instant."""
@@ -100,6 +103,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.spotify = Spotify(db, settings, yt, lambda: app.state.http)
     app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, db, settings)
     app.state.player = player
+    app.state.undo = UndoBook()
 
     @app.middleware("http")
     async def require_token(request: Request, call_next):

@@ -1,6 +1,6 @@
 // Keeps the app shell available so Pulsar opens instantly from the home screen.
 // Music and API calls always go to the network (the server is the source of truth).
-const SHELL = "pulsar-shell-v15";
+const SHELL = "pulsar-shell-v16";
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg",
   "js/main.js", "js/api.js", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/tint.js", "fonts/figtree.woff2",

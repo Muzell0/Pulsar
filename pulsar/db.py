@@ -6,7 +6,9 @@ runs in a worker thread) without any locking gymnastics.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+import unicodedata
 import time
 import uuid
 from contextlib import contextmanager
@@ -278,15 +280,28 @@ class Database:
         tid = track["id"] if isinstance(track, dict) else track.id
         return tid in ids or song_key(track) in keys
 
-    def unlike(self, track_id: str, same_song: Track | None = None) -> None:
-        """Remove a like; with same_song, also the likes of other copies of that song."""
+    def unlike(self, track_id: str, same_song: Track | None = None) -> list[tuple[str, str, float]]:
+        """Remove a like; with same_song, also the likes of other copies of that song.
+        Returns the removed rows (id, track JSON, liked_at) so restore_likes() can undo it."""
+        removed: list[tuple[str, str, float]] = []
         with self.conn() as c:
+            r = c.execute("SELECT id, track, liked_at FROM likes WHERE id = ?", (track_id,)).fetchone()
+            if r:
+                removed.append((r["id"], r["track"], r["liked_at"]))
             c.execute("DELETE FROM likes WHERE id = ?", (track_id,))
             if same_song is not None:
                 key = song_key(same_song)
-                for r in c.execute("SELECT id, track FROM likes").fetchall():
+                for r in c.execute("SELECT id, track, liked_at FROM likes").fetchall():
                     if song_key(Track.model_validate_json(r["track"])) == key:
+                        removed.append((r["id"], r["track"], r["liked_at"]))
                         c.execute("DELETE FROM likes WHERE id = ?", (r["id"],))
+        self._liked_cache = None
+        return removed
+
+    def restore_likes(self, rows: list[tuple[str, str, float]]) -> None:
+        """Undo unlike(): the same likes come back with their original dates."""
+        with self.conn() as c:
+            c.executemany("INSERT OR IGNORE INTO likes (id, track, liked_at) VALUES (?, ?, ?)", rows)
         self._liked_cache = None
 
     def likes(self) -> list[Track]:
@@ -649,20 +664,34 @@ class Database:
             c.execute("DELETE FROM spotify_playlists")
             c.execute("DELETE FROM spotify_likes")
 
-    def _rewrite_items(self, c: sqlite3.Connection, pid: str, rows: list[sqlite3.Row]) -> None:
+    def _rewrite_items(self, c: sqlite3.Connection, pid: str, rows: list) -> None:
         c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
         c.executemany(
-            "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, ?, ?, ?, ?)",
-            [(pid, i, r["track_id"], r["track"], r["added_at"]) for i, r in enumerate(rows)],
+            "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
+            [(pid, i, r["track_id"], r["track"], r["added_at"], r["added_by"]) for i, r in enumerate(rows)],
         )
         c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (time.time(), pid))
 
-    def remove_from_playlist(self, pid: str, index: int) -> None:
+    def remove_from_playlist(self, pid: str, index: int) -> dict:
+        """Take one song out. Returns the removed row so restore_to_playlist() can undo it."""
         with self.conn() as c:
             rows = c.execute("SELECT * FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,)).fetchall()
             if not 0 <= index < len(rows):
                 raise IndexError("No song at that spot in the playlist")
+            gone = dict(rows[index])
             del rows[index]
+            self._rewrite_items(c, pid, rows)
+        return {"index": index, "track_id": gone["track_id"], "track": gone["track"],
+                "added_at": gone["added_at"], "added_by": gone["added_by"]}
+
+    def restore_to_playlist(self, pid: str, removed: dict) -> None:
+        """Undo remove_from_playlist(): the song goes back in its old spot, same date added."""
+        with self.conn() as c:
+            if not c.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
+                raise KeyError("That playlist doesn't exist anymore")
+            rows = [dict(r) for r in c.execute("SELECT * FROM playlist_items WHERE playlist_id = ? ORDER BY pos", (pid,))]
+            at = max(0, min(int(removed["index"]), len(rows)))
+            rows.insert(at, removed)
             self._rewrite_items(c, pid, rows)
 
     def move_in_playlist(self, pid: str, src: int, dst: int) -> None:
@@ -672,6 +701,87 @@ class Database:
                 raise IndexError("Playlist position out of range")
             rows.insert(dst, rows.pop(src))
             self._rewrite_items(c, pid, rows)
+
+    # ---- searching your own library -------------------------------------------------
+    def search_library(self, query: str, limit: int = 20) -> list[dict]:
+        """Songs you already have that match `query`: liked songs, your music files,
+        downloads and songs in your playlists. Best matches first, each song once.
+        Returns [{"track": Track, "where": "Liked Songs" | "Local files" | "Downloads" | <playlist>}]."""
+        words = _fold(query).split()
+        if not words:
+            return []
+
+        def hay(col: str) -> str:
+            return (f"(coalesce(json_extract({col}, '$.title'), '') || ' ' || "
+                    f"coalesce(json_extract({col}, '$.artists'), '') || ' ' || coalesce(json_extract({col}, '$.album'), ''))")
+
+        def matching(text: str, folded: str | None = None, needs_fold: str | None = None) -> tuple[str, list[str]]:
+            """Every word somewhere in `text`. Plain-English rows are compared by SQLite itself
+            (fast); only rows with accents go through pulsar_fold, so "cafe" still finds "Café"."""
+            folded = folded or f"pulsar_fold({text})"
+            needs_fold = needs_fold or f"{text} GLOB '*[^ -~]*'"  # anything outside plain ASCII
+            esc = [w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") for w in words]
+            fast = " AND ".join(f"{text} LIKE ? ESCAPE '\\'" for _ in words)
+            slow = " AND ".join(f"{folded} LIKE ? ESCAPE '\\'" for _ in words)
+            pats = [f"%{w}%" for w in esc]
+            return f"(({fast}) OR (({needs_fold}) AND {slow}))", pats + pats
+
+        found: list[tuple[Track, str, int]] = []  # (song, where, source rank)
+        cap = max(limit * 10, 200)  # enough candidates to rank; big libraries stay quick
+        with self.conn() as c:
+            c.create_function("pulsar_fold", 1, _fold, deterministic=True)
+            c.create_function("pulsar_names", 1, _names, deterministic=True)
+            cond, args = matching(hay("track"))
+            for r in c.execute(f"SELECT track FROM likes WHERE {cond} ORDER BY liked_at DESC LIMIT ?", (*args, cap)):
+                found.append((Track.model_validate_json(r["track"]), "Liked Songs", 0))
+            local_text = "(title || ' ' || artists || ' ' || coalesce(album, ''))"  # artists: JSON, \\u-escaped
+            cond_l, args_l = matching(
+                local_text, folded="pulsar_fold(title || ' ' || pulsar_names(artists) || ' ' || coalesce(album, ''))",
+                needs_fold=f"{local_text} GLOB '*[^ -~]*' OR instr(artists, '\\u') > 0")
+            for r in c.execute(f"SELECT * FROM local_tracks WHERE {cond_l} LIMIT ?", (*args_l, cap)):
+                found.append((_row_to_track(r), "Local files", 1))
+            for r in c.execute(f"SELECT track FROM downloads WHERE pinned = 1 AND {cond} ORDER BY used_at DESC LIMIT ?", (*args, cap)):
+                found.append((Track.model_validate_json(r["track"]), "Downloads", 2))
+            cond_p, args_p = matching(hay("i.track"))
+            for r in c.execute(
+                f"""SELECT i.track, p.name FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id
+                    WHERE {cond_p} ORDER BY p.updated_at DESC, i.pos LIMIT ?""", (*args_p, cap)):
+                found.append((Track.model_validate_json(r["track"]), r["name"], 3))
+
+        q = " ".join(words)
+
+        def score(t: Track) -> int | None:
+            title, people = _fold(t.title), _fold(" ".join(t.artists))
+            hay = f"{title} {people} {_fold(t.album or '')}"
+            if not all(w in hay for w in words):
+                return None  # matched only across JSON quoting (e.g. two artists' names)
+            if title == q:
+                return 0
+            if title.startswith(q):
+                return 1
+            if all(w in title for w in words):
+                return 2
+            if all(w in f"{title} {people}" for w in words):
+                return 3
+            return 4
+
+        ranked = []
+        for n, (t, where, src) in enumerate(found):
+            sc = score(t)
+            if sc is not None:
+                ranked.append((sc, src, n, t, where))
+        ranked.sort(key=lambda x: x[:3])
+        out, seen_ids, seen_songs = [], set(), set()
+        for _, _, _, t, where in ranked:
+            song = (_fold(t.title), _fold(t.artists[0]) if t.artists else "")
+            if t.id in seen_ids or song in seen_songs:
+                continue  # each song once, from the best place it lives
+            seen_ids.add(t.id)
+            seen_songs.add(song)
+            out.append({"track": t, "where": where})
+            if len(out) >= limit:
+                break
+        return out
 
     # ---- downloads / cache --------------------------------------------------------
     def download_path(self, track_id: str) -> str | None:
@@ -732,6 +842,22 @@ class Database:
     def delete_lyrics(self, track_id: str) -> None:
         with self.conn() as c:
             c.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
+
+
+def _fold(s: str) -> str:
+    """Lowercase, no accents, single spaces: how library search compares words."""
+    s = unicodedata.normalize("NFKD", s or "").lower()
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _names(artists_json: str | None) -> str:
+    """A stored JSON list of artists as plain words (the JSON can hold \\u escapes)."""
+    try:
+        names = json.loads(artists_json or "[]")
+        return " ".join(str(n) for n in names) if isinstance(names, list) else str(names)
+    except ValueError:
+        return artists_json or ""
 
 
 def song_key(t) -> str:

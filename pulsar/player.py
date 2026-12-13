@@ -11,14 +11,17 @@ sound. Everyone else is a remote. (Think Spotify Connect, but yours.)
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import time
+from pathlib import Path
 from typing import Callable, Literal
 
 from .models import Track
 
 Repeat = Literal["off", "all", "one"]
 RESTART_THRESHOLD = 3.0  # "previous" restarts the song if we're past this many seconds
+SLEEP_MAX_MINUTES = 12 * 60
 
 
 class Client:
@@ -38,6 +41,15 @@ class Player:
         self.position_at: float = time.time()
         self.volume: float = 0.8
         self.repeat: Repeat = "off"
+        # Shuffle: the queue is played in a shuffled order, but every song keeps a number
+        # for where it was in the original order (_keys, one per queue entry), so turning
+        # shuffle off puts everything back. Only meaningful while shuffle is on.
+        self.shuffle: bool = False
+        self._keys: list[float] = []
+        # Sleep timer: stop at a time (sleep_at, from time.time()) or when the song ends.
+        self.sleep_at: float | None = None
+        self.sleep_after_song: bool = False
+        self._sleep_handle: asyncio.TimerHandle | None = None
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
@@ -53,6 +65,7 @@ class Player:
         self.on_change: Callable[[dict], None] | None = None
         self.external_label: str | None = None  # e.g. "Spotify on ANGELO-PC"
         self.is_liked: Callable[[Track], bool] | None = None  # so every device's heart is right
+        self.on_prefs: Callable[[dict], None] | None = None  # saves shuffle so it survives a restart
 
     # ---- read side ---------------------------------------------------------
     @property
@@ -75,6 +88,8 @@ class Player:
             "position": round(self.live_position(), 2),
             "volume": self.volume,
             "repeat": self.repeat,
+            "shuffle": self.shuffle,
+            "sleep": self.sleep_state(),
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
             "external": self.external(),
@@ -132,24 +147,45 @@ class Player:
             self.output = None
 
     # ---- queue commands ----------------------------------------------------
-    def play(self, tracks: list[Track], start: int = 0, requester: str | None = None) -> None:
-        """Replace the queue with `tracks` and start at `start`."""
+    def play(self, tracks: list[Track], start: int | None = 0, requester: str | None = None,
+             shuffle: bool | None = None) -> None:
+        """Replace the queue with `tracks` and start at `start`.
+
+        start=None means "from the top", which with shuffle on is a random song.
+        shuffle=True/False also turns shuffle on or off (the Shuffle play button).
+        With shuffle on, the chosen song plays first and the rest follow in a shuffled order.
+        """
         if not tracks:
             raise ValueError("Nothing to play")
-        self.queue = list(tracks)
+        if shuffle is not None:
+            self._set_shuffle_flag(bool(shuffle))
+        n = len(tracks)
+        if start is None:
+            start = random.randrange(n) if self.shuffle else 0
+        start = max(0, min(int(start), n - 1))
+        order = list(range(n))
+        if self.shuffle:
+            rest = order[:start] + order[start + 1 :]
+            random.shuffle(rest)
+            order, start = [start] + rest, 0
+        self.queue = [tracks[j] for j in order]
+        self._keys = [float(j) for j in order]
         self._ensure_output(requester)
-        self._start(max(0, min(start, len(tracks) - 1)))
+        self._start(start)
 
     def play_next(self, tracks: list[Track], requester: str | None = None) -> None:
         if self.current is None:
             return self.play(tracks, requester=requester)
         at = self.index + 1
+        self._keys[at:at] = self._keys_after_current(len(tracks))
         self.queue[at:at] = tracks
         self._changed()
         self._announce_upcoming()
 
     def add(self, tracks: list[Track], requester: str | None = None) -> None:
         was_empty = self.current is None
+        top = max(self._keys, default=-1.0)
+        self._keys.extend(top + 1 + j for j in range(len(tracks)))
         self.queue.extend(tracks)
         if was_empty:
             self._ensure_output(requester)
@@ -164,19 +200,42 @@ class Player:
         self._ensure_output(requester)
         self._start(i)
 
-    def remove(self, i: int) -> None:
+    def remove(self, i: int) -> dict:
+        """Take one song out of the queue. Returns what put_back() needs to undo it."""
         if not 0 <= i < len(self.queue):
             raise IndexError("No song at that spot in the queue")
         removing_current = i == self.index
+        undo = {"track": self.queue[i], "index": i, "key": self._keys[i], "current": removing_current,
+                "position": self.live_position(), "playing": self.playing}
         del self.queue[i]
+        del self._keys[i]
         if i < self.index:
             self.index -= 1
         if removing_current:
             if self.index < len(self.queue):
-                return self._start(self.index, autoplay=self.playing)
+                self._start(self.index, autoplay=self.playing)
+                return undo
             self.index = len(self.queue) - 1 if self.queue else -1
             self._freeze(playing=False)
         self._changed()
+        return undo
+
+    def put_back(self, undo: dict) -> None:
+        """Undo remove(): the song goes back where it was (or as close as the queue now allows).
+        If it was the song playing, it plays again from where it was."""
+        i = max(0, min(int(undo["index"]), len(self.queue)))
+        self.queue.insert(i, undo["track"])
+        self._keys.insert(i, float(undo["key"]))
+        if undo["current"]:
+            self.index = i
+            self.position, self.position_at = float(undo["position"]), time.time()
+            self.playing = bool(undo["playing"]) and self.output is not None
+            self._changed(extra={"seek": self.position})
+        else:
+            if i <= self.index:
+                self.index += 1
+            self._changed()
+        self._announce_upcoming()
 
     def move(self, src: int, dst: int) -> None:
         n = len(self.queue)
@@ -184,6 +243,7 @@ class Player:
             raise IndexError("Queue position out of range")
         track = self.queue.pop(src)
         self.queue.insert(dst, track)
+        self._keys.insert(dst, self._keys.pop(src))
         if self.index == src:
             self.index = dst
         elif src < self.index <= dst:
@@ -193,21 +253,94 @@ class Player:
         self._changed()
         self._announce_upcoming()
 
-    def clear(self, keep_current: bool = True) -> None:
+    def clear(self, keep_current: bool = True) -> dict:
+        """Empty the queue (keeping the song that's playing). Returns what unclear() needs."""
+        undo = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
+                "current_id": self.current.id if self.current else None}
         if keep_current and self.current:
             self.queue = [self.current]
+            self._keys = [self._keys[self.index]]
             self.index = 0
         else:
-            self.queue, self.index = [], -1
+            self.queue, self._keys, self.index = [], [], -1
             self._freeze(playing=False)
         self._changed()
+        return undo
 
-    def shuffle_upcoming(self) -> None:
-        upcoming = self.queue[self.index + 1 :]
-        random.shuffle(upcoming)
-        self.queue[self.index + 1 :] = upcoming
+    def unclear(self, undo: dict) -> None:
+        """Undo clear(): the songs come back around the one playing. Songs added since stay."""
+        now_id = self.current.id if self.current else None
+        if now_id != undo["current_id"] or self.index > 0:
+            raise ValueError("The queue changed since then, so it can't be put back")
+        kept = 1 if self.current else 0  # the song that stayed (it's in the saved queue already)
+        self.queue = list(undo["queue"]) + self.queue[kept:]  # plus anything added since
+        self._keys = list(undo["keys"]) + self._keys[kept:]
+        self.index = undo["index"]
         self._changed()
         self._announce_upcoming()
+
+    def shuffle_upcoming(self) -> None:
+        """Shuffle what's next once (the order stays shuffled; see set_shuffle for the toggle)."""
+        self._shuffle_after(self.index)
+        if not self.shuffle:
+            self._keys = [float(j) for j in range(len(self.queue))]  # this is the order now
+        self._changed()
+        self._announce_upcoming()
+
+    def set_shuffle(self, on: bool) -> None:
+        """Shuffle on: what's next plays in a random order. Off: the queue goes back to its
+        original order and carries on from the song that's playing."""
+        on = bool(on)
+        if on == self.shuffle:
+            return
+        if on:
+            self._keys = [float(j) for j in range(len(self.queue))]  # remember today's order
+            self._shuffle_after(self.index)
+        else:
+            order = sorted(range(len(self.queue)), key=lambda j: self._keys[j])
+            playing_slot = self.index
+            self.queue = [self.queue[j] for j in order]
+            self._keys = [self._keys[j] for j in order]
+            if playing_slot >= 0:
+                self.index = order.index(playing_slot)
+        self._set_shuffle_flag(on)
+        self._changed()
+        self._announce_upcoming()
+
+    def _set_shuffle_flag(self, on: bool) -> None:
+        if on == self.shuffle:
+            return
+        self.shuffle = on
+        if self.on_prefs:
+            try:
+                self.on_prefs({"shuffle": on})
+            except Exception:
+                pass
+
+    def _shuffle_after(self, i: int) -> None:
+        pairs = list(zip(self.queue[i + 1 :], self._keys[i + 1 :]))
+        random.shuffle(pairs)
+        self.queue[i + 1 :] = [t for t, _ in pairs]
+        self._keys[i + 1 :] = [k for _, k in pairs]
+
+    def _keys_after_current(self, count: int) -> list[float]:
+        """Order numbers for songs put right after the current one, so they stay right after
+        it in the original order too (when shuffle is turned off later)."""
+        if not count:
+            return []
+        if self.index < 0 or not self._keys:
+            top = max(self._keys, default=-1.0)
+            return [top + 1 + j for j in range(count)]
+        here = self._keys[self.index]
+        after = [k for k in self._keys if k > here]
+        nxt = min(after) if after else here + 1
+        if nxt - here < 1e-6:  # squeezed too many in one spot: renumber and try again
+            ranks = sorted(range(len(self._keys)), key=lambda j: self._keys[j])
+            for rank, j in enumerate(ranks):
+                self._keys[j] = float(rank)
+            return self._keys_after_current(count)
+        step = (nxt - here) / (count + 1)
+        return [here + step * (j + 1) for j in range(count)]
 
     # ---- transport -----------------------------------------------------------
     def next(self, requester: str | None = None) -> None:
@@ -233,6 +366,8 @@ class Player:
         """The output device finished the song."""
         if client_id != self.output:
             return
+        if self.sleep_after_song:
+            return self._stop_after_song()
         if self.repeat == "one":
             self.seek(0)
             self.resume(client_id)
@@ -267,6 +402,76 @@ class Player:
         self.volume = max(0.0, min(1.0, float(v)))
         self._changed()
 
+    # ---- sleep timer ------------------------------------------------------------
+    def set_sleep(self, minutes: float | None = None, end_of_song: bool = False) -> None:
+        """Stop the music after `minutes`, or when the current song ends. No arguments: timer off."""
+        self._cancel_sleep_handle()
+        self.sleep_at, self.sleep_after_song = None, False
+        if end_of_song:
+            self.sleep_after_song = True
+        elif minutes is not None:
+            minutes = float(minutes)
+            if not 0 < minutes <= SLEEP_MAX_MINUTES:
+                raise ValueError("The sleep timer can be from 1 minute to 12 hours")
+            self.sleep_at = time.time() + minutes * 60
+            self._schedule_sleep()
+        self._changed()
+
+    def sleep_state(self) -> dict | None:
+        """What every device shows: seconds left (so clocks that disagree don't matter)."""
+        if self.sleep_after_song:
+            left = None
+            if self.current and self.current.duration:
+                left = round(max(0.0, self.current.duration - self.live_position()), 1)
+            return {"end_of_song": True, "remaining": left}
+        if self.sleep_at is not None:
+            return {"end_of_song": False, "remaining": round(max(0.0, self.sleep_at - time.time()), 1)}
+        return None
+
+    def check_sleep(self) -> bool:
+        """Stop the music if the timer is due. Runs from a timer, and also whenever the
+        speaker reports in, so a missed timer still fires."""
+        if self.sleep_at is None:
+            return False
+        if time.time() < self.sleep_at:
+            self._schedule_sleep()  # woke a little early (clocks drift): try again
+            return False
+        self._cancel_sleep_handle()
+        self.sleep_at = None
+        if self.playing:
+            self._freeze(playing=False)
+        self._changed(extra={"slept": True})
+        return True
+
+    def _stop_after_song(self) -> None:
+        """The song ended with "stop after this song" set: move to the next song, paused,
+        so pressing play later carries on where you left off."""
+        self.sleep_after_song = False
+        if self.repeat != "one":
+            if self.index + 1 < len(self.queue):
+                self.index += 1
+            elif self.repeat == "all" and self.queue:
+                self.index = 0
+        self.position, self.position_at, self.playing = 0.0, time.time(), False
+        self._changed(extra={"slept": True})
+        self._announce_upcoming()
+
+    def _schedule_sleep(self) -> None:
+        self._cancel_sleep_handle()
+        if self.sleep_at is None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return  # no event loop (tests, scripts): check_sleep() still runs on reports
+        delay = max(0.05, self.sleep_at - time.time() + 0.05)
+        self._sleep_handle = loop.call_later(delay, self.check_sleep)
+
+    def _cancel_sleep_handle(self) -> None:
+        if self._sleep_handle is not None:
+            self._sleep_handle.cancel()
+            self._sleep_handle = None
+
     def set_repeat(self, mode: Repeat) -> None:
         if mode not in ("off", "all", "one"):
             raise ValueError("repeat must be off, all or one")
@@ -275,6 +480,8 @@ class Player:
 
     def external_progress(self, position: float, playing: bool) -> None:
         """Where the Spotify app really is (like report(), from the Spotify side)."""
+        if self.check_sleep():
+            return
         self.position, self.position_at = max(0.0, float(position)), time.time()
         if playing != self.playing:
             self.playing = playing
@@ -283,6 +490,8 @@ class Player:
             self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
 
     def external_ended(self) -> None:
+        if self.sleep_after_song:
+            return self._stop_after_song()
         if self.repeat == "one":
             self.seek(0)
             self._freeze(playing=True)
@@ -293,6 +502,8 @@ class Player:
     def report(self, client_id: str, position: float, playing: bool) -> None:
         """The output device tells us where it really is (keeps remotes in sync)."""
         if client_id != self.output:
+            return
+        if self.check_sleep():
             return
         self.position, self.position_at = max(0.0, float(position)), time.time()
         if playing != self.playing:
@@ -351,3 +562,28 @@ class Player:
             c.queue.put_nowait(msg)
         except asyncio.QueueFull:
             pass  # a stuck client misses updates; the next full state catches it up
+
+
+# ---- remembered between runs ----------------------------------------------------
+PREFS_FILE = "player.json"
+
+
+def load_prefs(data_dir: Path) -> dict:
+    """Player settings that outlive a restart (just shuffle for now)."""
+    try:
+        d = json.loads((Path(data_dir) / PREFS_FILE).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_prefs(data_dir: Path, changes: dict) -> None:
+    path = Path(data_dir) / PREFS_FILE
+    prefs = {**load_prefs(data_dir), **changes}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(prefs), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass  # not worth breaking playback over

@@ -249,11 +249,12 @@ def add_tracks(pid: str, body: TracksIn, request: Request):
 @router.post("/playlists/{pid}/remove")
 def remove_track(pid: str, body: IndexIn, request: Request):
     _editable(request, pid)
+    db = _st(request).db
     try:
-        _st(request).db.remove_from_playlist(pid, body.index)
+        gone = db.remove_from_playlist(pid, body.index)
     except IndexError as e:
         raise HTTPException(400, str(e))
-    return {"ok": True}
+    return {"ok": True, "undo": _st(request).undo.add(lambda: db.restore_to_playlist(pid, gone))}
 
 
 @router.post("/playlists/{pid}/move")

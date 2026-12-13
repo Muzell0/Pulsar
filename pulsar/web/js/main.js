@@ -3,7 +3,7 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, toast, attempt, openMenu, ask } from "./ui.js";
+import { $, $$, esc, artists, art, clock, toast, undoToast, attempt, openMenu, ask } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
@@ -22,9 +22,11 @@ let seeking = false;
 const isOutput = () => state?.output?.id === clientId;
 
 // ---------- actions every page uses ----------
-async function play(tracks, start = 0) {
+// start: which song first; null = from the top (a random song when shuffle is on).
+// opts.shuffle: true/false also turns shuffle on or off (the Shuffle play button).
+async function play(tracks, start = 0, opts = {}) {
   if (!tracks?.length) return;
-  await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start }));
+  await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
 }
 
 async function radio(t) {
@@ -222,7 +224,14 @@ const controls = {
   play: () => setPlaying(!state?.playing),
   next: () => attempt(() => post("/api/player/next")),
   prev: () => attempt(() => post("/api/player/previous")),
-  shuffle: () => attempt(async () => { await post("/api/player/shuffle"); toast("Shuffled what's next"); }),
+  shuffle: async () => {
+    const on = !state?.shuffle;
+    if (state) { state.shuffle = on; drawShuffle(); }  // answers instantly; the server confirms
+    const r = await attempt(() => post("/api/player/shuffle", { on }));
+    if (r) toast(on ? "Shuffle on" : "Shuffle off. Back to the original order.");
+    else if (state) { state.shuffle = !on; drawShuffle(); }
+  },
+  sleep: (el) => sleepMenu(el),
   repeat: async () => {
     const mode = { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"];
     if (await attempt(() => post("/api/player/repeat", { mode }))) {
@@ -238,7 +247,10 @@ document.addEventListener("click", (e) => {
 $("#btn-lyrics").addEventListener("click", (e) => {
   if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
 });
-$("#q-clear").addEventListener("click", () => attempt(() => post("/api/player/clear")));
+$("#q-clear").addEventListener("click", async () => {
+  const r = await attempt(() => post("/api/player/clear"));
+  if (r) undoToast("Cleared the queue", r.undo);
+});
 $("#np-like").addEventListener("click", () => store.toggleLike(state?.current));
 $("#bar-like").addEventListener("click", () => store.toggleLike(state?.current));
 $("#np-more").addEventListener("click", (e) => trackMenu(e.currentTarget, state?.current));
@@ -273,13 +285,69 @@ function deviceMenu(el) {
   }))]);
 }
 
+// ---------- sleep timer ----------
+// The timer lives on the server, so every device shows it and it works whichever one plays.
+let sleepEnds = null;  // performance.now() when a timed sleep ends (null: no timed sleep)
+function sleepLeft() {
+  const sl = state?.sleep;
+  if (!sl) return null;
+  if (sl.end_of_song) {
+    const dur = state.current?.duration;
+    return dur ? Math.max(0, dur - currentPosition()) : null;
+  }
+  return sleepEnds === null ? null : Math.max(0, (sleepEnds - performance.now()) / 1000);
+}
+function sleepWords(short = false) {
+  const sl = state?.sleep;
+  if (!sl) return "";
+  if (sl.end_of_song) return short ? "End of song" : "Stops when this song ends";
+  const left = sleepLeft() ?? 0;
+  const m = Math.ceil(left / 60);
+  if (short) return left < 60 ? `${Math.ceil(left)}s` : m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+  return left < 60 ? "Stops in less than a minute" : `Stops in ${m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`}`;
+}
+function drawSleep() {
+  const on = !!state?.sleep;
+  const short = sleepWords(true), long = sleepWords();
+  $$('[data-ctl="sleep"]').forEach((b) => {
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-label", on ? `Sleep timer: ${long}` : "Sleep timer");
+    b.title = on ? `Sleep timer: ${long}` : "Sleep timer";
+    const label = $(".sleep-left", b);
+    if (label) { label.hidden = !on; label.textContent = short; }
+  });
+}
+async function setSleep(body, said) {
+  if (await attempt(() => post("/api/player/sleep", body))) toast(said);
+}
+function sleepMenu(el) {
+  const sl = state?.sleep;
+  const mins = [[5, "5 minutes"], [15, "15 minutes"], [30, "30 minutes"], [45, "45 minutes"], [60, "1 hour"], [90, "1 hour 30 minutes"]];
+  openMenu(el, [
+    { label: sl ? `Sleep timer: ${sleepWords().toLowerCase()}` : "Stop the music in" },
+    ...mins.map(([m, text]) => ({ text, run: () => setSleep({ minutes: m }, `Sleep timer set. The music stops in ${text}.`) })),
+    { text: "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
+    ...(sl ? [{ sep: true }, { text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
+  ]);
+}
+// The last seconds of a timed sleep fade out on the speaker instead of cutting off.
+const FADE_SECONDS = 10;
+function sleepFade() {
+  if (!isOutput() || state?.external || !state?.sleep || state.sleep.end_of_song || !state.playing) return;
+  const left = sleepLeft();
+  if (left !== null && left < FADE_SECONDS) audio.volume = Math.max(0, state.volume * (left / FADE_SECONDS));
+}
+
 // ---------- queue ----------
 const queueEl = $("#queue");
 queueEl.addEventListener("click", (e) => {
   const li = e.target.closest(".q-item");
   if (!li) return;
   const i = Number(li.dataset.i);
-  if (e.target.closest("[data-act=remove]")) return attempt(() => post("/api/player/remove", { index: i }));
+  if (e.target.closest("[data-act=remove]")) {
+    const t = state.queue[i];
+    return attempt(() => post("/api/player/remove", { index: i })).then((r) => r && undoToast(t ? `Removed ${t.title} from the queue` : "Removed from the queue", r.undo));
+  }
   attempt(() => post("/api/player/jump", { index: i }));
 });
 queueEl.addEventListener("contextmenu", (e) => {
@@ -312,12 +380,12 @@ const QUEUE_BEHIND = 10, QUEUE_AHEAD = 150; // big queues only draw what's near 
 let drawnQueue = "";
 function renderQueue() {
   const s = state;
-  const drawKey = `${s.queue_rev}:${s.index}`;
+  const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
   $("#q-clear").hidden = s.queue.length - Math.max(s.index, 0) < 2; // nothing after this song: nothing to clear
   if (!s.queue.length) { queueEl.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
-  const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>` : i === s.index + 1 ? `<li class="q-label">Next up</li>` : "");
+  const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>` : i === s.index + 1 ? `<li class="q-label">${s.shuffle ? "Next up, shuffled" : "Next up"}</li>` : "");
   const from = Math.max(0, s.index - QUEUE_BEHIND), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
   const more = s.queue.length - to;
   queueEl.innerHTML = s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
@@ -376,6 +444,8 @@ function render(prev) {
   syncLikeButtons();
 
   $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = s.repeat; b.setAttribute("aria-label", `Repeat: ${s.repeat}`); });
+  drawShuffle();
+  drawSleep();
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
 
   const out = s.output;
@@ -390,6 +460,15 @@ function render(prev) {
 
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
+}
+
+function drawShuffle() {
+  const on = !!state?.shuffle;
+  $$('[data-ctl="shuffle"]').forEach((b) => {
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? "Shuffle is on. Turn it off" : "Turn on shuffle");
+    b.title = on ? "Shuffle: on" : "Shuffle: off";
+  });
 }
 
 function syncLikeButtons() {
@@ -414,6 +493,7 @@ setInterval(() => {
   for (const [input, label] of seekers) { input.value = pos; setFill(input); label.textContent = clock(pos); }
   $("#t-dur").textContent = $("#m-dur").textContent = clock(dur);
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
+  if (state.sleep) { drawSleep(); sleepFade(); }
 }, 250);
 
 // ---------- media keys / lock screen ----------
@@ -480,6 +560,8 @@ function onEvent(msg) {
       }
     }
     state = msg.state;
+    sleepEnds = state.sleep && !state.sleep.end_of_song ? performance.now() + state.sleep.remaining * 1000 : null;
+    if (msg.slept) toast("Sleep timer stopped the music. Sleep well.");
     if (state.current) state.current_liked ? store.liked.add(state.current.id) : store.liked.delete(state.current.id);
     stateAt = performance.now();
     render(prev);

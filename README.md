@@ -81,6 +81,18 @@ the color of the cover. Keyboard: Space plays or pauses, Ctrl+Right/Left skips, 
 5 seconds, Ctrl+Up/Down changes the volume, and / or Ctrl+K jumps to search (the full list is at the
 bottom of Settings).
 
+**Shuffle, sleep timer and Undo.** The shuffle button is a switch. On: the songs after the one
+playing come in a random order. Off: the queue goes back to its original order and carries on from
+the song that's playing. It stays on until you turn it off (even after a restart), and every device
+shows the same. The moon button (next to Lyrics on a PC, in the full player on a phone) stops the
+music after 5 minutes to an hour and a half, or when the song ends; the last 10 seconds fade out.
+Taking a song out of the queue or a playlist, unliking a song, or clearing the queue shows an
+**Undo** button for a few seconds.
+
+**Search finds your songs first.** Songs you already have (liked, downloaded, your own files and
+your playlists) show above the YouTube Music results, with a tag saying where each one lives. That
+part works with no internet.
+
 **Your Library.** Pin anything to the top and drag pins (or use Move pin up/down) to order them, make
 folders (folders inside folders work, including your own subfolders inside folders that came from
 Spotify; inside a folder its subfolders open and close in place, and Settings > Appearance picks whether
@@ -111,7 +123,7 @@ in the tray.
 ## Hook up Stella
 
 `examples/stella_music.py` is ready to copy into StellaAI. It has `play`, `play_next`, `queue`,
-`pause`, `resume`, `skip`, `previous`, `set_volume` and `now_playing`, plus `TOOLS` (function schemas
+`pause`, `resume`, `skip`, `previous`, `set_volume`, `shuffle`, `sleep_timer` and `now_playing`, plus `TOOLS` (function schemas
 for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 
 ## How it works
