@@ -46,6 +46,9 @@ class Player:
         # shuffle off puts everything back. Only meaningful while shuffle is on.
         self.shuffle: bool = False
         self._keys: list[float] = []
+        # Goes up each time play() starts a new list, so an old Undo of "Clear queue"
+        # can tell the queue was replaced (even when the new list starts on the same song).
+        self._play_gen: int = 0
         # Sleep timer: stop at a time (sleep_at, from time.time()) or when the song ends.
         self.sleep_at: float | None = None
         self.sleep_after_song: bool = False
@@ -170,6 +173,7 @@ class Player:
             order, start = [start] + rest, 0
         self.queue = [tracks[j] for j in order]
         self._keys = [float(j) for j in order]
+        self._play_gen += 1
         self._ensure_output(requester)
         self._start(start)
 
@@ -256,7 +260,7 @@ class Player:
     def clear(self, keep_current: bool = True) -> dict:
         """Empty the queue (keeping the song that's playing). Returns what unclear() needs."""
         undo = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
-                "current_id": self.current.id if self.current else None}
+                "current_id": self.current.id if self.current else None, "gen": self._play_gen}
         if keep_current and self.current:
             self.queue = [self.current]
             self._keys = [self._keys[self.index]]
@@ -270,7 +274,7 @@ class Player:
     def unclear(self, undo: dict) -> None:
         """Undo clear(): the songs come back around the one playing. Songs added since stay."""
         now_id = self.current.id if self.current else None
-        if now_id != undo["current_id"] or self.index > 0:
+        if now_id != undo["current_id"] or self.index > 0 or undo.get("gen", self._play_gen) != self._play_gen:
             raise ValueError("The queue changed since then, so it can't be put back")
         kept = 1 if self.current else 0  # the song that stayed (it's in the saved queue already)
         self.queue = list(undo["queue"]) + self.queue[kept:]  # plus anything added since
