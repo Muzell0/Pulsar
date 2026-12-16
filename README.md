@@ -92,7 +92,8 @@ the song that's playing. It stays on until you turn it off (even after a restart
 shows the same. The moon button (next to Lyrics on a PC, in the full player on a phone) stops the
 music after 5 minutes to an hour and a half, or when the song ends; the last 10 seconds fade out.
 Taking a song out of the queue or a playlist, unliking a song, or clearing the queue shows an
-**Undo** button for a few seconds.
+**Undo** button for a few seconds. **Save** at the top of the queue turns the whole queue, in the order it plays, into a new
+playlist in Your Library (a song that's in the queue twice is saved once).
 
 **Find and sort inside a list.** Liked Songs, playlists, Downloads and Local files have a **Find in
 this list** box (case and accents don't matter, every word has to match) and a **Sort** button: the

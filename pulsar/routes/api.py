@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -175,6 +176,11 @@ class CrossfadeBody(BaseModel):
     seconds: float  # 0 = off (gapless), up to 12
 
 
+class SaveQueueBody(BaseModel):
+    name: str = Field(default="", max_length=200)
+    upcoming: bool = False  # True: only the song playing and what comes after it
+
+
 class ReportBody(BaseModel):
     position: float
     playing: bool
@@ -240,6 +246,23 @@ async def clear(request: Request):
     p = _state(request).player
     before = p.clear()
     return {**_ack(request), "undo": _state(request).undo.add(lambda: p.unclear(before))}
+
+
+@router.post("/player/save-queue")
+async def save_queue(request: Request, body: SaveQueueBody | None = None):
+    """Save the queue, in the order it plays, as a new playlist in Your Library."""
+    body = body or SaveQueueBody()
+    p = _state(request).player
+    tracks = list(p.queue)
+    if body.upcoming and p.index > 0:
+        tracks = tracks[p.index:]
+    seen: set[str] = set()  # the same song twice in a queue is usually an accident
+    tracks = [t for t in tracks if not (t.id in seen or seen.add(t.id))]
+    if not tracks:
+        raise HTTPException(400, "The queue is empty")
+    name = body.name.strip() or time.strftime("Queue, %b %d").replace(" 0", " ")
+    pid = _state(request).db.create_playlist(name, tracks=tracks)
+    return {"id": pid, "name": name, "count": len(tracks)}
 
 
 @router.post("/player/shuffle")
