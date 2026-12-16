@@ -94,6 +94,12 @@ music after 5 minutes to an hour and a half, or when the song ends; the last 10 
 Taking a song out of the queue or a playlist, unliking a song, or clearing the queue shows an
 **Undo** button for a few seconds.
 
+**Find and sort inside a list.** Liked Songs, playlists, Downloads and Local files have a **Find in
+this list** box (case and accents don't matter, every word has to match) and a **Sort** button: the
+list's own order, Title, Artist, Album, Date added or Duration. Pick the same sort again to reverse
+it. Each page remembers its sort, and Play and Shuffle follow what you see. While a playlist is
+sorted or filtered, dragging to reorder is off.
+
 **Search finds your songs first.** Songs you already have (liked, downloaded, your own files and
 your playlists) show above the YouTube Music results, with a tag saying where each one lives. That
 part works with no internet.
