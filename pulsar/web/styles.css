@@ -298,6 +298,13 @@ h1.page-title, .greeting { font: var(--display-weight) 30px/1.15 var(--display);
 .big-play:hover { transform: scale(1.04); filter: brightness(1.08); }
 .actions .icon-btn { width: 40px; height: 40px; }
 .actions .icon-btn svg { width: 28px; height: 28px; }
+.list-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; position: relative; min-width: 0; }
+.list-find-icon { width: 16px; height: 16px; color: var(--haze); position: absolute; left: 10px; pointer-events: none; }
+.list-find {
+  width: 190px; max-width: 40vw; padding: 7px 10px 7px 32px; border-radius: 6px; border: 0; font-size: 14px;
+  background: color-mix(in srgb, var(--star) 7%, transparent); color: var(--star);
+}
+.list-find:hover, .list-find:focus { background: var(--deep); outline: none; }
 .icon-btn.on { color: var(--beam); }
 
 h2.shelf-title { font: var(--display-weight) 24px/1.2 var(--display); letter-spacing: -.02em; margin: 30px 0 10px; }
@@ -781,4 +788,11 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .card .card-play, .lyric { transition: none; }
   .np { transition: none !important; }
   .eq b, .skeleton i { animation: none; }
+}
+
+/* Phones: Find in this list gets its own line under the play buttons. */
+@media (max-width: 720px) {
+  .actions { flex-wrap: wrap; row-gap: 12px; }
+  .list-tools { flex-basis: 100%; margin-left: 0; }
+  .list-find { flex: 1; width: auto; max-width: none; }
 }
