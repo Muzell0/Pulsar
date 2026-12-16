@@ -261,6 +261,16 @@ $("#q-clear").addEventListener("click", async () => {
   const r = await attempt(() => post("/api/player/clear"));
   if (r) undoToast("Cleared the queue", r.undo);
 });
+$("#q-save").addEventListener("click", async () => {
+  if (!state?.queue?.length) return;
+  const day = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const name = await ask({ title: "Save the queue as a playlist", text: "Every song in the queue, in the order it plays.", value: `Queue, ${day}`, ok: "Save" });
+  if (!name) return;
+  const r = await attempt(() => post("/api/player/save-queue", { name }));
+  if (!r) return;
+  await store.refreshLibrary();
+  toast(`Saved ${r.count === 1 ? "1 song" : `${r.count.toLocaleString()} songs`} to ${r.name}`, { action: "Open", run: () => (location.hash = `#/playlist/${r.id}`) });
+});
 $("#np-like").addEventListener("click", () => store.toggleLike(state?.current));
 $("#bar-like").addEventListener("click", () => store.toggleLike(state?.current));
 $("#np-more").addEventListener("click", (e) => trackMenu(e.currentTarget, state?.current));
@@ -394,6 +404,7 @@ function renderQueue() {
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
   $("#q-clear").hidden = s.queue.length - Math.max(s.index, 0) < 2; // nothing after this song: nothing to clear
+  $("#q-save").hidden = !s.queue.length;
   if (!s.queue.length) { queueEl.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
   const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>` : i === s.index + 1 ? `<li class="q-label">${s.shuffle ? "Next up, shuffled" : "Next up"}</li>` : "");
   const from = Math.max(0, s.index - QUEUE_BEHIND), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
