@@ -4,7 +4,7 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art,
+  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
 import { enableSwipe } from "./swipe.js";
@@ -12,6 +12,7 @@ import * as store from "./store.js";
 import * as lib from "./library.js";
 import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
+import { SORTS, view as listView, isPlain } from "./listview.js";
 
 let ctx;            // { play, trackMenu, enqueue, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
@@ -51,7 +52,9 @@ function warm(t) {
 class TrackList {
   constructor(el, tracks, opts = {}) {
     this.el = el;
-    this.tracks = tracks;
+    this.all = tracks;        // every song, in the list's own order
+    this.idx = tracks.map((_, i) => i); // what's shown: indexes into this.all
+    this.tracks = tracks;     // what's shown, in the order shown (Play follows this)
     this.opts = opts;
     el.classList.add("tracks");
     this.render();
@@ -81,13 +84,23 @@ class TrackList {
     mounted.push(this);
   }
 
+  // Find and sort: show some of the songs, or all of them in another order.
+  setView(opts) {
+    this.idx = listView(this.all, opts);
+    this.tracks = this.idx.map((i) => this.all[i]);
+    this.plain = isPlain(this.idx, this.all.length);
+    this.render();
+  }
+
   render() {
     if (!this.tracks.length) {
-      this.el.innerHTML = `<p class="empty">${this.opts.empty ?? "Nothing here yet."}</p>`;
+      this.el.innerHTML = this.all.length
+        ? `<p class="empty">No songs here match that. Try fewer words.</p>`
+        : `<p class="empty">${this.opts.empty ?? "Nothing here yet."}</p>`;
       return;
     }
     this.el.innerHTML = trackRowsHTML(this.tracks, {
-      currentId: ctx.currentId(), liked: store.liked, saved: store.saved, draggable: !!this.opts.onMove,
+      currentId: ctx.currentId(), liked: store.liked, saved: store.saved, draggable: !!this.opts.onMove && this.plain !== false,
       added: !!this.opts.added, addedBy: this.opts.addedBy ?? null,
     });
     this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
@@ -109,7 +122,7 @@ class TrackList {
   menu(anchor, i, at) {
     ctx.trackMenu(anchor, this.tracks[i], {
       at,
-      extra: this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(i) }] : [],
+      extra: this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(this.idx[i]) }] : [],
     });
   }
 
@@ -128,7 +141,7 @@ class TrackList {
     let from = null;
     this.el.addEventListener("dragstart", (e) => {
       const row = e.target.closest(".row");
-      if (!row) return;
+      if (!row || this.plain === false) return; // sorted or filtered: there's no spot to drop into
       from = Number(row.dataset.i);
       e.dataTransfer.effectAllowed = "move";
     });
@@ -153,6 +166,44 @@ class TrackList {
   }
 }
 
+// "Find in this list" box and Sort button, at the right of the action row.
+function listToolsHTML() {
+  return `<div class="list-tools">
+    <svg class="list-find-icon" aria-hidden="true"><use href="#i-search"/></svg>
+    <input class="list-find" type="search" placeholder="Find in this list" aria-label="Find in this list">
+    <button class="lib-sort list-sort" aria-haspopup="menu"><span>Custom order</span><svg><use href="#i-list"/></svg></button>
+  </div>`;
+}
+
+// Wires the box and button to a TrackList. `key` remembers the sort for this page;
+// `sorts` is which of SORTS make sense here, the first being the list's own order.
+function wireListTools(root, list, key, { sorts = ["custom", "title", "artist", "album", "duration"], customName } = {}) {
+  const box = root.querySelector(".list-find");
+  const btn = root.querySelector(".list-sort");
+  if (!box || !btn) return;
+  const names = { ...SORTS, ...(customName ? { custom: customName } : {}) };
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(`pulsar.sort.${key}`) || "null"); } catch { return null; } })();
+  const st = { q: "", sort: sorts.includes(saved?.sort) ? saved.sort : sorts[0], desc: !!saved?.desc };
+  const apply = () => {
+    $("span", btn).textContent = names[st.sort] + (st.sort !== "custom" && st.desc ? ", reversed" : "");
+    list.setView(st);
+  };
+  let timer;
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { st.q = box.value; apply(); }, 120); });
+  box.addEventListener("keydown", (e) => { if (e.key === "Escape" && box.value) { e.stopPropagation(); box.value = ""; st.q = ""; apply(); } });
+  btn.addEventListener("click", () => openMenu(btn, [
+    { label: "Sort by" },
+    ...sorts.map((k) => ({ text: names[k], checked: st.sort === k, run: () => {
+      st.desc = st.sort === k ? !st.desc : k === "added"; // same choice again flips it; newest first for dates
+      st.sort = k;
+      try { localStorage.setItem(`pulsar.sort.${key}`, JSON.stringify({ sort: st.sort, desc: st.desc })); } catch {}
+      apply();
+    } })),
+  ]));
+  if (st.sort !== sorts[0] || st.desc) apply();
+  else $("span", btn).textContent = names[st.sort];
+}
+
 // Hero header + action row shared by playlists, albums, Liked Songs, etc.
 function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = false, tint }) {
   return `<header class="hero"${tint ? ` style="--tint:${tint}"` : ""}>
@@ -166,13 +217,14 @@ function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = fal
   </header>`;
 }
 
-function actionsHTML({ save = false, saved = false, download = true, more = false } = {}) {
+function actionsHTML({ save = false, saved = false, download = true, more = false, tools = false } = {}) {
   return `<div class="actions">
     <button class="big-play" data-act="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
     <button class="icon-btn" data-act="shuffle" aria-label="Shuffle play" title="Shuffle play"><svg><use href="#i-shuffle"/></svg></button>
     ${save ? `<button class="icon-btn${saved ? " on" : ""}" data-act="save" aria-label="Save to Your Library" title="Save to Your Library"><svg><use href="#i-plus"/></svg></button>` : ""}
     ${download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
     ${more ? `<button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>` : ""}
+    ${tools ? listToolsHTML() : ""}
   </div>`;
 }
 
@@ -401,9 +453,10 @@ const PAGES = {
     store.absorb(tracks);
     lib.touch("liked");
     main.innerHTML = heroHTML({ kind: "Playlist", title: "Liked Songs", coverHtml: coverHTML(null, { kind: "liked" }), meta: `${plural(tracks.length, "song")}${totalTime(tracks) ? `, ${totalTime(tracks)}` : ""}`, tint: "#5b3cc4" })
-      + actionsHTML({ more: true }) + `<div id="list"></div>`;
-    new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
-    wireActions(main, () => tracks, { "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => x.text !== "Play")) });
+      + actionsHTML({ more: true, tools: true }) + `<div id="list"></div>`;
+    const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
+    wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Recently added" });
+    wireActions(main, () => list.tracks, { "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => x.text !== "Play")) });
   },
 
   async stats(main, arg, alive) {
@@ -442,9 +495,10 @@ const PAGES = {
     if (!alive()) return;
     store.absorb(tracks);
     main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}. These play without internet.`, tint: "#1d6f7d" })
-      + actionsHTML({ download: false }) + `<div id="list"></div>`;
-    new TrackList($("#list"), tracks, { empty: "Download songs, albums or playlists with the download button and they'll play offline." });
-    wireActions(main, () => tracks);
+      + actionsHTML({ download: false, tools: true }) + `<div id="list"></div>`;
+    const list = new TrackList($("#list"), tracks, { empty: "Download songs, albums or playlists with the download button and they'll play offline." });
+    wireListTools(main, list, "downloads", { customName: "Recently downloaded" });
+    wireActions(main, () => list.tracks);
   },
 
   async local(main, _, alive) {
@@ -452,9 +506,10 @@ const PAGES = {
     if (!alive()) return;
     store.absorb(tracks);
     main.innerHTML = heroHTML({ kind: "Your files", title: "Local files", coverHtml: coverHTML(null, { kind: "local" }), meta: plural(total, "song") })
-      + actionsHTML({ download: false, more: true }) + `<div id="list"></div>`;
-    new TrackList($("#list"), tracks, { empty: "Add your music folders to <b>music_dirs</b> in pulsar.toml, then choose Rescan folders from the menu." });
-    wireActions(main, () => tracks, {
+      + actionsHTML({ download: false, more: true, tools: true }) + `<div id="list"></div>`;
+    const list = new TrackList($("#list"), tracks, { empty: "Add your music folders to <b>music_dirs</b> in pulsar.toml, then choose Rescan folders from the menu." });
+    wireListTools(main, list, "local", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Folder order" });
+    wireActions(main, () => list.tracks, {
       "page-more": (b) => ctx.menu(b, [{ text: "Rescan folders", icon: "i-folder", run: async () => {
         const r = await attempt(() => post("/api/library/rescan"));
         if (r) { toast(`Found ${plural(r.total, "song")}`); store.refreshLibrary(); ctx.go(); }
@@ -484,8 +539,9 @@ const PAGES = {
       kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
       meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", "),
-    }) + actionsHTML({ more: true }) + `<div id="list"></div>`;
+    }) + actionsHTML({ more: true, tools: !waiting }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
+    let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
     const cols = { added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative ? nameOf : null };
     if (waiting) {
@@ -495,7 +551,7 @@ const PAGES = {
       $("#load-again")?.addEventListener("click", async () => { await attempt(() => post(`/api/spotify/load/${id}`)); reload(); });
       if (!p.spotify_load_error) setTimeout(() => alive() && reload(), 1500);
     } else {
-      new TrackList($("#list"), p.tracks, synced ? {
+      list = new TrackList($("#list"), p.tracks, synced ? {
         ...cols, empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
       } : {
         ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
@@ -507,6 +563,7 @@ const PAGES = {
         },
         onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
       });
+      wireListTools(main, list, `playlist.${id}`, { sorts: ["custom", "title", "artist", "album", ...(cols.added ? ["added"] : []), "duration"] });
     }
     const rename = async () => {
       const name = await ask({ title: "Rename playlist", value: p.name });
@@ -516,7 +573,7 @@ const PAGES = {
     const queueAll = { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) };
     const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
     const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
-    wireActions(main, () => p.tracks, {
+    wireActions(main, () => list?.tracks ?? p.tracks, {
       "page-more": (b) => ctx.menu(b, synced ? [
         ...organise(),
         { sep: true },
