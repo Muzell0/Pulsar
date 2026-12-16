@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import re
+import time
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -301,6 +302,21 @@ def remove_download(track_id: str, request: Request):
 
 
 # ---- browse ------------------------------------------------------------------------
+STATS_RANGES = {"month": 28, "half": 182, "all": 0}  # days back; 0 is all time
+
+
+@router.get("/stats")
+def listening_stats(request: Request, range: str = "month"):
+    """Your listening: plays, about how many minutes, and your most played songs and artists."""
+    days = STATS_RANGES.get(range, 28)
+    since = time.time() - days * 86400 if days else 0
+    stats = _st(request).db.listening_stats(since)
+    decorated = _decorate(request, stats["top_tracks"])
+    for d, t in zip(decorated, stats["top_tracks"]):
+        d["plays"] = t["plays"]
+    return {**stats, "top_tracks": decorated, "range": range if range in STATS_RANGES else "month"}
+
+
 @router.get("/home")
 @_source_errors
 async def home(request: Request):

@@ -94,6 +94,11 @@ music after 5 minutes to an hour and a half, or when the song ends; the last 10 
 Taking a song out of the queue or a playlist, unliking a song, or clearing the queue shows an
 **Undo** button for a few seconds.
 
+**Your stats.** **Your stats** (next to Recently played on Home, and at the top of Your Library)
+shows how much you listened in the last 4 weeks, 6 months or all time, with your top artists and top
+songs. Play or shuffle your top songs from there. It counts every play on any device; minutes count
+each play as the whole song.
+
 **Search finds your songs first.** Songs you already have (liked, downloaded, your own files and
 your playlists) show above the YouTube Music results, with a tag saying where each one lives. That
 part works with no internet.

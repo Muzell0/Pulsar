@@ -301,6 +301,12 @@ h1.page-title, .greeting { font: var(--display-weight) 30px/1.15 var(--display);
 .icon-btn.on { color: var(--beam); }
 
 h2.shelf-title { font: var(--display-weight) 24px/1.2 var(--display); letter-spacing: -.02em; margin: 30px 0 10px; }
+.shelf-more { font: 600 13px/1 var(--body); letter-spacing: 0; color: var(--haze); margin-left: 10px; vertical-align: middle; }
+.shelf-more:hover { color: var(--star); text-decoration: underline; }
+.stats-chips { position: static; background: none; }
+.stats-page { padding-top: 0; padding-bottom: 0; }
+.stats-page .shelf-title:first-child { margin-top: 8px; }
+.stats-note { font-size: 13px; padding: 18px 24px 40px; }
 h2.shelf-title:first-child { margin-top: 4px; }
 
 /* ---------- track list ---------- */
