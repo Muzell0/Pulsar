@@ -337,6 +337,49 @@ class Database:
         return [Track.model_validate_json(r["track"]) for r in rows]
 
 
+    def listening_stats(self, since: float = 0, top: int = 25) -> dict:
+        """What you played since `since` (a Unix time, 0 for always): totals, top songs, top artists.
+
+        History notes when a song starts, not how long it played, so minutes count each play as
+        the whole song (capped at 15 minutes, so an hour-long mix left on once doesn't take over).
+        """
+        with self.conn() as c:
+            rows = c.execute(
+                "SELECT id, track FROM history WHERE played_at >= ? ORDER BY rowid", (since,)
+            ).fetchall()
+        plays: dict[str, int] = {}
+        tracks: dict[str, Track] = {}
+        seconds = 0.0
+        artist_plays: dict[str, int] = {}
+        artist_info: dict[str, dict] = {}
+        for r in rows:
+            t = Track.model_validate_json(r["track"])
+            tracks[r["id"]] = t  # newest copy wins: freshest cover and title
+            plays[r["id"]] = plays.get(r["id"], 0) + 1
+            seconds += min(t.duration or 0, 900)
+            for i, name in enumerate(t.artists[:3]):
+                key = name.strip().lower()
+                if not key:
+                    continue
+                artist_plays[key] = artist_plays.get(key, 0) + 1
+                info = artist_info.setdefault(key, {"name": name.strip(), "artist_id": None, "cover": None})
+                if i == 0 and t.artist_id:
+                    info["artist_id"] = t.artist_id
+                if not info["cover"] and t.cover:
+                    info["cover"] = t.cover
+        last_seen = {tid: n for n, tid in enumerate(tracks)}  # ties: played more recently first
+        top_ids = sorted(plays, key=lambda tid: (-plays[tid], -last_seen[tid]))[:top]
+        top_artists = sorted(artist_plays, key=lambda k: (-artist_plays[k], artist_info[k]["name"].lower()))[:top]
+        return {
+            "plays": len(rows),
+            "songs": len(plays),
+            "artists": len(artist_plays),
+            "minutes": round(seconds / 60),
+            "top_tracks": [{**tracks[tid].model_dump(), "plays": plays[tid]} for tid in top_ids],
+            "top_artists": [{**artist_info[k], "plays": artist_plays[k]} for k in top_artists],
+        }
+
+
     # ---- playlists -----------------------------------------------------------
     def create_playlist(self, name: str, description: str = "", origin: str = "pulsar",
                         origin_url: str | None = None, tracks: list[Track] | None = None) -> str:

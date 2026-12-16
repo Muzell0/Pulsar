@@ -101,6 +101,11 @@ list's own order, Title, Artist, Album, Date added or Duration. Pick the same so
 it. Each page remembers its sort, and Play and Shuffle follow what you see. While a playlist is
 sorted or filtered, dragging to reorder is off.
 
+**Your stats.** **Your stats** (next to Recently played on Home, and at the top of Your Library)
+shows how much you listened in the last 4 weeks, 6 months or all time, with your top artists and top
+songs. Play or shuffle your top songs from there. It counts every play on any device; minutes count
+each play as the whole song.
+
 **Search finds your songs first.** Songs you already have (liked, downloaded, your own files and
 your playlists) show above the YouTube Music results, with a tag saying where each one lives. That
 part works with no internet.

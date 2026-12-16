@@ -340,7 +340,7 @@ const PAGES = {
     main.innerHTML = `<div class="page">
       <h1 class="greeting">${greeting()}</h1>
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
-      ${shelfHTML("Recently played", recentCards)}
+      ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
       ${data.error ? `<p class="empty" style="padding-left:0">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
       ${!recentCards.length && !sections.length && !data.error ? `<p class="empty" style="padding-left:0">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
@@ -377,6 +377,7 @@ const PAGES = {
       <div class="lib-page-head">
         <h1 class="page-title">Your Library</h1>
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
+        <a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/import">Import</a>
       </div>
       <div class="lib-chips" data-chips></div>
@@ -456,6 +457,37 @@ const PAGES = {
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
     wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Recently added" });
     wireActions(main, () => list.tracks, { "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => x.text !== "Play")) });
+  },
+
+  async stats(main, arg, alive) {
+    const range = ["month", "half", "all"].includes(arg) ? arg : "month";
+    const data = await api(`/api/stats?range=${range}`);
+    if (!alive()) return;
+    store.absorb(data.top_tracks);
+    const RANGES = [["month", "Last 4 weeks"], ["half", "Last 6 months"], ["all", "All time"]];
+    const hours = data.minutes >= 120 ? `about ${Math.round(data.minutes / 60).toLocaleString()} hours` : `about ${plural(data.minutes, "minute")}`;
+    const meta = data.plays
+      ? `${plural(data.plays, "play")}, ${plural(data.songs, "song")} and ${plural(data.artists, "artist")}, ${hours}`
+      : "Nothing played in this time yet";
+    const artistCards = data.top_artists.slice(0, 12).map((a) => ({
+      type: "artist", id: a.artist_id, title: a.name, subtitle: plural(a.plays, "play"), cover: a.cover,
+    }));
+    const cardsHtml = artistCards.map((c, i) => {
+      const html = cardHTML(c, i);
+      return c.id ? html : html.replace(/ data-href="[^"]*"/, ""); // no artist page to open
+    }).join("");
+    main.innerHTML = heroHTML({ kind: "Your listening", title: "Your stats", coverHtml: coverHTML(data.top_tracks.slice(0, 4).map((t) => t.cover)), meta: esc(meta) })
+      + `<div class="chips stats-chips" role="group" aria-label="Time range">${RANGES.map(([k, label]) =>
+        `<a class="chip" href="#/stats/${k}" aria-pressed="${k === range}">${label}</a>`).join("")}</div>`
+      + (data.plays ? actionsHTML({ download: false }) : "")
+      + `<div class="page stats-page">
+          ${artistCards.length ? `<h2 class="shelf-title">Top artists</h2><div class="grid-cards">${cardsHtml}</div>` : ""}
+          ${data.top_tracks.length ? `<h2 class="shelf-title">Top songs</h2>` : ""}
+        </div><div id="list"></div>
+        <p class="empty stats-note">Counted from what Pulsar played on any of your devices. Minutes count each play as the whole song.</p>`;
+    wireCards(main, [artistCards]);
+    new TrackList($("#list"), data.top_tracks, { empty: "Play some songs and your most played ones show up here." });
+    if (data.plays) wireActions(main, () => data.top_tracks);
   },
 
   async downloads(main, _, alive) {
