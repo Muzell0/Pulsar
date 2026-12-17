@@ -54,7 +54,28 @@ def _already_running(url: str) -> bool:
         return False
 
 
+def _dpi_aware() -> None:
+    """Make Windows draw the title bar at the screen's real scale.
+
+    pywebview asks for "system" DPI awareness, which sizes the title bar for the
+    scale Windows had when you signed in (or your main screen's). The page itself
+    is drawn by WebView2 at the right scale, so on a 150-200% screen the title
+    bar came out tiny next to it. Per-monitor v2 has Windows scale the title bar,
+    buttons and borders to whichever screen the window is on. It has to be set
+    before any window exists; pywebview's own call afterwards is then ignored.
+    """
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except Exception as e:  # Windows older than 10 (1703)
+        log.debug("Couldn't turn on per-monitor DPI: %s", e)
+
+
 def main() -> None:
+    _dpi_aware()
     import webview  # pywebview
 
     settings = load_settings()

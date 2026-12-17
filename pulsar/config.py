@@ -13,6 +13,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+COOKIE_BROWSERS = ("firefox", "chrome", "edge", "brave", "opera", "vivaldi")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FROZEN = bool(getattr(sys, "frozen", False))  # running as the packaged app
 
@@ -43,6 +44,9 @@ class Settings:
     auto_update: bool = False
     # Play songs that came from Spotify in the Spotify app (Pulsar becomes the remote).
     spotify_playback: bool = False
+    # A browser to borrow your YouTube sign-in from, for when YouTube asks to
+    # "confirm you're not a bot". "" means off.
+    youtube_cookies: str = ""
     # The file these settings came from (and get saved back to).
     path: Path | None = None
 
@@ -110,6 +114,9 @@ def load_settings(path: Path | None = None) -> Settings:
         s.auto_update = bool(raw["auto_update"])
     if "spotify_playback" in raw:
         s.spotify_playback = bool(raw["spotify_playback"])
+    if "youtube_cookies" in raw:
+        b = str(raw["youtube_cookies"]).lower().strip()
+        s.youtube_cookies = b if b in COOKIE_BROWSERS else ""
     return s
 
 
@@ -132,6 +139,7 @@ def save_settings(s: Settings) -> Path:
         f"spotify_client_id = {q(s.spotify_client_id)}",
         f"auto_update = {'true' if s.auto_update else 'false'}",
         f"spotify_playback = {'true' if s.spotify_playback else 'false'}",
+        f"youtube_cookies = {q(s.youtube_cookies)}",
         f"data_dir = {q(s.data_dir)}",
         "",
     ]

@@ -54,6 +54,36 @@ def ffmpeg_path() -> str | None:
         return shutil.which("ffmpeg")
 
 
+# Browser to read the YouTube sign-in from (Settings > YouTube sign-in). "" is off.
+_cookies_browser = ""
+
+
+def set_cookies_browser(name: str) -> None:
+    global _cookies_browser
+    _cookies_browser = name or ""
+
+
+def cookies_browser() -> str:
+    return _cookies_browser
+
+
+def check_cookies(browser: str) -> tuple[bool, str]:
+    """Can yt-dlp read a YouTube sign-in from this browser? Says what it found, for the UI."""
+    try:
+        from yt_dlp.cookies import extract_cookies_from_browser
+
+        jar = extract_cookies_from_browser(browser)
+    except Exception as e:
+        text = str(e).replace("ERROR: ", "").strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        if browser in ("chrome", "edge", "brave", "opera", "vivaldi") and ("decrypt" in text.lower() or "copy" in text.lower()):
+            text += ". Chrome-based browsers lock their cookies while open on Windows; Firefox works best"
+        return False, f"Couldn't read {browser.title()}'s cookies: {text[:200]}"
+    names = {c.name for c in jar if c.domain.endswith("youtube.com")}
+    if not names & {"LOGIN_INFO", "SID", "__Secure-3PSID", "__Secure-1PSID"}:
+        return False, f"{browser.title()} isn't signed in to YouTube. Sign in at youtube.com in {browser.title()}, close it, then try again."
+    return True, f"Found your YouTube sign-in in {browser.title()}."
+
+
 def ydl_base_options() -> dict:
     """Options every yt-dlp call in Pulsar shares."""
     runtimes: dict = {}
@@ -70,6 +100,8 @@ def ydl_base_options() -> dict:
     }
     if ff := ffmpeg_path():
         opts["ffmpeg_location"] = ff
+    if _cookies_browser:
+        opts["cookiesfrombrowser"] = (_cookies_browser,)
     return opts
 
 

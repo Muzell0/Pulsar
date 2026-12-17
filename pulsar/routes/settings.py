@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from ..config import save_settings
+from ..config import COOKIE_BROWSERS, save_settings
 from ..sources import local, tools
 from ..sources.youtube import FORMATS
 from ..whisper import MODELS
@@ -79,6 +79,7 @@ def get_settings(request: Request):
         "audio_quality": st.audio_quality,
         "whisper_model": st.whisper_model,
         "auto_update": st.auto_update,
+        "youtube_cookies": st.youtube_cookies,
         "whisper_installed": request.app.state.whisper._installed,
         "share": st.shared,
         "port": st.port,
@@ -98,6 +99,7 @@ class SettingsIn(BaseModel):
     audio_quality: str | None = None
     whisper_model: str | None = None
     auto_update: bool | None = None
+    youtube_cookies: str | None = None
     share: bool | None = None
     new_token: bool = False
 
@@ -132,6 +134,20 @@ async def put_settings(body: SettingsIn, request: Request):
     if body.auto_update is not None:
         st.auto_update = body.auto_update
 
+    cookies_msg = None
+    if body.youtube_cookies is not None:
+        b = body.youtube_cookies.lower().strip()
+        if b and b not in COOKIE_BROWSERS:
+            raise HTTPException(400, "Pick Firefox, Chrome, Edge, Brave, Opera or Vivaldi")
+        if b:
+            ok, cookies_msg = await asyncio.to_thread(tools.check_cookies, b)
+            if not ok:
+                raise HTTPException(400, cookies_msg)
+        st.youtube_cookies = b
+        tools.set_cookies_browser(b)
+        if hasattr(app.youtube, "_cache"):
+            app.youtube._cache.clear()  # resolve again, this time signed in
+
     if body.share is not None:
         st.host = "0.0.0.0" if body.share else "127.0.0.1"
     if (st.shared and not st.token) or body.new_token:
@@ -140,7 +156,7 @@ async def put_settings(body: SettingsIn, request: Request):
     save_settings(st)
     # Only switching between "this computer only" and "other devices too" needs a restart.
     restart = st.shared != (app.listening_on == "shared")
-    return {"ok": True, "restart_needed": restart}
+    return {"ok": True, "restart_needed": restart, "message": cookies_msg}
 
 
 @router.get("/pair.svg")

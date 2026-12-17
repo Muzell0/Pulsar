@@ -223,6 +223,12 @@ async function songFailed() {
     } catch { reason = "Pulsar didn't answer"; }
   }
   failuresInARow += 1;
+  if (/not a bot/.test(reason)) { // every song would fail the same way, so stop instead of skipping
+    await post("/api/player/pause").catch(() => {});
+    toast(`Couldn't play ${t?.title ?? "that song"}: ${reason}.`);
+    failuresInARow = 0;
+    return;
+  }
   if (failuresInARow >= 3) {
     await post("/api/player/pause").catch(() => {});
     toast(`3 songs in a row wouldn't play${reason ? ` (${reason})` : ""}. Open Settings > Troubleshooting and run Test YouTube.`);
