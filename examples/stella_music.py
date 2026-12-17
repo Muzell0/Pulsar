@@ -86,6 +86,38 @@ def sleep_timer(minutes: float = 0, end_of_song: bool = False) -> str:
     return f"I'll stop the music in {minutes:g} minutes." if minutes else "Sleep timer off."
 
 
+def new_releases() -> str:
+    """What's new from the artists you follow in Pulsar."""
+    try:
+        data = _client.get("/api/releases").json()
+    except httpx.ConnectError:
+        return "Pulsar isn't running."
+    fresh = [r for r in data.get("releases", []) if r.get("new")][:3]
+    if not data.get("artists"):
+        return "You're not following any artists yet. Open an artist in Pulsar and press Follow."
+    if not fresh:
+        return "Nothing new from the artists you follow."
+    parts = [f"{r['title']}, a {(r.get('kind') or 'release').lower()} from {r['artist']}" for r in fresh]
+    return "New: " + "; ".join(parts) + "."
+
+
+def set_alarm(time: str = "", on: bool = True) -> str:
+    """Wake up to music. time like "07:30" (24-hour). on=False turns the alarm off."""
+    body = {"on": bool(on)}
+    if time:
+        body["time"] = time
+    try:
+        r = _client.put("/api/alarm", json=body)
+    except httpx.ConnectError:
+        return "Pulsar isn't running."
+    if r.status_code >= 400:
+        return "I couldn't set that alarm. Give me a time like 07:30."
+    a = r.json()
+    if not a.get("on"):
+        return "Alarm off."
+    return f"Alarm set for {a['time']}." if a.get("next") else f"Alarm set for {a['time']}, but no days are picked in Pulsar's Settings."
+
+
 def now_playing() -> str:
     try:
         return _client.get("/api/now-playing").json()["say"]
@@ -123,6 +155,13 @@ TOOLS = [
             "minutes": {"type": "number", "description": "Minutes until the music stops"},
             "end_of_song": {"type": "boolean", "description": "Stop when the current song ends instead"}}}}},
     {"type": "function", "function": {"name": "now_playing", "description": "Say what's playing.", "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {"name": "new_releases", "description": "Say what's new from the artists the user follows.", "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "set_alarm", "description": "Set or turn off the music alarm clock.",
+        "parameters": {"type": "object", "properties": {
+            "time": {"type": "string", "description": "24-hour time like 07:30"},
+            "on": {"type": "boolean", "description": "false turns the alarm off"}}}}},
 ]
 
-FUNCTIONS = {f.__name__: f for f in (play, play_next, queue, pause, resume, skip, previous, set_volume, shuffle, sleep_timer, now_playing)}
+FUNCTIONS = {f.__name__: f for f in (play, play_next, queue, pause, resume, skip, previous, set_volume, shuffle, sleep_timer,
+                                     now_playing, new_releases, set_alarm)}

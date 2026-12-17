@@ -484,6 +484,12 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .eq-band input[type="range"]::-moz-range-thumb { opacity: 1; }
 .eq-db { color: var(--star); font-weight: 600; min-height: 1.2em; }
 .eq-hz { opacity: .7; }
+.alarm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 20px; margin: 16px 0 8px; max-width: 640px; }
+.alarm-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.alarm-grid input[type="time"], .alarm-grid select { font: inherit; font-size: 15px; color: var(--star); background: var(--night); border: 1px solid color-mix(in srgb, var(--star) 20%, transparent); border-radius: 8px; padding: 8px 10px; color-scheme: dark; }
+.alarm-grid input[type="range"] { flex: none; width: 100%; margin-top: 10px; }
+.hidden-list { list-style: none; padding: 0; margin: 10px 0 0; max-width: 560px; }
+.hidden-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .crossfade-row[hidden] { display: none; }
 .crossfade-secs { min-width: 9ch; color: var(--star); font-weight: 600; font-variant-numeric: tabular-nums; }
 .block textarea { width: 100%; min-height: 96px; padding: 11px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--night); resize: vertical; font-size: 14px; margin-bottom: 12px; }

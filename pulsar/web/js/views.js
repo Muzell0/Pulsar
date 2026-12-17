@@ -789,6 +789,8 @@ PAGES.settings = async function settings(main, arg, alive) {
     </section>
     ${playbackHTML(ctx.crossfade(), ctx.normalize())}
     ${eqHTML()}
+    <section class="block" id="alarm-block"><h2>Alarm</h2><div id="alarm-body"><p>Loading…</p></div></section>
+    <section class="block" id="radio-block" hidden><h2>Kept out of radio</h2><div id="radio-body"></div></section>
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
@@ -902,6 +904,8 @@ PAGES.settings = async function settings(main, arg, alive) {
   });
   wirePlayback(main);
   wireEq(main);
+  renderAlarm(alive);
+  renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
@@ -1026,6 +1030,72 @@ function wireEq(main) {
     draw();
   }));
   $("#eq-reset", main).addEventListener("click", () => { eq = saveEq({ ...eq, preset: "flat", gains: presetGains("flat") }); draw(); });
+}
+
+// ---------- alarm clock ----------
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];  // Monday = 0, like the server
+
+async function renderAlarm(alive) {
+  const a = await api("/api/alarm").catch(() => null);
+  const body = $("#alarm-body");
+  if (!a || !alive() || !body) return;
+  const lists = (store.summary.playlists ?? []).filter((p) => p.count !== 0);
+  const next = a.next ? new Date(a.next).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" }) : null;
+  body.innerHTML = `<p>Wake up to your music. At the time you pick, Pulsar plays your songs shuffled on the device that's the speaker, starting quiet and getting louder. Your PC has to be on with Pulsar open (closing the window keeps it running in the tray).</p>
+    <label class="switch"><input type="checkbox" id="alarm-on" ${a.on ? "checked" : ""}>Alarm</label>
+    <div class="alarm-grid">
+      <label>Time <input type="time" id="alarm-time" value="${esc(a.time)}"></label>
+      <label>Play <select id="alarm-source">
+        <option value="liked"${a.source === "liked" ? " selected" : ""}>Liked Songs</option>
+        ${lists.map((p) => `<option value="playlist:${esc(p.id)}"${a.source === `playlist:${p.id}` ? " selected" : ""}>${esc(p.name)}</option>`).join("")}
+      </select></label>
+      <label>Gets louder over <select id="alarm-rise">
+        ${[[0, "Starts at full volume"], [1, "1 minute"], [2, "2 minutes"], [5, "5 minutes"], [10, "10 minutes"]].map(([v, l]) => `<option value="${v}"${Number(a.rise_minutes) === v ? " selected" : ""}>${l}</option>`).join("")}
+      </select></label>
+      <label>Up to <input type="range" id="alarm-volume" min="0.05" max="1" step="0.05" value="${a.volume}" aria-label="Alarm volume" style="--fill:${a.volume * 100}%"></label>
+    </div>
+    <div class="chips alarm-days" style="padding:4px 0 0">${DAY_NAMES.map((d, i) => `<button class="chip" data-day="${i}" aria-pressed="${a.days.includes(i)}">${d}</button>`).join("")}</div>
+    <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
+    <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button></div>`;
+  const save = async (changes, msg) => {
+    const r = await attempt(() => api("/api/alarm", { method: "PUT", body: changes }));
+    if (!r) return;
+    if (msg) toast(msg);
+    renderAlarm(alive);
+  };
+  $("#alarm-on").addEventListener("change", (e) => save({ on: e.target.checked }, e.target.checked ? `Alarm set for ${$("#alarm-time").value}` : "Alarm off"));
+  $("#alarm-time").addEventListener("change", (e) => e.target.value && save({ time: e.target.value }, `Alarm time: ${e.target.value}`));
+  $("#alarm-source").addEventListener("change", (e) => save({ source: e.target.value }));
+  $("#alarm-rise").addEventListener("change", (e) => save({ rise_minutes: Number(e.target.value) }));
+  const vol = $("#alarm-volume");
+  vol.addEventListener("input", () => vol.style.setProperty("--fill", `${vol.value * 100}%`));
+  vol.addEventListener("change", () => save({ volume: Number(vol.value) }));
+  $$("[data-day]", body).forEach((b) => b.addEventListener("click", () => {
+    const d = Number(b.dataset.day);
+    const days = a.days.includes(d) ? a.days.filter((x) => x !== d) : [...a.days, d];
+    save({ days: days.sort() });
+  }));
+  $("#alarm-try").addEventListener("click", async () => {
+    if (await attempt(() => post("/api/alarm/try"))) toast("This is what your alarm sounds like. Pause when you've heard enough.");
+  });
+}
+
+// ---------- songs and artists kept out of radio ----------
+async function renderRadioHidden(alive) {
+  const r = await api("/api/radio-hidden").catch(() => null);
+  const block = $("#radio-block"), body = $("#radio-body");
+  if (!r || !alive() || !block) return;
+  block.hidden = !r.hidden.length;
+  body.innerHTML = `<p>Radio skips these. Add more from a song's menu: <b>Keep out of radio</b>.</p>
+    <ul class="hidden-list">${r.hidden.map((h, i) => `<li><span>${h.kind === "artist" ? "Everything by " : ""}<b>${esc(h.label)}</b></span>
+      <button class="icon-btn" data-unhide="${i}" aria-label="Let radio play ${esc(h.label)} again" title="Let radio play it again"><svg><use href="#i-x"/></svg></button></li>`).join("")}</ul>`;
+  $$("[data-unhide]", body).forEach((b) => b.addEventListener("click", async () => {
+    const h = r.hidden[Number(b.dataset.unhide)];
+    if (await attempt(() => api("/api/radio-hidden", { method: "DELETE", body: { kind: h.kind, key: h.key, label: h.label } }))) {
+      toast(`Radio can play ${h.label} again`);
+      renderRadioHidden(alive);
+    }
+  }));
 }
 
 // ---------- updates ----------

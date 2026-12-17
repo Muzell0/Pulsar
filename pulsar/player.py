@@ -26,6 +26,13 @@ CROSSFADE_MAX = 12.0  # seconds, like Spotify's slider
 # Even out the volume between songs: how loud each song is turned to (LUFS), like Spotify's
 # Quiet / Normal / Loud. The speaker does the turning up and down (web/js/loudness.js).
 NORMALIZE_LEVELS = ("off", "quiet", "normal", "loud")
+# Undo after Play: only offered when the queue you replaced still had this many songs to come.
+UNDO_PLAY_MIN = 3
+# Long tracks (mixes, podcasts, DJ sets) start again where you left off.
+LONG_TRACK = 20 * 60       # seconds
+RESUME_MIN = 30            # less than this in: just start over
+RESUME_TAIL = 60           # within this of the end: it's finished, start over
+RESUME_SAVE_EVERY = 10     # seconds between saving where you are
 
 
 class Client:
@@ -77,6 +84,10 @@ class Player:
         self.external_label: str | None = None  # e.g. "Spotify on ANGELO-PC"
         self.is_liked: Callable[[Track], bool] | None = None  # so every device's heart is right
         self.on_prefs: Callable[[dict], None] | None = None  # saves shuffle/crossfade so they survive a restart
+        # Where you left off in long tracks: looked up when one starts, saved as it plays.
+        self.resume_lookup: Callable[[str], float | None] | None = None
+        self.on_resume_point: Callable[[str, float | None], None] | None = None
+        self._resume_saved: tuple[str, float] | None = None  # (track id, when it was last saved)
 
     # ---- read side ---------------------------------------------------------
     @property
@@ -208,6 +219,30 @@ class Player:
         self._play_gen += 1
         self._ensure_output(requester)
         self._start(start)
+
+    def replace_snapshot(self, new_tracks: list[Track]) -> dict | None:
+        """Before play() replaces the queue: what's needed to put it back, when that's worth
+        offering (a queue with songs still to come, being swapped for different songs)."""
+        if self.current is None or len(self.queue) - self.index - 1 < UNDO_PLAY_MIN:
+            return None
+        if {t.id for t in new_tracks} == {t.id for t in self.queue}:
+            return None  # the same list again (another song in the same album or playlist)
+        return {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
+                "position": self.live_position(), "playing": self.playing,
+                "replaced_by": frozenset(t.id for t in new_tracks)}
+
+    def unreplace(self, undo: dict) -> None:
+        """Undo a Play that replaced the queue: the old queue comes back, at the same spot.
+        Only while the list that replaced it is still the one playing (picking another song
+        in it is fine; playing something else, or adding to it, isn't)."""
+        if frozenset(t.id for t in self.queue) != undo["replaced_by"]:
+            raise ValueError("Something else started playing since, so the old queue can't come back")
+        self.queue, self._keys, self.index = list(undo["queue"]), list(undo["keys"]), undo["index"]
+        self._play_gen += 1
+        self.position, self.position_at = float(undo["position"]), time.time()
+        self.playing = bool(undo["playing"]) and self.output is not None
+        self._changed()
+        self._announce_upcoming()
 
     def play_next(self, tracks: list[Track], requester: str | None = None) -> None:
         if self.current is None:
@@ -402,6 +437,7 @@ class Player:
         """The output device finished the song."""
         if client_id != self.output:
             return
+        self._save_resume(finished=True)
         if self.sleep_after_song:
             return self._stop_after_song()
         if self.repeat == "one":
@@ -573,6 +609,7 @@ class Player:
         if self.check_sleep():
             return
         self.position, self.position_at = max(0.0, float(position)), time.time()
+        self._save_resume(every=RESUME_SAVE_EVERY)
         if playing != self.playing:
             self.playing = playing
             self._changed()
@@ -581,13 +618,49 @@ class Player:
 
     # ---- internals -----------------------------------------------------------
     def _start(self, i: int, autoplay: bool = True) -> None:
+        self._save_resume()  # leaving a long track: remember where
         self.index = i
         self.position, self.position_at = 0.0, time.time()
         self.playing = autoplay and self.output is not None
-        self._changed()
+        resumed = self._resume_position()
+        if resumed:
+            self.position = resumed
+        self._changed({"resumed": resumed} if resumed else None)
         if self.current and self.on_track_start:
             self.on_track_start(self.current)
         self._announce_upcoming()
+
+    # ---- picking up long tracks where you left off --------------------------------
+    def _is_long(self, t: Track | None) -> bool:
+        return bool(t and t.duration and t.duration >= LONG_TRACK)
+
+    def _resume_position(self) -> float | None:
+        t = self.current
+        if not self._is_long(t) or not self.resume_lookup:
+            return None
+        try:
+            pos = self.resume_lookup(t.id)
+        except Exception:
+            return None
+        if pos is None or pos < RESUME_MIN or pos > t.duration - RESUME_TAIL:
+            return None
+        return round(float(pos), 1)
+
+    def _save_resume(self, finished: bool = False, every: float = 0) -> None:
+        """Remember where we are in a long track (or forget it once it's finished)."""
+        t = self.current
+        if not self._is_long(t) or not self.on_resume_point:
+            return
+        now = time.time()
+        if every and self._resume_saved and self._resume_saved[0] == t.id and now - self._resume_saved[1] < every:
+            return
+        pos = self.live_position()
+        done = finished or pos > t.duration - RESUME_TAIL
+        try:
+            self.on_resume_point(t.id, None if done else (round(pos, 1) if pos >= RESUME_MIN else None))
+        except Exception:
+            pass
+        self._resume_saved = (t.id, now)
 
     def _announce_upcoming(self) -> None:
         """Get the next two songs ready, so skipping (even twice) starts right away."""

@@ -18,6 +18,7 @@ from .db import Database
 from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs
 from .loudness import Loudness
 from .releases import Releases
+from .alarm import Alarm
 from .undo import UndoBook
 from .cache import Downloads
 from .importers import Importer
@@ -54,6 +55,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.shuffle = bool(prefs.get("shuffle", False))  # stays on between runs
     player.crossfade = crossfade_pref(prefs)
     player.normalize = normalize_pref(prefs)
+    player.resume_lookup = db.resume_point          # long tracks pick up where you left off
+    player.on_resume_point = db.save_resume_point
     player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
 
     def warm_up(t):
@@ -97,6 +100,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.spotify.background()))
             background.append(asyncio.create_task(app.state.releases.background()))
+            background.append(asyncio.create_task(app.state.alarm.background()))
         yield
         for task in background:
             task.cancel()
@@ -126,6 +130,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         player._broadcast({"type": "releases", "unseen": db.unseen_releases(),
                            "found": [{"title": r["title"], "artist": r["artist"], "kind": r["kind"], "id": r["browse_id"]} for r in found]})
     app.state.releases = Releases(db, yt, on_new=new_releases)
+    app.state.alarm = Alarm(settings.data_dir, player, db)
     app.state.undo = UndoBook()
 
     @app.middleware("http")
