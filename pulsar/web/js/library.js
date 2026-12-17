@@ -17,6 +17,7 @@ const FILTERS = [
   ["playlists", "Playlists", [["mine", "By you"], ["saved", "Saved"], ["downloaded", "Downloaded"]]],
   ["folders", "Folders", []],
   ["downloaded", "Downloaded", []],
+  ["artists", "Artists", []],
 ];
 const prefs = (() => {
   try { return { sort: "recents", view: "list", ...JSON.parse(localStorage.getItem("pulsar.lib") || "{}") }; }
@@ -86,6 +87,11 @@ export function allItems() {
       synced: p.origin === "spotify-sync", editable: p.origin !== "spotify-sync", url: p.origin_url,
       downloaded: p.downloaded ?? 0, fullyDownloaded: p.count > 0 && (p.downloaded ?? 0) >= p.count,
       created: p.created_at, updated: p.updated_at, order: p.lib_pos, count: p.count,
+    })),
+    // Artists you follow, like Spotify's Your Library
+    ...(s.artists ?? []).map((a) => ({
+      key: `artist:${a.artist_id}`, kind: "artist", id: a.artist_id, href: `#/artist/${a.artist_id}`, name: a.name,
+      cover: coverHTML(a.cover, { round: true }), sub: "Artist", owner: a.name, created: a.followed_at,
     })),
   ];
   for (const it of items) {
@@ -217,6 +223,14 @@ export function itemMenu(it) {
   if (it.kind === "special" || it.kind === "saved") {
     return [...(it.kind === "special" && it.key !== "local" ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...pin];
   }
+  if (it.kind === "artist") {
+    return [
+      { text: "Go to artist", run: () => { location.hash = it.href; } },
+      ...pin,
+      { sep: true },
+      { text: "Unfollow", icon: "i-x", run: () => unfollowArtist(it.id, it.name) },
+    ];
+  }
   if (it.kind === "folder") {
     const inside = [
       { text: "Open folder", icon: "i-folder", run: () => { location.hash = it.href; } },
@@ -269,6 +283,25 @@ export function itemMenu(it) {
 }
 
 export const findItem = (key) => allItems().find((x) => x.key === key);
+
+// ---------- following artists ----------
+export const isFollowing = (id) => (store.summary.artists ?? []).some((a) => a.artist_id === id);
+
+export async function followArtist(id, name, cover) {
+  const r = await attempt(() => api(`/api/artists/${encodeURIComponent(id)}/follow`, { method: "PUT", body: { name, cover: cover || null } }));
+  if (!r) return false;
+  toast(`Following ${name}. New releases show up under the bell.`);
+  await store.refreshLibrary();
+  return true;
+}
+
+export async function unfollowArtist(id, name) {
+  const r = await attempt(() => api(`/api/artists/${encodeURIComponent(id)}/follow`, { method: "DELETE" }));
+  if (!r) return false;
+  toast(`Unfollowed ${name}`);
+  await store.refreshLibrary();
+  return true;
+}
 
 export function createMenu(anchor, parent = null) {
   openMenu(anchor, [
@@ -417,7 +450,7 @@ export class LibraryView {
       e.preventDefault();
       const it = findItem(e.dataTransfer.getData("text/x-pulsar-lib"));
       const target = t.dataset.drop || null;
-      if (!it || it.id === target || it.parent === target) return;
+      if (!it || (it.kind !== "playlist" && it.kind !== "folder") || it.id === target || it.parent === target) return;
       if (it.kind === "folder" && target && descendants(it.id).has(target)) return toast("A folder can't go inside itself");
       moveTo(it, target);
     });
@@ -441,6 +474,7 @@ export class LibraryView {
     if (this.subChip) return flat(pick[this.subChip]);
     if (this.chip === "folders") return flat((x) => x.kind === "folder");
     if (this.chip === "downloaded") return flat(pick.downloaded);
+    if (this.chip === "artists") return flat((x) => x.kind === "artist");
     if (q) return flat((x) => (this.chip === "playlists" ? isPlaylist(x) || x.kind === "folder" : x.kind !== "saved"));
     // No filter, or Playlists: the normal view, folders and all (Playlists just hides Downloads and Local files)
     const shown = this.chip === "playlists" ? (x) => isPlaylist(x) || x.kind === "folder" || x.kind === "saved" : () => true;

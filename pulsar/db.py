@@ -121,6 +121,48 @@ CREATE TABLE IF NOT EXISTS library_meta (
     touched_at REAL
 );
 
+CREATE TABLE IF NOT EXISTS loudness (
+    track_id    TEXT PRIMARY KEY,
+    lufs        REAL,          -- NULL: couldn't be measured (tried again later)
+    peak        REAL,
+    measured_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS followed_artists (
+    artist_id    TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    cover        TEXT,
+    followed_at  REAL NOT NULL,
+    checked_at   REAL
+);
+
+CREATE TABLE IF NOT EXISTS releases (
+    browse_id  TEXT PRIMARY KEY,
+    artist_id  TEXT NOT NULL,
+    artist     TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    kind       TEXT,
+    year       TEXT,
+    cover      TEXT,
+    found_at   REAL NOT NULL,
+    is_new     INTEGER NOT NULL DEFAULT 0,  -- came out after you followed (not just already there)
+    seen       INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS radio_hidden (
+    kind     TEXT NOT NULL,   -- 'song' or 'artist'
+    key      TEXT NOT NULL,   -- track id, or the artist's folded name
+    label    TEXT NOT NULL,
+    added_at REAL NOT NULL,
+    PRIMARY KEY (kind, key)
+);
+
+CREATE TABLE IF NOT EXISTS resume_points (
+    track_id   TEXT PRIMARY KEY,
+    position   REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
     rowid     INTEGER PRIMARY KEY AUTOINCREMENT,
     id        TEXT NOT NULL,
@@ -885,6 +927,114 @@ class Database:
     def delete_lyrics(self, track_id: str) -> None:
         with self.conn() as c:
             c.execute("DELETE FROM lyrics WHERE track_id = ?", (track_id,))
+
+
+    # ---- loudness ------------------------------------------------------------------
+    def get_loudness(self, track_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT lufs, peak, measured_at FROM loudness WHERE track_id = ?", (track_id,)).fetchone()
+        return dict(r) if r else None
+
+    def save_loudness(self, track_id: str, lufs: float | None, peak: float | None) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO loudness (track_id, lufs, peak, measured_at) VALUES (?, ?, ?, ?)",
+                      (track_id, lufs, peak, time.time()))
+
+    def loudness_count(self) -> int:
+        with self.conn() as c:
+            return c.execute("SELECT COUNT(*) FROM loudness WHERE lufs IS NOT NULL").fetchone()[0]
+
+    # ---- followed artists and their new releases --------------------------------------
+    def follow_artist(self, artist_id: str, name: str, cover: str | None) -> None:
+        with self.conn() as c:
+            c.execute("INSERT INTO followed_artists (artist_id, name, cover, followed_at) VALUES (?, ?, ?, ?)"
+                      " ON CONFLICT(artist_id) DO UPDATE SET name = excluded.name, cover = COALESCE(excluded.cover, cover)",
+                      (artist_id, name, cover, time.time()))
+
+    def unfollow_artist(self, artist_id: str) -> bool:
+        with self.conn() as c:
+            gone = c.execute("DELETE FROM followed_artists WHERE artist_id = ?", (artist_id,)).rowcount
+            c.execute("DELETE FROM releases WHERE artist_id = ?", (artist_id,))
+        return bool(gone)
+
+    def followed_artists(self) -> list[dict]:
+        with self.conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM followed_artists ORDER BY name COLLATE NOCASE")]
+
+    def is_following(self, artist_id: str) -> bool:
+        with self.conn() as c:
+            return c.execute("SELECT 1 FROM followed_artists WHERE artist_id = ?", (artist_id,)).fetchone() is not None
+
+    def mark_artist_checked(self, artist_id: str) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE followed_artists SET checked_at = ? WHERE artist_id = ?", (time.time(), artist_id))
+
+    def known_releases(self, artist_id: str) -> set[str]:
+        with self.conn() as c:
+            return {r[0] for r in c.execute("SELECT browse_id FROM releases WHERE artist_id = ?", (artist_id,))}
+
+    def add_releases(self, rows: list[dict]) -> None:
+        now = time.time()
+        with self.conn() as c:
+            c.executemany(
+                "INSERT OR IGNORE INTO releases (browse_id, artist_id, artist, title, kind, year, cover, found_at, is_new, seen)"
+                " VALUES (:browse_id, :artist_id, :artist, :title, :kind, :year, :cover, :found_at, :is_new, :seen)",
+                [{"found_at": now, "seen": 0, **r} for r in rows])
+
+    def releases(self, limit: int = 100) -> list[dict]:
+        """Newest first: what came out since you followed, then this year's from before."""
+        with self.conn() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT * FROM releases WHERE is_new = 1 OR year = ? ORDER BY is_new DESC, found_at DESC, year DESC LIMIT ?",
+                (time.strftime("%Y"), limit))]
+
+    def unseen_releases(self) -> int:
+        with self.conn() as c:
+            return c.execute("SELECT COUNT(*) FROM releases WHERE is_new = 1 AND seen = 0").fetchone()[0]
+
+    def mark_releases_seen(self) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE releases SET seen = 1 WHERE seen = 0")
+
+    # ---- songs and artists kept out of radio ------------------------------------------
+    def hide_from_radio(self, kind: str, key: str, label: str) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO radio_hidden (kind, key, label, added_at) VALUES (?, ?, ?, ?)",
+                      (kind, _fold(key) if kind == "artist" else key, label, time.time()))
+
+    def unhide_from_radio(self, kind: str, key: str) -> bool:
+        with self.conn() as c:
+            return bool(c.execute("DELETE FROM radio_hidden WHERE kind = ? AND key = ?",
+                                  (kind, _fold(key) if kind == "artist" else key)).rowcount)
+
+    def radio_hidden(self) -> list[dict]:
+        with self.conn() as c:
+            return [dict(r) for r in c.execute("SELECT kind, key, label, added_at FROM radio_hidden ORDER BY added_at DESC")]
+
+    def radio_filter(self, tracks: list[Track]) -> list[Track]:
+        """Radio without the songs and artists you said not to play there."""
+        hidden = self.radio_hidden()
+        if not hidden:
+            return tracks
+        songs = {h["key"] for h in hidden if h["kind"] == "song"}
+        names = {h["key"] for h in hidden if h["kind"] == "artist"}
+        return [t for t in tracks if t.id not in songs and not any(_fold(a) in names for a in t.artists)]
+
+    # ---- where you left off in long tracks (mixes, podcasts, DJ sets) -----------------
+    def resume_point(self, track_id: str) -> float | None:
+        with self.conn() as c:
+            r = c.execute("SELECT position FROM resume_points WHERE track_id = ?", (track_id,)).fetchone()
+        return r[0] if r else None
+
+    def save_resume_point(self, track_id: str, position: float | None) -> None:
+        with self.conn() as c:
+            if position is None:
+                c.execute("DELETE FROM resume_points WHERE track_id = ?", (track_id,))
+            else:
+                c.execute("INSERT OR REPLACE INTO resume_points (track_id, position, updated_at) VALUES (?, ?, ?)",
+                          (track_id, position, time.time()))
+                c.execute("DELETE FROM resume_points WHERE track_id NOT IN"
+                          " (SELECT track_id FROM resume_points ORDER BY updated_at DESC LIMIT 200)")
 
 
 def _fold(s: str) -> str:

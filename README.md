@@ -81,6 +81,38 @@ the first one ends, with no gap. **Settings > Playback > Crossfade songs** fades
 next instead (1 to 12 seconds). It's one setting for every device and works on whichever one is
 playing, except iPhones and iPads (Safari can't change volume) and songs playing in the Spotify app.
 
+**Even out volume.** YouTube, SoundCloud and your own files are all mixed at different volumes.
+Pulsar measures each song once (ffmpeg's loudness meter, a second or two in the background for the
+song playing and the next ones) and turns it up or down so they all land on the same level, like
+Spotify's Normalize volume. **Settings > Playback > Even out volume** picks Quiet, Normal (the
+default) or Loud, or Off. Songs are only turned up as far as they can go without crackling. It's one
+setting for every device and works on whichever one plays, except iPhones and iPads (Safari can't
+change the volume of music in a web app).
+
+**Equalizer.** **Settings > Equalizer** has 10 bands from 31 Hz to 16 kHz and presets (Bass boost,
+Less bass, Treble boost, Vocals, Pop, Rock, Hip-hop, Electronic, Acoustic, Late night, Small
+speakers), or drag the sliders for your own. Each device keeps its own, like the theme, so the PC
+speakers and your earbuds can sound different. It changes the music while that device is the
+speaker (not on iPhones and iPads). Boosting a band turns everything down a little first, so it
+never crackles.
+
+**Follow artists.** Press **Follow** on an artist's page. Pulsar notes what they've already put out,
+then looks every few hours for new albums and singles. A new one shows up under the bell at the top
+(**What's new**, on Home on a phone), on a **New from artists you follow** shelf on Home, and as a
+message on every open device. Artists you follow are in Your Library too, with an **Artists**
+filter; pin them, or unfollow from the right-click menu. YouTube Music only says the year a release
+came out, so "new" means it showed up since you followed.
+
+**Alarm.** **Settings > Alarm** wakes you up to Liked Songs or any playlist, shuffled, on the days you
+pick. It starts quiet and gets louder over a few minutes, up to the volume you set. **Try it now**
+plays it right away. Your PC has to be on with Pulsar open (closing the window keeps it in the tray).
+Any device can set it, so you can set it from bed.
+
+**Little things.** Playing something new over a queue you'd built up shows **Undo**, which brings
+the old queue back at the same spot. Mixes, podcasts and DJ sets over 20 minutes pick up where you
+left off. A song's menu has **Keep out of radio** for that song or everything by an artist; Settings
+lists them so you can take them back.
+
 **Colors and keys.** Playlist and album pages, the phone player, the mini player and lyrics take on
 the color of the cover. Keyboard: Space plays or pauses, Ctrl+Right/Left skips, Shift+Right/Left jumps
 5 seconds, Ctrl+Up/Down changes the volume, and / or Ctrl+K jumps to search (the full list is at the
@@ -142,7 +174,8 @@ in the tray.
 ## Hook up Stella
 
 `examples/stella_music.py` is ready to copy into StellaAI. It has `play`, `play_next`, `queue`,
-`pause`, `resume`, `skip`, `previous`, `set_volume`, `shuffle`, `sleep_timer` and `now_playing`, plus `TOOLS` (function schemas
+`pause`, `resume`, `skip`, `previous`, `set_volume`, `shuffle`, `sleep_timer`, `now_playing`,
+`new_releases` and `set_alarm`, plus `TOOLS` (function schemas
 for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 
 ## How it works
@@ -172,6 +205,9 @@ for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 | `pulsar/spotify.py` | Connect Spotify: login, and the 30-minute sync of likes and playlists |
 | `pulsar/spotify_folders.py` | Reads your playlist folders from the Spotify desktop app's cache |
 | `pulsar/lyrics.py`, `pulsar/whisper.py` | LRCLIB lookups and Whisper-made lyrics |
+| `pulsar/loudness.py` | Measures how loud each song is, for Even out volume (`web/js/loudness.js` and `eq.js` do the turning up and down) |
+| `pulsar/releases.py` | Followed artists and the check for their new releases |
+| `pulsar/alarm.py` | The alarm clock |
 | `pulsar/updater.py`, `install.bat` | Install and one-click updates through git |
 | `pulsar/routes/` | The API (player, library, settings, streaming) |
 | `pulsar/web/` | The app UI (plain HTML/CSS/JS modules, no build step) |

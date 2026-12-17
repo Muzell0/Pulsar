@@ -48,7 +48,31 @@ async def radio(track_id: str, request: Request):
         tracks = await _state(request).youtube.radio(track_id)
     except SourceError as e:
         raise HTTPException(502, str(e))
-    return {"tracks": _with_likes(request, tracks)}
+    return {"tracks": _with_likes(request, _state(request).db.radio_filter(tracks))}
+
+
+# ---- songs and artists you don't want in radio -------------------------------------
+class HideBody(BaseModel):
+    kind: str = Field(pattern=r"^(song|artist)$")
+    key: str = Field(min_length=1, max_length=300)    # the song's id, or the artist's name
+    label: str = Field(default="", max_length=300)    # what to show in Settings
+
+
+@router.get("/radio-hidden")
+async def radio_hidden(request: Request):
+    return {"hidden": _state(request).db.radio_hidden()}
+
+
+@router.put("/radio-hidden")
+async def hide_from_radio(body: HideBody, request: Request):
+    st = _state(request)
+    st.db.hide_from_radio(body.kind, body.key, body.label or body.key)
+    return {"ok": True, "undo": st.undo.add(lambda: st.db.unhide_from_radio(body.kind, body.key))}
+
+
+@router.delete("/radio-hidden")
+async def unhide_from_radio(body: HideBody, request: Request):
+    return {"ok": _state(request).db.unhide_from_radio(body.kind, body.key)}
 
 
 # ---- library -----------------------------------------------------------------
@@ -176,6 +200,10 @@ class CrossfadeBody(BaseModel):
     seconds: float  # 0 = off (gapless), up to 12
 
 
+class NormalizeBody(BaseModel):
+    level: str  # off, quiet, normal or loud
+
+
 class SaveQueueBody(BaseModel):
     name: str = Field(default="", max_length=200)
     upcoming: bool = False  # True: only the song playing and what comes after it
@@ -203,8 +231,10 @@ async def player_state(request: Request):
 
 @router.post("/player/play")
 async def play(body: PlayBody, request: Request, client: str | None = Client):
-    _run(_state(request).player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle)
-    return _ack(request)
+    st = _state(request)
+    before = st.player.replace_snapshot(body.tracks)  # so a Play that wiped your queue can be undone
+    _run(st.player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle)
+    return {**_ack(request), "undo": st.undo.add(lambda: st.player.unreplace(before)) if before else None}
 
 
 @router.post("/player/next-up")
@@ -283,6 +313,56 @@ async def sleep(body: SleepBody, request: Request):
     p = _state(request).player
     _run(p.set_sleep, body.minutes, body.end_of_song)
     return {**_ack(request), "sleep": p.sleep_state()}
+
+
+@router.post("/player/normalize")
+async def normalize(body: NormalizeBody, request: Request):
+    """Settings > Playback > Even out volume. One setting for every device."""
+    p = _state(request).player
+    _run(p.set_normalize, body.level)
+    return {**_ack(request), "normalize": p.normalize}
+
+
+@router.get("/loudness/{track_id}")
+async def loudness(track_id: str, request: Request):
+    """How loud a song is, so the speaker can even it out with the others. While it's
+    still being measured the answer is {"pending": true}: ask again in a few seconds."""
+    if not track_id.startswith(("yt:", "sc:", "local:")):
+        raise HTTPException(400, "Unknown track source")
+    return _state(request).loudness.lookup(track_id)
+
+
+# ---- alarm clock -----------------------------------------------------------------------
+class AlarmBody(BaseModel):
+    on: bool | None = None
+    time: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    days: list[int] | None = Field(default=None, max_length=7)
+    source: str | None = Field(default=None, max_length=200)  # "liked" or "playlist:<id>"
+    volume: float | None = Field(default=None, ge=0.05, le=1)
+    rise_minutes: float | None = Field(default=None, ge=0, le=30)
+
+
+@router.get("/alarm")
+async def alarm(request: Request):
+    return _state(request).alarm.status()
+
+
+@router.put("/alarm")
+async def set_alarm(body: AlarmBody, request: Request):
+    st = _state(request)
+    changes = body.model_dump(exclude_none=True)
+    src = changes.get("source")
+    if src and src != "liked" and not (src.startswith("playlist:") and st.db.playlist(src.split(":", 1)[1])):
+        raise HTTPException(400, "Pick Liked Songs or one of your playlists")
+    return st.alarm.save(changes)
+
+
+@router.post("/alarm/try")
+async def try_alarm(request: Request):
+    """Settings > Alarm > Try it now: what the morning will sound like."""
+    if not await _state(request).alarm.fire(test=True):
+        raise HTTPException(409, "Nothing to play yet. Like some songs or pick a playlist with songs in it.")
+    return {"ok": True}
 
 
 @router.post("/player/crossfade")
@@ -396,7 +476,7 @@ async def play_query(body: QueryBody, request: Request, client: str | None = Cli
     tracks = [top]
     if body.radio:
         try:
-            tracks += await st.youtube.radio(top.id)
+            tracks += st.db.radio_filter(await st.youtube.radio(top.id))
         except SourceError:
             pass
     p = st.player

@@ -6,13 +6,23 @@
 // comes next, so that one starts the moment this one ends (gapless), or fades in over its
 // last few seconds (crossfade, Settings > Playback). On iPhones and iPads there's only the
 // one player: Safari ignores volume changes and won't start a second player by itself.
+//
+// Sound: each player goes through its own volume leveller (Settings > Playback > Even out
+// volume, see loudness.js), then this device's equalizer (eq.js), then the beam's analyser.
+// That needs Web Audio, which starts at the first click or key press. Until then a song that's
+// too loud is turned down with the player's own volume. iPhones and iPads get neither: Safari
+// cuts the music out when it goes through Web Audio, and won't change a player's volume.
 
-import { post, streamUrl } from "./api.js";
+import { api, post, streamUrl } from "./api.js";
 import { fadeLength, shouldPreload, shouldStartFade, fadeGains, upNext } from "./crossfade.js";
+import { gainDb, dbToGain, lateOk } from "./loudness.js";
+import { loadEq, filterSpecs, preampDb } from "./eq.js";
 
 const REPORT_EVERY_MS = 5000;
 const FADE_STEP_MS = 50;
 const HAVE_CURRENT_DATA = 2, HAVE_FUTURE_DATA = 3;
+const LOUDNESS_RETRY_MS = 3000, LOUDNESS_TRIES = 6;  // while a song is still being measured
+const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
@@ -41,6 +51,12 @@ export class Engine {
     this.ctx = null;
     this.analyser = null;
     this.bins = null;
+    this.normalize = "normal";  // Settings > Playback > Even out volume (the server's setting)
+    this.levels = new Map();    // song id -> its measured loudness (null: can't be measured)
+    this.gains = new Map();     // player -> its Web Audio volume leveller
+    this.eq = loadEq();         // this device's equalizer
+    this.filters = [];
+    this.preamp = null;
 
     const ios = isIOS();
     this.canFade = !ios;
@@ -50,6 +66,7 @@ export class Engine {
       audio.after(this.spare);
     }
     for (const el of this.players()) this.wire(el);
+    window.addEventListener("pulsar:eq", (e) => this.setEq(e.detail));
 
     // Web Audio (for the beam) can only start after a user gesture. On iPhones and iPads,
     // sending audio through Web Audio makes it cut out (tapping around, locking the screen),
@@ -111,6 +128,10 @@ export class Engine {
   sync(state, isOutput, seekTo) {
     this.state = state;
     this.crossfade = Number(state.crossfade) || 0;
+    if (state.normalize && state.normalize !== this.normalize) {
+      this.normalize = state.normalize;
+      for (const el of this.players()) this.level(el);
+    }
     this.next = upNext(state);
     this.active = isOutput;
     if (!isOutput || !state.current) {
@@ -145,6 +166,7 @@ export class Engine {
         const a = this.audio;
         this.switching = true;
         a.src = streamUrl(this.trackId);
+        this.loaded(a, this.trackId);
         // Taking over mid-song from another device: pick up where it left off.
         if (state.position > 1) a.addEventListener("loadedmetadata", () => { a.currentTime = state.position; }, { once: true });
       }
@@ -192,8 +214,65 @@ export class Engine {
 
   applyVolume() {
     const v = Math.max(0, Math.min(1, Number(this.volume) || 0));
-    this.audio.volume = v * this.fadeIn;
-    if (this.fading) this.fading.el.volume = v * this.fading.gain;
+    this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
+    if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
+  }
+
+  // ---------- evening out the volume ----------
+  // A song went into a player: look up how loud it is, and level it once that's known.
+  loaded(el, id) {
+    el.pulsarTrack = id;
+    el.pulsarDb = 0;
+    if (this.levels.has(id)) this.level(el, true);
+    else this.measure(el, id, 0);
+    this.applyGain(el, true);
+  }
+
+  async measure(el, id, tries) {
+    let info = null;
+    try { info = await api(`/api/loudness/${encodeURIComponent(id)}`); } catch { return; }
+    if (info?.pending && tries < LOUDNESS_TRIES) {
+      setTimeout(() => { if (el.pulsarTrack === id) this.measure(el, id, tries + 1); }, LOUDNESS_RETRY_MS);
+      return;
+    }
+    if (info?.pending) return;  // try again the next time it plays
+    this.levels.set(id, info && info.lufs != null ? { lufs: info.lufs, peak: info.peak } : null);
+    // Only near the start of the song (or before it plays), so the volume never jumps mid-song.
+    if (el.pulsarTrack === id && (el !== this.audio || lateOk(el.currentTime))) this.level(el);
+  }
+
+  // Set a player's leveller for its song, at the current Even out volume setting.
+  level(el, immediate = false) {
+    const id = el.pulsarTrack;
+    if (!id) return;
+    el.pulsarDb = gainDb(this.levels.get(id), this.normalize);
+    this.applyGain(el, immediate);
+  }
+
+  applyGain(el, immediate = false) {
+    const node = this.gains.get(el);
+    if (node && this.ctx) {
+      const g = dbToGain(el.pulsarDb || 0);
+      if (immediate) node.gain.setValueAtTime(g, this.ctx.currentTime);
+      else node.gain.setTargetAtTime(g, this.ctx.currentTime, SMOOTH);
+    }
+    this.applyVolume();
+  }
+
+  // Before Web Audio starts (and if it can't), a song that's too loud can still be turned down
+  // with the player's own volume. Turning a quiet song up needs Web Audio.
+  fallbackLevel(el) {
+    if (this.ctx && this.gains.has(el)) return 1;
+    return Math.min(1, dbToGain(el.pulsarDb || 0));
+  }
+
+  // ---------- the equalizer ----------
+  setEq(eq) {
+    this.eq = eq || loadEq();
+    if (!this.ctx || !this.filters.length) return;
+    const now = this.ctx.currentTime;
+    filterSpecs(this.eq).forEach((f, i) => this.filters[i].gain.setTargetAtTime(f.gain, now, SMOOTH));
+    this.preamp.gain.setTargetAtTime(dbToGain(preampDb(this.eq)), now, SMOOTH);
   }
 
   async play() {
@@ -234,6 +313,7 @@ export class Engine {
   preload(t) {
     this.spareId = t.id;
     this.spare.src = streamUrl(t.id);
+    this.loaded(this.spare, t.id);
   }
 
   dropSpare(failed = false) {
@@ -303,12 +383,33 @@ export class Engine {
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.7;
       this.bins = new Uint8Array(this.analyser.frequencyBinCount);
-      for (const el of this.players()) this.ctx.createMediaElementSource(el).connect(this.analyser);
+      // each player -> its leveller -> preamp -> 10 equalizer bands -> analyser -> speakers
+      this.preamp = this.ctx.createGain();
+      this.filters = filterSpecs(this.eq).map((f) => {
+        const b = this.ctx.createBiquadFilter();
+        b.type = f.type;
+        b.frequency.value = f.freq;
+        b.Q.value = f.Q;
+        b.gain.value = f.gain;
+        return b;
+      });
+      this.preamp.gain.value = dbToGain(preampDb(this.eq));
+      [this.preamp, ...this.filters].reduce((a, b) => (a.connect(b), b)).connect(this.analyser);
+      for (const el of this.players()) {
+        const g = this.ctx.createGain();
+        g.gain.value = dbToGain(el.pulsarDb || 0);
+        this.ctx.createMediaElementSource(el).connect(g);
+        g.connect(this.preamp);
+        this.gains.set(el, g);
+      }
       this.analyser.connect(this.ctx.destination);
+      this.applyVolume();  // the levellers take over from the players' own volume
       if (!this.audio.paused) this.ctx.resume();
       this.loop();
     } catch {
-      this.ctx = null; // the player still works, just without the beam reacting
+      this.ctx = null; // the player still works, just without the beam reacting (or the equalizer)
+      this.gains.clear();
+      this.filters = [];
     }
   }
 
