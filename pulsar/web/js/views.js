@@ -806,7 +806,7 @@ async function renderHistory(main, alive) {
     ${groups.length ? groups.map((g, i) => `<section class="block">
       <h2>${g.version ? `Version ${esc(g.version)}` : "Early builds"}${i === 0 && g.version === h.version ? '<span class="badge">Installed</span>' : ""}<small>${esc(day(g.date))}</small></h2>
       ${g.entries.map((e) => `<p class="h-subject">${esc(e.subject)}</p>${e.notes.length ? `<ul>${e.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`).join("")}
-    </section>`).join("") : `<p class="empty" style="padding-left:0">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with install.bat.</p>`}
+    </section>`).join("") : `<p class="empty" style="padding-left:0">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with PulsarSetup.exe or install.bat.</p>`}
   </div>`;
 }
 
@@ -1201,13 +1201,11 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
   const u = refresh ? await attempt(() => post("/api/update/check")) : await api("/api/update").catch(() => null);
   if (u) window.dispatchEvent(new CustomEvent("pulsar:update", { detail: u }));  // the button at the top right follows along
   if (!u || !alive() || !$("#update-body")) return;
-  const version = u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
-  if (u.mode === "exe") {
-    body.innerHTML = `<p>This copy was built with build.bat, so it can't update itself. Run <b>install.bat</b> once to get one-click updates from GitHub.</p>`;
-    return;
-  }
-  if (u.mode !== "git") {
-    body.innerHTML = `<p>Install Pulsar with <b>install.bat</b> to get one-click updates from GitHub.</p>`;
+  const exe = u.mode === "exe";  // the installed app: updates come as a new PulsarSetup.exe from GitHub
+  const version = exe ? `You're on version <b>${esc(u.version ?? "")}</b>.`
+    : u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
+  if (u.mode !== "git" && !exe) {
+    body.innerHTML = `<p>Install Pulsar with <b>PulsarSetup.exe</b> from GitHub to get one-click updates.</p>`;
     return;
   }
   const checked = u.last_checked ? `Last checked ${new Date(u.last_checked * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
@@ -1217,7 +1215,7 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
     if (r) toast(e.target.checked ? "Updates will install when you quit Pulsar" : "Updates will wait for you to click Update");
   });
   if (u.behind > 0) {
-    body.innerHTML = `<p>${version} <b>An update is ready</b> with ${plural(u.behind, "change")}:</p>
+    body.innerHTML = `<p>${version} <b>${exe && u.latest ? `Pulsar ${esc(u.latest)} is ready` : "An update is ready"}</b> with ${plural(u.behind, "change")}:</p>
       <ul style="color:var(--haze);margin:0 0 16px;padding-left:20px">${u.incoming.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>
       <div class="settings-row"><button class="pill" id="update-now"${editable ? "" : " disabled"}>Update and restart</button></div>${autoSwitch}`;
   } else {
@@ -1230,10 +1228,11 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
     renderUpdates(editable, alive, true, autoUpdate);
   });
   $("#update-now")?.addEventListener("click", async () => {
-    body.innerHTML = `<p>Updating… this can take a minute if there are new packages.</p>`;
+    body.innerHTML = exe ? `<p>Downloading the update…</p>` : `<p>Updating… this can take a minute if there are new packages.</p>`;
     const r = await applyUpdate();
     if (!r || !r.will_restart) return renderUpdates(editable, alive);
-    body.innerHTML = `<p>Updated to <code>${esc(r.commit)}</code>. Restarting Pulsar…</p>`;
+    body.innerHTML = exe ? `<p>Installing Pulsar ${esc(u.latest ?? "")}. It opens again by itself in a moment.</p>`
+      : `<p>Updated to <code>${esc(r.commit)}</code>. Restarting Pulsar…</p>`;
   });
 }
 
@@ -1251,7 +1250,7 @@ function waitForRestart(commit) {
   const poll = async () => {
     const info = await api("/api/info").catch(() => null);
     if (info && info.commit === commit) return location.reload();
-    if (Date.now() - started > 60000) return toast("Pulsar is taking a while to restart. Open it again from the Start menu.");
+    if (Date.now() - started > 120000) return toast("Pulsar is taking a while to restart. Open it again from the Start menu.");
     setTimeout(poll, 1000);
   };
   setTimeout(poll, 2500);

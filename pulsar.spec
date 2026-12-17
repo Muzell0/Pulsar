@@ -7,11 +7,21 @@ import imageio_ffmpeg
 from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hiddenimports = [("pulsar/web", "pulsar/web")], [], ["pulsar.desktop"]
+if os.path.exists("pulsar/history.json"):  # Settings > Version history (installer/make_history.py)
+    datas.append(("pulsar/history.json", "pulsar"))
 for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
     hiddenimports += h
+# Whisper lyrics, when it installed (requirements-whisper.txt is optional).
+import importlib.util
+for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av"):
+    if importlib.util.find_spec(pkg):
+        d, b, h = collect_all(pkg)
+        datas += d
+        binaries += b
+        hiddenimports += h
 
 # The two helper programs, copied into Pulsar's own bin folder (see pulsar/sources/tools.py).
 exe = ".exe" if os.name == "nt" else ""
@@ -32,7 +42,7 @@ a = Analysis(
     datas=datas,
     binaries=binaries,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "matplotlib", "numpy", "pytest"],
+    excludes=["tkinter", "matplotlib", "pytest"],  # numpy stays: Whisper needs it
     noarchive=False,
 )
 pyz = PYZ(a.pure)
