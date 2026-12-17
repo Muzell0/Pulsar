@@ -182,13 +182,23 @@ class Updater:
         python = Path(sys.executable)
         if python.name.lower() == "pythonw.exe":  # pip needs the console-less twin to report errors properly
             python = python.with_name("python.exe") if python.with_name("python.exe").exists() else python
-        r = subprocess.run(
-            [str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(req)],
-            cwd=self.root, capture_output=True, text=True, timeout=900, creationflags=NO_WINDOW,
-        )
+
+        def pip(file: Path):
+            return subprocess.run(
+                [str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", str(file)],
+                cwd=self.root, capture_output=True, text=True, timeout=900, creationflags=NO_WINDOW,
+            )
+
+        r = pip(req)
         if r.returncode != 0:
             tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["unknown error"]
             raise UpdateError(f"The code updated, but installing its new packages failed: {tail[0]}")
+        whisper = self.root / "requirements-whisper.txt"
+        if whisper.exists():  # optional: Whisper lyrics. Some Pythons can't have it yet; that's fine.
+            w = pip(whisper)
+            if w.returncode != 0:
+                log.info("Whisper lyrics couldn't install on this Python: %s",
+                         ((w.stderr or w.stdout).strip().splitlines() or ["unknown error"])[-1])
 
     async def background(self) -> None:
         """Check shortly after startup, then every few hours."""

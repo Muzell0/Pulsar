@@ -20,15 +20,18 @@ if errorlevel 1 (
 )
 
 rem --- python -------------------------------------------------------------
+rem  Pulsar needs Python 3.11 to 3.14. A brand-new Python (3.15 and up) is skipped
+rem  on purpose: some of the packages Pulsar uses don't support it for a few months.
 set "PY="
-py -3.11 -c "" >nul 2>nul && set "PY=py -3.11"
-if not defined PY py -3 -c "import sys; assert sys.version_info >= (3, 11)" >nul 2>nul && set "PY=py -3"
-if not defined PY python -c "import sys; assert sys.version_info >= (3, 11)" >nul 2>nul && set "PY=python"
+for %%V in (3.13 3.12 3.11 3.14) do (
+  if not defined PY py -%%V -c "" >nul 2>nul && set "PY=py -%%V"
+)
+if not defined PY python -c "import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 14)" >nul 2>nul && set "PY=python"
 if not defined PY (
-  echo  Python 3.11 or newer isn't installed. Installing it now...
-  winget install --id Python.Python.3.11 -e --silent --accept-package-agreements --accept-source-agreements
-  set "PY=py -3.11"
-  py -3.11 -c "" >nul 2>nul || ( echo  Python didn't install. Restart your PC and run this again. & pause & exit /b 1 )
+  echo  Installing Python 3.13 for Pulsar ^(your other Pythons stay as they are^)...
+  winget install --id Python.Python.3.13 -e --silent --accept-package-agreements --accept-source-agreements
+  set "PY=py -3.13"
+  py -3.13 -c "" >nul 2>nul || ( echo  Python didn't install. Restart your PC and run this again. & pause & exit /b 1 )
 )
 
 rem --- get the code (always a fresh clone in your user folder, so updates can pull)
@@ -44,6 +47,13 @@ if exist "%APP%\.git" (
 )
 
 rem --- python environment -----------------------------------------------
+rem  An environment made with a Python Pulsar can't use (say, 3.15 from an earlier try) is rebuilt.
+if exist "%APP%\.venv\Scripts\python.exe" (
+  "%APP%\.venv\Scripts\python.exe" -c "import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 14)" >nul 2>nul || (
+    echo  Rebuilding Pulsar's Python environment with a supported Python...
+    rmdir /s /q "%APP%\.venv"
+  )
+)
 if not exist "%APP%\.venv\Scripts\pythonw.exe" (
   echo  Setting up Pulsar's Python environment...
   %PY% -m venv "%APP%\.venv" || ( echo  Couldn't create the environment. & pause & exit /b 1 )
@@ -52,6 +62,10 @@ if not exist "%APP%\.venv\Scripts\pythonw.exe" (
 echo  Installing what Pulsar needs (a few minutes the first time)...
 "%APP%\.venv\Scripts\python.exe" -m pip install -r "%APP%\requirements-desktop.txt" --quiet
 if errorlevel 1 ( echo  Installing packages failed. Scroll up for the error. & pause & exit /b 1 )
+rem  Whisper lyrics are optional: if they can't install, Pulsar still works without them.
+echo  Installing Whisper lyrics (optional)...
+"%APP%\.venv\Scripts\python.exe" -m pip install -r "%APP%\requirements-whisper.txt" --quiet >nul 2>nul
+if errorlevel 1 echo  Whisper lyrics couldn't install on this PC, so that one feature is off. Everything else works.
 
 rem --- Start menu and desktop shortcuts -------------------------------
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
