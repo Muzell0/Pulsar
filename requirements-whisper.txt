@@ -1,0 +1,3 @@
+# Optional: lyrics made on your PC when no lyrics site has a song (model downloads on first use).
+# Installed separately so a Python without these packages can still run Pulsar.
+faster-whisper>=1.1

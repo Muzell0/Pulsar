@@ -81,7 +81,7 @@ class Player:
         # and hears about every change so it can steer the Spotify app.
         self.router: Callable[[Track], str | None] | None = None
         self.on_change: Callable[[dict], None] | None = None
-        self.external_label: str | None = None  # e.g. "Spotify on ANGELO-PC"
+        self.external_label: str | None = None  # e.g. "Spotify on MY-PC"
         self.is_liked: Callable[[Track], bool] | None = None  # so every device's heart is right
         self.on_prefs: Callable[[dict], None] | None = None  # saves shuffle/crossfade so they survive a restart
         # Where you left off in long tracks: looked up when one starts, saved as it plays.

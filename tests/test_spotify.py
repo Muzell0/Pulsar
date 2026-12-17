@@ -21,7 +21,7 @@ class FakeSpotify:
         self.likes = [{"added_at": "2026-12-01T10:00:00Z", "track": trk("s1" + "x" * 20, "x 1")},
                       {"added_at": "2026-11-01T10:00:00Z", "track": trk("s2" + "x" * 20, "Unfindable", "Nobody")}]
         self.playlists = {
-            "mine": {"id": "mine", "name": "Gym", "snapshot_id": "v1", "owner": {"id": "angelo"}, "collaborative": False,
+            "mine": {"id": "mine", "name": "Gym", "snapshot_id": "v1", "owner": {"id": "sam"}, "collaborative": False,
                      "items": [{"item": trk("s3" + "x" * 20, "x 3")}, {"item": trk("s4" + "x" * 20, "x 4")}]},
             "theirs": {"id": "37i9dQZF1DXcBWIGoYBM5M", "name": "Gym Hits", "snapshot_id": "z", "owner": {"id": "someone"}},
         }
@@ -29,7 +29,7 @@ class FakeSpotify:
         self.refreshes = 0
         self.fail_403 = False
         # the Spotify app, for "Play through Spotify"
-        self.devices = [{"id": "dev1", "name": "ANGELO-PC", "type": "Computer", "is_active": False, "is_restricted": False}]
+        self.devices = [{"id": "dev1", "name": "MY-PC", "type": "Computer", "is_active": False, "is_restricted": False}]
         self.now = None   # what GET /me/player answers
         self.commands = []
 
@@ -62,7 +62,7 @@ class FakeSpotify:
                 self.now["is_playing"] = False
             return httpx.Response(204)
         if path == "/v1/me":
-            return httpx.Response(200, json={"id": "angelo", "display_name": "Angelo"})
+            return httpx.Response(200, json={"id": "sam", "display_name": "Sam"})
         if path == "/v1/me/tracks":
             return httpx.Response(200, json={"items": self.likes, "next": None})
         if path == "/v1/me/playlists":
@@ -90,7 +90,7 @@ def login(client, monkeypatch):
     assert q["redirect_uri"] == ["http://127.0.0.1:8765/api/spotify/callback"]
     assert q["code_challenge_method"] == ["S256"] and "client_secret" not in q
     page = client.get(f"/api/spotify/callback?code=abc&state={q['state'][0]}")
-    assert "Connected as Angelo" in page.text
+    assert "Connected as Sam" in page.text
     wait(client)
 
 
@@ -119,7 +119,7 @@ def test_client_id_validation(client):
 def test_full_sync_lifecycle(client, spotify, monkeypatch, fake_yt):
     login(client, monkeypatch)
     s = client.get("/api/spotify").json()
-    assert s["connected"] and s["user"] == "Angelo" and s["error"] is None
+    assert s["connected"] and s["user"] == "Sam" and s["error"] is None
     assert s["liked"] == 1 and s["playlists"] == 2
     assert s["unmatched"] == ["Unfindable by Nobody"] and s["total"] == 4
     assert s["saved_playlists"] == 1
@@ -174,7 +174,7 @@ def test_pulsar_likes_are_left_alone(client, spotify, monkeypatch):
 
 
 def test_empty_answer_never_wipes_the_library(client, spotify, monkeypatch):
-    spotify.playlists.update({f"p{i}": {"id": f"p{i}", "name": f"P{i}", "snapshot_id": "1", "owner": {"id": "angelo"},
+    spotify.playlists.update({f"p{i}": {"id": f"p{i}", "name": f"P{i}", "snapshot_id": "1", "owner": {"id": "sam"},
                                         "items": [{"item": trk(f"t{i}" + "x" * 20, f"x {i}")}]} for i in range(4)})
     login(client, monkeypatch)
     assert len(mirror_ids(client)) == 6
