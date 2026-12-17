@@ -39,6 +39,13 @@ def _short(e: Exception) -> str:
     text = str(e).replace("ERROR: ", "").strip().splitlines()[0] if str(e).strip() else type(e).__name__
     if "Max retries exceeded" in text or "NameResolution" in text or "ConnectError" in text:
         return "can't reach YouTube. Check your internet connection"
+    if "not a bot" in text or "Sign in to confirm" in text:
+        from .tools import cookies_browser
+
+        if cookies_browser():
+            return (f"YouTube wants to check you're not a bot, even with your {cookies_browser().title()} sign-in. "
+                    "Open youtube.com in that browser, play any video, close the browser, then try again")
+        return "YouTube wants to check you're not a bot. Turn on Settings > YouTube sign-in to fix it"
     return text if len(text) <= 140 else text[:137] + "..."
 
 

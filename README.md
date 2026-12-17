@@ -250,6 +250,13 @@ Pulsar update. If you need it before then, from the app folder:
 .venv\Scripts\python -m pip install -U "yt-dlp[default]" ytmusicapi
 ```
 
+**"Sign in to confirm you're not a bot".** YouTube sometimes flags a home connection and stops
+giving out audio until you're signed in. Pulsar then stops instead of skipping through your whole
+queue. Fix it in **Settings > YouTube sign-in**: pick the browser you're signed in to YouTube with,
+and Pulsar uses that sign-in (it reads it fresh each time, like Harvest does). Firefox works best:
+Chrome, Edge and Brave lock their cookies on Windows. If YouTube keeps asking, open youtube.com in
+that browser, play any video, fully close the browser, and try again.
+
 ## Notes
 
 Streaming from YouTube and SoundCloud without ads goes against their terms of service. Pulsar is a

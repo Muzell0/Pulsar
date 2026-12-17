@@ -39,6 +39,7 @@ WEB_DIR = Path(__file__).parent / "web"
 def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, scan_on_start: bool = True) -> FastAPI:
     settings = settings or load_settings()
     db = Database(settings.db_path)
+    tools.set_cookies_browser(settings.youtube_cookies)
     yt = youtube or YouTubeSource(settings.audio_quality)
     sc = soundcloud or SoundCloudSource()
     downloads = Downloads(db, settings.data_dir / "downloads", settings.audio_quality)

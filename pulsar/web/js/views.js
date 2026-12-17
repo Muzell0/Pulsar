@@ -810,6 +810,14 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>
     </section>
     <section class="block">
+      <h2>YouTube sign-in</h2>
+      <p>If songs won't play and YouTube says to "confirm you're not a bot", Pulsar can use your YouTube sign-in from a browser on this PC, the same way Harvest does. It only reads it, and it's only ever sent to YouTube. Firefox works best. Chrome, Edge and Brave lock their cookies on Windows, so they often can't be read.</p>
+      <div class="chips" style="padding:0">
+        ${[["", "Off"], ["firefox", "Firefox"], ["chrome", "Chrome"], ["edge", "Edge"], ["brave", "Brave"]].map(([v, n]) =>
+          `<button class="chip" data-cookies="${v}" aria-pressed="${(st.youtube_cookies || "") === v}"${lock}>${n}</button>`).join("")}
+      </div>
+    </section>
+    <section class="block">
       <h2>Your phone and other devices</h2>
       <p>Let your phone, laptop or Stella reach this Pulsar over your Wi-Fi or Tailscale. They share one queue, and you can move the music between them.</p>
       <label class="switch"><input type="checkbox" id="set-share" ${st.share ? "checked" : ""}${lock}>Use Pulsar on other devices</label>
@@ -859,11 +867,15 @@ PAGES.settings = async function settings(main, arg, alive) {
   const save = async (body, msg) => {
     const r = await attempt(() => api("/api/settings", { method: "PUT", body }));
     if (!r) return;
-    toast(r.restart_needed ? "Saved. Restart Pulsar to apply." : msg);
+    toast(r.restart_needed ? "Saved. Restart Pulsar to apply." : r.message || msg);
     ctx.go();
   };
   $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
+  $$("[data-cookies]", main).forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.cookies) toast(`Reading your sign-in from ${b.textContent}…`);
+    save({ youtube_cookies: b.dataset.cookies }, b.dataset.cookies ? "YouTube sign-in is on" : "YouTube sign-in is off");
+  }));
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
   renderUpdates(st.editable, alive, false, st.auto_update);
