@@ -208,6 +208,7 @@ for Qwen through Ollama). Every call returns a sentence Stella can say out loud.
 | `pulsar/loudness.py` | Measures how loud each song is, for Even out volume (`web/js/loudness.js` and `eq.js` do the turning up and down) |
 | `pulsar/releases.py` | Followed artists and the check for their new releases |
 | `pulsar/alarm.py` | The alarm clock |
+| `pulsar/signin.py` | Pulsar's own YouTube sign-in (the Sign in here window and cookies files) |
 | `pulsar/updater.py`, `install.bat` | Install and one-click updates through git |
 | `pulsar/routes/` | The API (player, library, settings, streaming) |
 | `pulsar/web/` | The app UI (plain HTML/CSS/JS modules, no build step) |
@@ -252,10 +253,21 @@ Pulsar update. If you need it before then, from the app folder:
 
 **"Sign in to confirm you're not a bot".** YouTube sometimes flags a home connection and stops
 giving out audio until you're signed in. Pulsar then stops instead of skipping through your whole
-queue. Fix it in **Settings > YouTube sign-in**: pick the browser you're signed in to YouTube with,
-and Pulsar uses that sign-in (it reads it fresh each time, like Harvest does). Firefox works best:
-Chrome, Edge and Brave lock their cookies on Windows. If YouTube keeps asking, open youtube.com in
-that browser, play any video, fully close the browser, and try again.
+queue. Fix it in **Settings > YouTube sign-in**, which is optional and has three ways in:
+
+- **Sign in here** (the Pulsar app only) opens a small window on YouTube's sign-in page. Sign in and
+  it closes by itself. If Google says the browser "may not be secure", use one of the other two.
+- **Use a cookies file**: export a cookies.txt while on youtube.com with a browser extension (like
+  "Get cookies.txt LOCALLY") and pick it.
+- **Borrow a browser's sign-in**: pick the browser you're signed in to YouTube with, and Pulsar reads
+  it fresh each time, like Harvest does. Firefox works best: Chrome, Edge and Brave lock their
+  cookies on Windows. If YouTube keeps asking, open youtube.com in that browser, play any video,
+  fully close the browser, and try again.
+
+Each one shows a warning first, with a 5-second timer: YouTube doesn't officially allow apps like
+Pulsar (or yt-dlp) and can flag an account that uses one, so use a spare Google account. The sign-in
+stays on the PC running Pulsar (`youtube-cookies.txt` in the data folder) and is only sent to
+YouTube. Friends using your Pulsar from their phones never need to sign in. **Sign out** deletes it.
 
 ## Notes
 

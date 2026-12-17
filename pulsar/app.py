@@ -28,6 +28,7 @@ from .spotify import Spotify
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
 from .routes import api, diagnostics as diagnostics_routes, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, update
+from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
 from .sources.youtube import YouTubeSource
@@ -39,7 +40,11 @@ WEB_DIR = Path(__file__).parent / "web"
 def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, scan_on_start: bool = True) -> FastAPI:
     settings = settings or load_settings()
     db = Database(settings.db_path)
-    tools.set_cookies_browser(settings.youtube_cookies)
+    if settings.youtube_cookies == "pulsar":
+        tools.set_cookie_text(signin.load(settings.data_dir))
+    else:
+        tools.set_cookie_text(None)
+        tools.set_cookies_browser(settings.youtube_cookies)
     yt = youtube or YouTubeSource(settings.audio_quality)
     sc = soundcloud or SoundCloudSource()
     downloads = Downloads(db, settings.data_dir / "downloads", settings.audio_quality)

@@ -45,7 +45,7 @@ class Settings:
     # Play songs that came from Spotify in the Spotify app (Pulsar becomes the remote).
     spotify_playback: bool = False
     # A browser to borrow your YouTube sign-in from, for when YouTube asks to
-    # "confirm you're not a bot". "" means off.
+    # "confirm you're not a bot". "pulsar" is Pulsar's own sign-in (signin.py). "" means off.
     youtube_cookies: str = ""
     # The file these settings came from (and get saved back to).
     path: Path | None = None
@@ -116,7 +116,7 @@ def load_settings(path: Path | None = None) -> Settings:
         s.spotify_playback = bool(raw["spotify_playback"])
     if "youtube_cookies" in raw:
         b = str(raw["youtube_cookies"]).lower().strip()
-        s.youtube_cookies = b if b in COOKIE_BROWSERS else ""
+        s.youtube_cookies = b if b in COOKIE_BROWSERS or b == "pulsar" else ""
     return s
 
 
