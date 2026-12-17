@@ -23,7 +23,7 @@ import uvicorn
 
 from . import __version__
 from .app import create_app
-from .config import load_settings, save_settings
+from .config import load_settings, move_old_install, save_settings
 from .diagnostics import setup_logging
 from .updater import relaunch, wait_for_port
 
@@ -78,8 +78,11 @@ def main() -> None:
     _dpi_aware()
     import webview  # pywebview
 
+    moved = move_old_install()  # first run of the installed app after an install.bat copy
     settings = load_settings()
-    setup_logging(settings.data_dir)  # pythonw has no console, so the log file is the only record
+    setup_logging(settings.data_dir)
+    if moved:
+        log.info("Moved your library and settings over from the install.bat copy: %s", moved)  # pythonw has no console, so the log file is the only record
     if settings.path and not settings.path.exists():
         save_settings(settings)  # first run: create a settings file the app can update
     local = f"http://127.0.0.1:{settings.port}"
@@ -124,7 +127,8 @@ def main() -> None:
     if app is not None:
         def restart():
             quitting_for_restart.set()
-            relaunch("pulsar.desktop")
+            if app.state.updater.status.mode != "exe":  # the installer opens the new version itself
+                relaunch("pulsar.desktop")
             quitting.set()
             if tray:
                 tray.stop()
@@ -139,12 +143,17 @@ def main() -> None:
         tray.stop()
     if server:
         server.should_exit = True
-    if app is not None and settings.auto_update and app.state.updater.status.behind and not quitting_for_restart.is_set():
+    if app is None:
+        return
+    up = app.state.updater
+    if settings.auto_update and up.status.behind and not quitting_for_restart.is_set():
         try:  # like Singularity: a waiting update installs as Pulsar closes
-            app.state.updater._apply_blocking()
+            up._apply_blocking()
             log.info("Installed the waiting update on quit.")
         except Exception as e:
             log.warning("Couldn't install the update on quit: %s", e)
+    # The installed app: the new version's installer runs now that Pulsar has let go of its files.
+    up.run_pending_installer(reopen=quitting_for_restart.is_set())
 
 
 def _signin_opener(webview):

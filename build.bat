@@ -18,6 +18,7 @@ rem Optional: Whisper lyrics. If it can't install on this Python, Pulsar works w
 ".build-venv\Scripts\python.exe" -m pip install -q -r requirements-whisper.txt >nul 2>nul
 
 echo Building Pulsar.exe...
+".build-venv\Scripts\python.exe" installer\make_history.py >nul 2>nul
 ".build-venv\Scripts\python.exe" -m PyInstaller pulsar.spec --noconfirm --clean
 if errorlevel 1 ( echo The build failed. Scroll up for the error. & pause & exit /b 1 )
 

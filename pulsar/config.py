@@ -148,6 +148,46 @@ def save_settings(s: Settings) -> Path:
     return path
 
 
+def move_old_install() -> str | None:
+    """First run of the installed app (PulsarSetup.exe) on a PC that had the install.bat copy.
+
+    That copy kept its settings and data in its own folder (%LOCALAPPDATA%\\Pulsar\\app).
+    The installed app keeps them in %APPDATA%\\Pulsar, so they're moved over once:
+    library, downloads, sign-ins and settings. Moving within one drive is instant.
+    Returns what was moved, or None when there was nothing to do.
+    """
+    import shutil
+
+    if not FROZEN or os.environ.get("PULSAR_CONFIG"):
+        return None
+    home = app_home()
+    old = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Pulsar" / "app"
+    if (home / "pulsar.toml").exists() or (home / "data").exists():
+        return None  # already set up
+    old_toml, old_data = old / "pulsar.toml", old / "data"
+    if not old_toml.is_file() and not old_data.is_dir():
+        return None
+    home.mkdir(parents=True, exist_ok=True)
+    s = load_settings(old_toml) if old_toml.is_file() else Settings()
+    if not old_toml.is_file() or "data_dir" not in tomllib.loads(old_toml.read_text(encoding="utf-8")):
+        s.data_dir = old_data  # that copy's default: data next to the code
+    moved = []
+    if s.data_dir.resolve() == old_data.resolve() and old_data.is_dir():
+        shutil.move(str(old_data), str(home / "data"))
+        s.data_dir = home / "data"
+        moved.append("library and downloads")
+    s.path = home / "pulsar.toml"
+    save_settings(s)  # a data folder somewhere else (your own choice) stays where it is
+    moved.append("settings")
+    try:
+        (old / "MOVED.txt").write_text(
+            "Pulsar is installed properly now, and your library and settings moved to %APPDATA%\\Pulsar.\n"
+            "You can delete this folder.\n", encoding="utf-8")
+    except OSError:
+        pass
+    return " and ".join(moved)
+
+
 def _resolve(base: Path, value: str) -> Path:
     p = Path(os.path.expandvars(os.path.expanduser(str(value))))
     return p if p.is_absolute() else (base / p).resolve()

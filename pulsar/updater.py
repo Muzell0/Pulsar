@@ -1,29 +1,45 @@
-"""Updates through git: check, pull, install new packages, restart.
+"""Updates: check, install, restart. Two kinds of Pulsar update themselves:
 
-Pulsar installed with install.bat is a git clone of your Pulsar repo, so an
-update is just `git pull`. Nothing is downloaded from anywhere else.
+- The installed app (PulsarSetup.exe, mode "exe") asks GitHub for the newest
+  release, downloads its PulsarSetup.exe, checks the download against the
+  SHA-256 fingerprint GitHub publishes for it, and runs it silently once
+  Pulsar has closed. The installer opens the new version when it's done.
+- A copy installed with install.bat (mode "git") is a git clone, so an update
+  is `git pull` plus any new packages.
 
-Your settings, library and downloads are in %APPDATA%\\Pulsar (outside the app
-folder), so updates never touch them.
+Settings, library and downloads live outside the app's own files, so updates
+never touch them.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import shutil
+import re
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
+
+from . import __version__
 from .config import FROZEN, PROJECT_ROOT
 
 log = logging.getLogger("pulsar.update")
 
 CHECK_EVERY = 6 * 60 * 60
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # don't flash console windows on Windows
+REPO = os.environ.get("PULSAR_REPO", "Muzell0/Pulsar")  # where releases come from
+SETUP_NAME = "PulsarSetup.exe"
+HISTORY_FILE = PROJECT_ROOT / "pulsar" / "history.json"  # written at build time (installer/make_history.py)
+# Silent install; Pulsar has already closed. /NOLAUNCH is added when you quit (don't reopen).
+SETUP_ARGS = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
 
 
 class UpdateError(Exception):
@@ -37,6 +53,7 @@ class UpdateStatus:
     commit: str | None = None
     commit_date: str | None = None
     behind: int = 0
+    latest: str | None = None   # newest version on GitHub (installed app only)
     incoming: list[str] = field(default_factory=list)  # commit messages you'd get
     dirty: bool = False
     checking: bool = False
@@ -55,8 +72,11 @@ class Updater:
         self.status = UpdateStatus()
         self.restart = None  # set by whatever launched Pulsar (desktop app or server)
         self._lock = asyncio.Lock()
+        self._release: dict | None = None   # the newest release's installer: url, digest, version
+        self.pending_installer: Path | None = None  # downloaded and checked, runs once Pulsar closes
         if FROZEN:
             self.status.mode = "exe"
+            self.status.commit = f"v{__version__}"
         elif self.git and (root / ".git").exists():
             self.status.mode = "git"
             self._read_head()
@@ -87,12 +107,12 @@ class Updater:
 
     # ---- public --------------------------------------------------------------------
     async def check(self) -> UpdateStatus:
-        if self.status.mode != "git":
+        if self.status.mode not in ("git", "exe"):
             return self.status
         async with self._lock:
             self.status.checking = True
             try:
-                await asyncio.to_thread(self._check_blocking)
+                await asyncio.to_thread(self._check_release if self.status.mode == "exe" else self._check_blocking)
                 self.status.error = None
             except UpdateError as e:
                 self.status.error = str(e)
@@ -113,10 +133,83 @@ class Updater:
         log_lines = self._run("log", "--format=%s", f"HEAD..{upstream}") if self.status.behind else ""
         self.status.incoming = [line for line in log_lines.splitlines() if line][:30]
 
+    # ---- the installed app: GitHub releases ----------------------------------------
+    def _get_json(self, url: str) -> dict:
+        try:
+            r = httpx.get(url, timeout=20, follow_redirects=True,
+                          headers={"Accept": "application/vnd.github+json", "User-Agent": "Pulsar-updater"})
+        except httpx.HTTPError:
+            raise UpdateError("Couldn't reach GitHub. Check your internet connection.")
+        if r.status_code == 404:
+            raise UpdateError("There's no Pulsar release on GitHub yet.")
+        if r.status_code in (403, 429):
+            raise UpdateError("GitHub is asking Pulsar to slow down. Try again in an hour.")
+        if r.status_code >= 400:
+            raise UpdateError(f"GitHub answered with an error ({r.status_code}). Try again later.")
+        return r.json()
+
+    def _check_release(self) -> None:
+        rel = self._get_json(f"https://api.github.com/repos/{REPO}/releases/latest")
+        latest = str(rel.get("tag_name") or "").lstrip("v")
+        asset = next((a for a in rel.get("assets") or [] if a.get("name") == SETUP_NAME), None)
+        self.status.latest = latest or None
+        if not latest or not newer(latest, __version__):
+            self.status.behind, self.status.incoming, self._release = 0, [], None
+            return
+        if asset is None:
+            raise UpdateError(f"Pulsar {latest} is out, but its installer is still being built. Try again in a few minutes.")
+        notes = [ln[2:].strip() for ln in str(rel.get("body") or "").splitlines() if ln.startswith(("- ", "* "))]
+        self._release = {"url": asset["browser_download_url"], "digest": asset.get("digest") or "", "version": latest}
+        self.status.incoming = notes[:30] or [f"Pulsar {latest}"]
+        self.status.behind = len(self.status.incoming)
+
+    def _download_release(self) -> Path:
+        rel = self._release
+        if not rel:
+            raise UpdateError("Check for updates first.")
+        algo, _, want = rel["digest"].partition(":")
+        if algo != "sha256" or not want:
+            raise UpdateError("GitHub didn't publish a fingerprint for this installer, so Pulsar won't run it. "
+                              "Download it from the Releases page on GitHub instead.")
+        dest = Path(tempfile.gettempdir()) / f"PulsarSetup-{rel['version']}.exe"
+        part = dest.with_suffix(".part")
+        h = hashlib.sha256()
+        try:
+            with httpx.stream("GET", rel["url"], timeout=60, follow_redirects=True,
+                              headers={"User-Agent": "Pulsar-updater"}) as r:
+                if r.status_code >= 400:
+                    raise UpdateError(f"Downloading the update failed ({r.status_code}). Try again later.")
+                with open(part, "wb") as out:
+                    for chunk in r.iter_bytes(1 << 16):
+                        h.update(chunk)
+                        out.write(chunk)
+        except httpx.HTTPError:
+            part.unlink(missing_ok=True)
+            raise UpdateError("The download was cut off. Check your internet connection and try again.")
+        if h.hexdigest() != want.lower():
+            part.unlink(missing_ok=True)
+            raise UpdateError("The downloaded installer doesn't match GitHub's fingerprint, so Pulsar deleted it. Try again.")
+        os.replace(part, dest)
+        return dest
+
+    def run_pending_installer(self, reopen: bool) -> bool:
+        """Start the downloaded installer (call this as Pulsar exits). True if it started."""
+        setup, self.pending_installer = self.pending_installer, None
+        if not setup or not setup.exists():
+            return False
+        flags = (0x00000008 | 0x00000200) if os.name == "nt" else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+        subprocess.Popen([str(setup), *SETUP_ARGS, *([] if reopen else ["/NOLAUNCH"])],
+                         creationflags=flags, close_fds=True)
+        log.info("Started the installer for the update%s.", "" if reopen else " (Pulsar stays closed)")
+        return True
+
     def history(self, limit: int = 80) -> list[dict]:
         """What changed, newest first: one entry per update, with the version it belongs to."""
         if self.status.mode != "git":
-            return []
+            try:  # the installed app carries the list it was built with
+                return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))[:limit]
+            except (OSError, ValueError):
+                return []
         try:
             raw = self._run("log", "--no-merges", f"-n{limit}", "--format=%x1e%h%x1f%cs%x1f%s%x1f%b")
             bumps = self._run("log", "-p", "-U0", "--format=%x1e%h", "--", "pulsar/__init__.py")
@@ -149,8 +242,8 @@ class Updater:
         return entries
 
     async def apply(self) -> dict:
-        if self.status.mode != "git":
-            raise UpdateError("This copy of Pulsar wasn't installed with install.bat, so it can't update itself.")
+        if self.status.mode not in ("git", "exe"):
+            raise UpdateError("This copy of Pulsar can't update itself. Install it with PulsarSetup.exe from GitHub.")
         async with self._lock:
             self.status.updating = True
             try:
@@ -159,6 +252,8 @@ class Updater:
                 self.status.updating = False
 
     def _apply_blocking(self) -> dict:
+        if self.status.mode == "exe":
+            return self._apply_release()
         self._read_head()
         if self.status.dirty:
             raise UpdateError(
@@ -176,6 +271,17 @@ class Updater:
         self.status.behind, self.status.incoming = 0, []
         return {"updated": before != after, "files": len(changed), "installed_packages": deps,
                 "commit": self.status.commit, "will_restart": bool(self.restart and before != after)}
+
+    def _apply_release(self) -> dict:
+        if not self._release:
+            self._check_release()
+        if not self._release:
+            return {"updated": False, "files": 0, "installed_packages": False, "commit": self.status.commit, "will_restart": False}
+        version = self._release["version"]
+        self.pending_installer = self._download_release()
+        # Pulsar closes, the installer runs, and it opens the new version (see desktop.py).
+        return {"updated": True, "files": 0, "installed_packages": False, "commit": f"v{version}",
+                "will_restart": bool(self.restart)}
 
     def _install_requirements(self) -> None:
         req = self.root / ("requirements-desktop.txt" if (self.root / "requirements-desktop.txt").exists() else "requirements.txt")
@@ -208,6 +314,13 @@ class Updater:
             if self.status.behind:
                 log.info("Update available: %d new change(s)", self.status.behind)
             await asyncio.sleep(CHECK_EVERY)
+
+
+def newer(a: str, b: str) -> bool:
+    """Is version a newer than version b? ("0.12.0" > "0.11.1")"""
+    def parts(v: str) -> tuple[int, ...]:
+        return tuple(int(n) for n in re.findall(r"\d+", v)[:3])
+    return parts(a) > parts(b)
 
 
 def _explain(msg: str) -> str:
