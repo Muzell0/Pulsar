@@ -131,6 +131,7 @@ def main() -> None:
             window.destroy()
 
         app.state.updater.restart = restart
+        app.state.open_signin = _signin_opener(webview)
 
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
@@ -144,6 +145,74 @@ def main() -> None:
             log.info("Installed the waiting update on quit.")
         except Exception as e:
             log.warning("Couldn't install the update on quit: %s", e)
+
+
+def _signin_opener(webview):
+    """Settings > YouTube sign-in > Sign in here: a small window on YouTube's sign-in page.
+
+    Once it's back on youtube.com with a signed-in cookie, the YouTube cookies are
+    copied out (signin.to_netscape keeps only YouTube's and Google's), handed to
+    `done`, and the window closes itself. Closing it early calls done(None).
+    The window shares the app's WebView2 profile, so signing in again later is
+    usually just one click.
+    """
+    from urllib.parse import urlparse
+
+    from .signin import SIGNIN_URL, YOUTUBE_HOSTS, signed_in, to_netscape
+
+    current = {"window": None}
+
+    def open_(done):
+        if current["window"] is not None:  # already open: bring it forward
+            try:
+                current["window"].restore()
+                current["window"].show()
+            except Exception:
+                pass
+            return
+        finished = threading.Event()
+        w = webview.create_window("Sign in to YouTube", SIGNIN_URL, width=520, height=720,
+                                  min_size=(420, 560), background_color=BG)
+        current["window"] = w
+
+        lock = threading.Lock()  # the loaded event and the watcher can both check at once
+
+        def check():
+            with lock:
+                _check()
+
+        def _check():
+            if finished.is_set():
+                return
+            try:
+                if (urlparse(w.get_current_url() or "").hostname or "") not in YOUTUBE_HOSTS:
+                    return
+                cookies = w.get_cookies() or []
+            except Exception as e:
+                log.debug("Sign-in check failed: %s", e)
+                return
+            if not signed_in({name for jar in cookies for name in jar.keys()}):
+                return
+            finished.set()
+            done(to_netscape(cookies))
+            w.destroy()
+
+        def watch():  # YouTube can set its sign-in cookies a moment after the page loads
+            while not finished.wait(1.5):
+                check()
+
+        def closed():
+            current["window"] = None
+            if not finished.is_set():
+                finished.set()
+                done(None)
+
+        w.events.loaded += check
+        w.events.closed += closed
+        w.events.shown += lambda: _set_window_icon(w)
+        threading.Thread(target=watch, name="pulsar-signin", daemon=True).start()
+
+    return open_
 
 
 def _set_window_icon(window) -> None:

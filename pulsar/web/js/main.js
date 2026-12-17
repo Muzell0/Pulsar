@@ -617,6 +617,9 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows") {
     store.refreshLibrary();
+  } else if (msg.type === "signin") { // the Sign in here window finished
+    toast(msg.message);
+    if (location.hash.startsWith("#/settings")) route();
   } else if (msg.type === "position" && state) {
     state.position = msg.position;
     state.playing = msg.playing;

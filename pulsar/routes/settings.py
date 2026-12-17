@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from ..config import COOKIE_BROWSERS, save_settings
+from .. import signin
 from ..sources import local, tools
 from ..sources.youtube import FORMATS
 from ..whisper import MODELS
@@ -91,6 +92,10 @@ def get_settings(request: Request):
         "addresses": _addresses() if here else [],
         "listening_on": request.app.state.listening_on,
         "tools": {k: bool(v) for k, v in tools.status().items()},
+        "youtube_signin": {
+            "saved": signin.cookie_path(st.data_dir).is_file() if here else False,
+            "window": here and callable(getattr(request.app.state, "open_signin", None)),
+        },
     }
 
 
@@ -137,14 +142,22 @@ async def put_settings(body: SettingsIn, request: Request):
     cookies_msg = None
     if body.youtube_cookies is not None:
         b = body.youtube_cookies.lower().strip()
-        if b and b not in COOKIE_BROWSERS:
+        if b and b not in COOKIE_BROWSERS and b != "pulsar":
             raise HTTPException(400, "Pick Firefox, Chrome, Edge, Brave, Opera or Vivaldi")
-        if b:
-            ok, cookies_msg = await asyncio.to_thread(tools.check_cookies, b)
-            if not ok:
-                raise HTTPException(400, cookies_msg)
+        if b == "pulsar":  # the sign-in saved by Sign in here or a cookies file
+            text = signin.load(st.data_dir)
+            ok, cookies_msg = signin.check_text(text or "")
+            if not text or not ok:
+                raise HTTPException(400, "Pulsar has no YouTube sign-in saved. Use Sign in here first.")
+            tools.set_cookie_text(text)
+        else:
+            if b:
+                ok, cookies_msg = await asyncio.to_thread(tools.check_cookies, b)
+                if not ok:
+                    raise HTTPException(400, cookies_msg)
+            tools.set_cookie_text(None)
+            tools.set_cookies_browser(b)
         st.youtube_cookies = b
-        tools.set_cookies_browser(b)
         if hasattr(app.youtube, "_cache"):
             app.youtube._cache.clear()  # resolve again, this time signed in
 
@@ -157,6 +170,55 @@ async def put_settings(body: SettingsIn, request: Request):
     # Only switching between "this computer only" and "other devices too" needs a restart.
     restart = st.shared != (app.listening_on == "shared")
     return {"ok": True, "restart_needed": restart, "message": cookies_msg}
+
+
+# ---- Pulsar's own YouTube sign-in (signin.py) ----
+@router.post("/youtube-signin")
+async def youtube_signin_window(request: Request):
+    """Open the sign-in window (desktop app only). The result arrives as a "signin" event."""
+    if not _is_local(request):
+        raise HTTPException(403, "Sign in on the computer running Pulsar.")
+    app = request.app.state
+    opener = getattr(app, "open_signin", None)
+    if not callable(opener):
+        raise HTTPException(409, "Sign in here only works in the Pulsar app. Use a cookies file instead.")
+    loop = asyncio.get_running_loop()
+
+    def done(text):  # called from the window's thread
+        if text is None:
+            ok, msg = False, "The sign-in window closed before you finished signing in."
+        else:
+            ok, msg = signin.save(app, text)
+        loop.call_soon_threadsafe(app.player._broadcast, {"type": "signin", "ok": ok, "message": msg})
+
+    opener(done)
+    return {"ok": True}
+
+
+class CookiesIn(BaseModel):
+    text: str = Field(max_length=2_000_000)
+
+
+@router.put("/youtube-cookies")
+def youtube_cookies_file(body: CookiesIn, request: Request):
+    if not _is_local(request):
+        raise HTTPException(403, "Sign in on the computer running Pulsar.")
+    ok, msg = signin.save(request.app.state, body.text)
+    if not ok:
+        raise HTTPException(400, msg)
+    return {"ok": True, "message": msg}
+
+
+@router.delete("/youtube-signin")
+def youtube_sign_out(request: Request):
+    if not _is_local(request):
+        raise HTTPException(403, "Sign out on the computer running Pulsar.")
+    app = request.app.state
+    signin.sign_out(app)
+    if app.settings.youtube_cookies == "pulsar":
+        app.settings.youtube_cookies = ""
+        save_settings(app.settings)
+    return {"ok": True}
 
 
 @router.get("/pair.svg")

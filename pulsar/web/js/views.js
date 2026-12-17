@@ -257,6 +257,56 @@ function gridHTML(title, cards) {
 
 // The dot on the bell (What's new): how many releases you haven't looked at yet.
 let unseenReleases = 0;
+// ---------- the warning before any YouTube sign-in ----------
+const WARN_SECONDS = 5;
+const RING = 2 * Math.PI * 16; // circumference of the countdown ring (r = 16)
+
+/** Shows the account warning; the X unlocks after 5 seconds and continues. Resolves true to go ahead. */
+export function signinWarning() {
+  const d = document.createElement("dialog");
+  d.className = "warn-dialog";
+  d.innerHTML = `
+    <button class="warn-x" type="button" disabled aria-label="Wait ${WARN_SECONDS} seconds" title="Read this first">
+      <svg class="warn-ring" viewBox="0 0 36 36" aria-hidden="true">
+        <circle class="warn-track" cx="18" cy="18" r="16"/>
+        <circle class="warn-prog" cx="18" cy="18" r="16" style="stroke-dasharray:${RING};--ring:${RING}"/>
+      </svg>
+      <svg class="warn-icon" aria-hidden="true"><use href="#i-x"/></svg>
+    </button>
+    <h2>Before you sign in</h2>
+    <p>Pulsar plays YouTube the same way the free tool yt-dlp does. YouTube doesn't officially allow that, and now and then it flags an account that does it. Usually that's temporary, but rarely it's for good.</p>
+    <ul class="warn-list">
+      <li><b>Use a spare Google account</b>, not the one with your email, photos and files. A free one made just for Pulsar is perfect.</li>
+      <li>Your sign-in stays on this PC and is only ever sent to YouTube. Nobody else sees it, including whoever made Pulsar.</li>
+      <li>You can sign out any time in Settings.</li>
+    </ul>
+    <div class="warn-foot">
+      <button class="ghost small" type="button" data-warn="cancel">Never mind</button>
+      <span class="warn-hint" aria-live="polite">You can continue in ${WARN_SECONDS}…</span>
+    </div>`;
+  document.body.append(d);
+  const x = d.querySelector(".warn-x"), hint = d.querySelector(".warn-hint");
+  let left = WARN_SECONDS;
+  const tick = setInterval(() => {
+    left -= 1;
+    if (left > 0) { hint.textContent = `You can continue in ${left}…`; return; }
+    clearInterval(tick);
+    x.disabled = false;
+    x.classList.add("ready");
+    x.setAttribute("aria-label", "Got it, continue to sign in");
+    x.title = "Got it, continue";
+    hint.textContent = "Close this to continue";
+    x.focus();
+  }, 1000);
+  d.showModal();
+  return new Promise((resolve) => {
+    const finish = (ok) => { clearInterval(tick); d.close(); d.remove(); resolve(ok); };
+    x.addEventListener("click", () => finish(true));
+    d.querySelector("[data-warn=cancel]").addEventListener("click", () => finish(false));
+    d.addEventListener("cancel", (e) => { e.preventDefault(); finish(false); }); // Esc backs out
+  });
+}
+
 export function setNewDot(n) {
   if (n !== undefined) unseenReleases = Number(n) || 0;
   $$(".new-dot").forEach((d) => { d.hidden = !unseenReleases; d.textContent = unseenReleases > 9 ? "9+" : String(unseenReleases || ""); });
@@ -766,6 +816,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   if (!alive()) return;
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
   const lock = st.editable ? "" : " disabled";
+  const yts = st.youtube_signin || {};
   main.innerHTML = `<div class="page">
     <h1 class="page-title">Settings</h1>
     ${settingsTabs("settings")}
@@ -811,9 +862,17 @@ PAGES.settings = async function settings(main, arg, alive) {
     </section>
     <section class="block">
       <h2>YouTube sign-in</h2>
-      <p>If songs won't play and YouTube says to "confirm you're not a bot", Pulsar can use your YouTube sign-in from a browser on this PC, the same way Harvest does. It only reads it, and it's only ever sent to YouTube. Firefox works best. Chrome, Edge and Brave lock their cookies on Windows, so they often can't be read.</p>
+      <p>If songs won't play and YouTube says to "confirm you're not a bot", Pulsar can use a YouTube sign-in. It's optional, it stays on this PC, and it's only ever sent to YouTube.</p>
+      <div class="settings-row">
+        ${yts.window ? `<button class="pill" id="yt-signin"${lock}>${yts.saved ? "Sign in again" : "Sign in here"}</button>` : ""}
+        <button class="ghost${yts.window ? " small" : ""}" id="yt-cookies"${lock}>Use a cookies file</button>
+        <input type="file" id="yt-cookies-file" accept=".txt,text/plain" hidden>
+        ${yts.saved ? `<button class="ghost small" id="yt-signout"${lock}>Sign out</button>` : ""}
+      </div>
+      <p class="setting-sub">${yts.window ? "Sign in here opens a small window on YouTube's sign-in page and closes by itself once you're in. If Google won't allow it there, export" : "Export"} a cookies.txt from youtube.com with a browser extension (like "Get cookies.txt LOCALLY") and pick it with Use a cookies file.</p>
+      <p class="setting-sub">Or borrow the sign-in from a browser on this PC, the same way Harvest does. Firefox works best: Chrome, Edge and Brave lock their cookies on Windows.</p>
       <div class="chips" style="padding:0">
-        ${[["", "Off"], ["firefox", "Firefox"], ["chrome", "Chrome"], ["edge", "Edge"], ["brave", "Brave"]].map(([v, n]) =>
+        ${[["", "Off"], ...(yts.saved ? [["pulsar", "Signed in here"]] : []), ["firefox", "Firefox"], ["chrome", "Chrome"], ["edge", "Edge"], ["brave", "Brave"]].map(([v, n]) =>
           `<button class="chip" data-cookies="${v}" aria-pressed="${(st.youtube_cookies || "") === v}"${lock}>${n}</button>`).join("")}
       </div>
     </section>
@@ -872,10 +931,35 @@ PAGES.settings = async function settings(main, arg, alive) {
   };
   $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
-  $$("[data-cookies]", main).forEach((b) => b.addEventListener("click", () => {
-    if (b.dataset.cookies) toast(`Reading your sign-in from ${b.textContent}…`);
-    save({ youtube_cookies: b.dataset.cookies }, b.dataset.cookies ? "YouTube sign-in is on" : "YouTube sign-in is off");
+  $$("[data-cookies]", main).forEach((b) => b.addEventListener("click", async () => {
+    const v = b.dataset.cookies;
+    if (v && v !== "pulsar") { // a new sign-in from a browser: warn first
+      if (!(await signinWarning())) return;
+      toast(`Reading your sign-in from ${b.textContent}…`);
+    }
+    save({ youtube_cookies: v }, v ? "YouTube sign-in is on" : "YouTube sign-in is off");
   }));
+  $("#yt-signin")?.addEventListener("click", async () => {
+    if (!(await signinWarning())) return;
+    const r = await attempt(() => post("/api/settings/youtube-signin"));
+    if (r) toast("Sign in to YouTube in the new window. It closes by itself once you're in.");
+  });
+  $("#yt-cookies")?.addEventListener("click", async () => {
+    if (await signinWarning()) $("#yt-cookies-file").click();
+  });
+  $("#yt-cookies-file")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 2_000_000) return toast("That file is too big to be a cookies.txt.");
+    const text = await file.text();
+    const r = await attempt(() => api("/api/settings/youtube-cookies", { method: "PUT", body: { text } }));
+    if (r) { toast(r.message); ctx.go(); }
+  });
+  $("#yt-signout")?.addEventListener("click", async () => {
+    if (!(await confirmBox("Sign out of YouTube?", "Pulsar forgets the sign-in it saved. A browser sign-in you picked below keeps working.", "Sign out"))) return;
+    if (await attempt(() => api("/api/settings/youtube-signin", { method: "DELETE" }))) { toast("Signed out of YouTube"); ctx.go(); }
+  });
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
   renderUpdates(st.editable, alive, false, st.auto_update);

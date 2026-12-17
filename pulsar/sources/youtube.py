@@ -40,10 +40,13 @@ def _short(e: Exception) -> str:
     if "Max retries exceeded" in text or "NameResolution" in text or "ConnectError" in text:
         return "can't reach YouTube. Check your internet connection"
     if "not a bot" in text or "Sign in to confirm" in text:
-        from .tools import cookies_browser
+        from .tools import signin_name
 
-        if cookies_browser():
-            return (f"YouTube wants to check you're not a bot, even with your {cookies_browser().title()} sign-in. "
+        if signin_name() == "Pulsar":
+            return ("YouTube wants to check you're not a bot, even with your sign-in. "
+                    "Sign in again in Settings > YouTube sign-in, or wait a while and try again")
+        if signin_name():
+            return (f"YouTube wants to check you're not a bot, even with your {signin_name()} sign-in. "
                     "Open youtube.com in that browser, play any video, close the browser, then try again")
         return "YouTube wants to check you're not a bot. Turn on Settings > YouTube sign-in to fix it"
     return text if len(text) <= 140 else text[:137] + "..."

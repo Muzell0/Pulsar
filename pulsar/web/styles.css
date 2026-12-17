@@ -827,3 +827,23 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .list-tools { flex-basis: 100%; margin-left: 0; }
   .list-find { flex: 1; width: auto; max-width: none; }
 }
+
+/* ---- YouTube sign-in warning: an X with a 5-second ring that drains before it unlocks ---- */
+.setting-sub { color: var(--haze); font-size: 13px; margin: 10px 0; }
+.warn-dialog { width: min(92vw, 460px); position: relative; padding: 28px 24px 20px; }
+.warn-dialog h2 { padding-right: 44px; }
+.warn-list { margin: 0 0 18px; padding-left: 20px; color: var(--haze); display: grid; gap: 8px; line-height: 1.45; }
+.warn-list b { color: var(--star); }
+.warn-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.warn-hint { color: var(--haze); font-size: 13px; }
+.warn-x { position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--star); }
+.warn-x:disabled { cursor: not-allowed; }
+.warn-x .warn-icon { width: 16px; height: 16px; grid-area: 1 / 1; opacity: .35; transition: opacity .2s; }
+.warn-ring { grid-area: 1 / 1; width: 40px; height: 40px; transform: rotate(-90deg); }
+.warn-ring circle { fill: none; stroke-width: 2.5; }
+.warn-track { stroke: color-mix(in srgb, var(--star) 15%, transparent); }
+.warn-prog { stroke: var(--beam); stroke-linecap: round; stroke-dashoffset: 0; animation: warn-drain 5s linear forwards; }
+@keyframes warn-drain { to { stroke-dashoffset: var(--ring); } }
+.warn-x.ready .warn-icon { opacity: 1; }
+.warn-x.ready .warn-ring { opacity: 0; transition: opacity .2s; }
+.warn-x.ready:hover { background: color-mix(in srgb, var(--star) 12%, transparent); }

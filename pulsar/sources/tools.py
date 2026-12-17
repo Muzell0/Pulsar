@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import functools
+import io
 import logging
 import shutil
 import sys
@@ -54,17 +55,35 @@ def ffmpeg_path() -> str | None:
         return shutil.which("ffmpeg")
 
 
-# Browser to read the YouTube sign-in from (Settings > YouTube sign-in). "" is off.
+# The YouTube sign-in yt-dlp uses (Settings > YouTube sign-in): a browser to read it
+# from, or the text of Pulsar's own cookies.txt (signin.py). At most one is set.
 _cookies_browser = ""
+_cookie_text: str | None = None
 
 
 def set_cookies_browser(name: str) -> None:
-    global _cookies_browser
+    global _cookies_browser, _cookie_text
     _cookies_browser = name or ""
+    if _cookies_browser:
+        _cookie_text = None
+
+
+def set_cookie_text(text: str | None) -> None:
+    global _cookies_browser, _cookie_text
+    _cookie_text = text or None
+    if _cookie_text:
+        _cookies_browser = ""
 
 
 def cookies_browser() -> str:
     return _cookies_browser
+
+
+def signin_name() -> str:
+    """Where the sign-in comes from, for messages: "Firefox", "Pulsar", or "" when off."""
+    if _cookie_text:
+        return "Pulsar"
+    return _cookies_browser.title()
 
 
 def check_cookies(browser: str) -> tuple[bool, str]:
@@ -79,7 +98,9 @@ def check_cookies(browser: str) -> tuple[bool, str]:
             text += ". Chrome-based browsers lock their cookies while open on Windows; Firefox works best"
         return False, f"Couldn't read {browser.title()}'s cookies: {text[:200]}"
     names = {c.name for c in jar if c.domain.endswith("youtube.com")}
-    if not names & {"LOGIN_INFO", "SID", "__Secure-3PSID", "__Secure-1PSID"}:
+    from ..signin import signed_in
+
+    if not signed_in(names):
         return False, f"{browser.title()} isn't signed in to YouTube. Sign in at youtube.com in {browser.title()}, close it, then try again."
     return True, f"Found your YouTube sign-in in {browser.title()}."
 
@@ -102,6 +123,10 @@ def ydl_base_options() -> dict:
         opts["ffmpeg_location"] = ff
     if _cookies_browser:
         opts["cookiesfrombrowser"] = (_cookies_browser,)
+    elif _cookie_text:
+        # A fresh in-memory copy each time: yt-dlp rewrites its cookie file when it's
+        # done, and several songs load at once, so the real file is never handed over.
+        opts["cookiefile"] = io.StringIO(_cookie_text)
     return opts
 
 
