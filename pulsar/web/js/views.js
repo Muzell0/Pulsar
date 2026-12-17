@@ -12,6 +12,8 @@ import * as store from "./store.js";
 import * as lib from "./library.js";
 import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
+import { LEVEL_NAMES } from "./loudness.js";
+import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
 import { SORTS, view as listView, isPlain } from "./listview.js";
 
 let ctx;            // { play, trackMenu, enqueue, currentId, go }
@@ -249,6 +251,18 @@ function shelfHTML(title, cards) {
   return `<h2 class="shelf-title">${esc(title)}</h2><div class="shelf-wrap">${prev}<div class="shelf">${cards.map(cardHTML).join("")}</div>${next}</div>`;
 }
 
+function gridHTML(title, cards) {
+  return cards.length ? `<h2 class="shelf-title">${esc(title)}</h2><div class="grid-cards">${cards.map(cardHTML).join("")}</div>` : "";
+}
+
+// The dot on the bell (What's new): how many releases you haven't looked at yet.
+let unseenReleases = 0;
+export function setNewDot(n) {
+  if (n !== undefined) unseenReleases = Number(n) || 0;
+  $$(".new-dot").forEach((d) => { d.hidden = !unseenReleases; d.textContent = unseenReleases > 9 ? "9+" : String(unseenReleases || ""); });
+  $$(".bell-btn").forEach((b) => b.setAttribute("aria-label", unseenReleases ? `What's new: ${plural(unseenReleases, "new release")}` : "What's new"));
+}
+
 function wireCards(root, cardLists) {
   // cardLists: one array per .shelf/.grid-cards in document order
   $$(".shelf, .grid-cards", root).forEach((shelf, si) => {
@@ -334,12 +348,16 @@ const PAGES = {
     ].slice(0, 8);
 
     const recentCards = data.recent.map((t) => ({ type: "song", title: t.title, subtitle: artists(t), cover: t.cover, track: t }));
+    const releaseCards = data.releases ?? [];
     const sections = data.sections.map((sec) => ({ title: sec.title, cards: sec.items }));
-    const cardLists = [recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
+    const cardLists = [releaseCards, recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
+    setNewDot(data.unseen);
 
     main.innerHTML = `<div class="page">
-      <h1 class="greeting">${greeting()}</h1>
+      <div class="greeting-row"><h1 class="greeting">${greeting()}</h1>
+        <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a></div>
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
       ${data.error ? `<p class="empty" style="padding-left:0">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
@@ -622,16 +640,56 @@ const PAGES = {
     wireActions(main, () => p.tracks, { save: () => saveCopy(p.name, p.tracks) });
   },
 
+  // What's new (the bell): releases from artists you follow.
+  async new(main, _, alive) {
+    const data = await api("/api/releases");
+    if (!alive()) return;
+    const fresh = data.releases.filter((r) => r.new), older = data.releases.filter((r) => !r.new);
+    const lists = [fresh, older, data.artists].filter((l) => l.length);
+    const when = data.last_check ? `Last checked ${new Date(data.last_check * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}. ` : "";
+    main.innerHTML = `<div class="page">
+      <h1 class="page-title">What's new</h1>
+      ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
+        <button class="ghost small" id="check-now">Check now</button></p>` : ""}
+      ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty" style="padding-left:0">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
+      ${older.length ? gridHTML(`Earlier this year`, older) : ""}
+      ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
+        : `<p class="empty" style="padding-left:0">Follow artists to hear about their new music. Open an artist's page and press <b>Follow</b>.</p>`}
+    </div>`;
+    wireCards(main, lists);
+    $("#check-now", main)?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = "Checking…";
+      const r = await attempt(() => post("/api/releases/check"));
+      if (!r || !alive()) return;
+      toast(r.found.length ? `Found ${plural(r.found.length, "new release")}` : "Nothing new right now");
+      ctx.go();
+    });
+    if (data.unseen) post("/api/releases/seen").catch(() => {});
+    setNewDot(0);
+  },
+
   async artist(main, id, alive) {
     const a = await api(`/api/artist/${encodeURIComponent(id)}`);
     if (!alive()) return;
     store.absorb(a.songs);
+    const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio")
+        .replace(/<\/div>\s*$/, `<button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
       + `<h2 class="shelf-title" style="margin:4px 26px 12px">Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
-    wireActions(main, () => a.songs, { radio: () => a.songs[0] && ctx.radio(a.songs[0]) });
+    wireActions(main, () => a.songs, {
+      radio: () => a.songs[0] && ctx.radio(a.songs[0]),
+      follow: async (b) => {
+        const on = b.getAttribute("aria-pressed") === "true";
+        const ok = on ? await lib.unfollowArtist(id, a.name) : await lib.followArtist(id, a.name, a.cover);
+        if (!ok) return;
+        b.setAttribute("aria-pressed", String(!on));
+        b.textContent = on ? "Follow" : "Following";
+      },
+    });
     wireCards(main, [a.albums, a.singles, a.related].filter((l) => l.length));
   },
 
@@ -729,7 +787,8 @@ PAGES.settings = async function settings(main, arg, alive) {
           `<button class="chip" data-subfolders="${k}" aria-pressed="${lib.subMode() === k}">${label}</button>`).join("")}
       </div>
     </section>
-    ${playbackHTML(ctx.crossfade())}
+    ${playbackHTML(ctx.crossfade(), ctx.normalize())}
+    ${eqHTML()}
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
@@ -842,6 +901,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     if (r.will_restart) setTimeout(() => location.reload(), 8000);
   });
   wirePlayback(main);
+  wireEq(main);
   renderSpotify(st.editable, alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
@@ -852,11 +912,24 @@ PAGES.settings = async function settings(main, arg, alive) {
 // ---------- playback (crossfade) ----------
 // A player setting, like shuffle: any device can change it, and it works on whichever one plays.
 const DEFAULT_CROSSFADE = 6;
-function playbackHTML(cf) {
+const NORMALIZE_HELP = {
+  off: "Every song plays as loud as it was made.",
+  quiet: "Turns everything down to a softer level. Good for background music and late nights.",
+  normal: "Every song plays at about the same volume, so you don't have to reach for the volume between songs.",
+  loud: "Like Normal, but louder overall. Quiet songs come up only as far as they can without crackling.",
+};
+const isAppleMobile = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+function playbackHTML(cf, normalize = "normal") {
   const on = cf > 0, secs = on ? cf : DEFAULT_CROSSFADE;
   return `<section class="block" id="playback-block">
       <h2>Playback</h2>
-      <p>Songs follow each other with no gap. Turn on crossfade to fade each song into the next one instead. It works on whichever device is playing, except iPhones and iPads (Safari can't fade) and songs playing in the Spotify app.</p>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Even out volume.</b> YouTube, SoundCloud and your own files are all mixed at different volumes. Pulsar measures each song once and turns it up or down to match the rest. One setting for every device; it works on whichever one plays, except iPhones and iPads.</p>
+      <div class="chips" style="padding:0">
+        ${Object.entries(LEVEL_NAMES).map(([k, label]) => `<button class="chip" data-normalize="${k}" aria-pressed="${normalize === k}">${label}</button>`).join("")}
+      </div>
+      <p class="normalize-help" style="margin:10px 0 22px;font-size:13px">${NORMALIZE_HELP[normalize] || ""}</p>
+      <p><b style="color:var(--star)">Crossfade.</b> Songs follow each other with no gap. Turn on crossfade to fade each song into the next one instead. It works on whichever device is playing, except iPhones and iPads (Safari can't fade) and songs playing in the Spotify app.</p>
       <label class="switch"><input type="checkbox" id="set-crossfade" ${on ? "checked" : ""}>Crossfade songs</label>
       <div class="settings-row crossfade-row"${on ? "" : " hidden"}>
         <input type="range" id="crossfade-secs" min="1" max="${CROSSFADE_MAX}" step="1" value="${secs}" aria-label="Crossfade length" style="--fill:${((secs - 1) / (CROSSFADE_MAX - 1)) * 100}%">
@@ -866,6 +939,15 @@ function playbackHTML(cf) {
 }
 
 function wirePlayback(main) {
+  $$("[data-normalize]", main).forEach((b) => b.addEventListener("click", async () => {
+    const level = b.dataset.normalize;
+    const r = await attempt(() => post("/api/player/normalize", { level }));
+    if (!r) return;
+    $$("[data-normalize]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    const help = $(".normalize-help", main);
+    if (help) help.textContent = NORMALIZE_HELP[r.normalize] || "";
+    toast(r.normalize === "off" ? "Volume isn't evened out anymore" : `Even out volume: ${LEVEL_NAMES[r.normalize]}`);
+  }));
   const box = $("#set-crossfade", main), slider = $("#crossfade-secs", main), label = $(".crossfade-secs", main);
   if (!box) return;
   const send = async (seconds) => {
@@ -884,6 +966,66 @@ function wirePlayback(main) {
   });
   slider.addEventListener("input", show);
   slider.addEventListener("change", () => { show(); if (box.checked) send(Number(slider.value)); });
+}
+
+// ---------- equalizer (each device has its own) ----------
+function eqHTML() {
+  const eq = loadEq();
+  const apple = isAppleMobile();
+  return `<section class="block" id="eq-block">
+      <h2>Equalizer</h2>
+      <p>${apple ? "iPhones and iPads can't change the sound of music in a web app, so the equalizer only works when a PC or Android phone is the speaker. You can still set it up here for this device." : "Shape the sound for this device. Your PC speakers and your phone's earbuds can each have their own. It changes the music while this device is the speaker."}</p>
+      <label class="switch"><input type="checkbox" id="eq-on" ${eq.on ? "checked" : ""}>Equalizer</label>
+      <div class="eq-body"${eq.on ? "" : " hidden"}>
+        <div class="chips eq-presets" style="padding:14px 0 6px">
+          ${PRESETS.map((p) => `<button class="chip" data-eq-preset="${p.id}" aria-pressed="${eq.preset === p.id}">${esc(p.name)}</button>`).join("")}
+          <button class="chip" data-eq-preset="custom" aria-pressed="${eq.preset === "custom"}" disabled>Custom</button>
+        </div>
+        <div class="eq-bands">
+          ${BANDS.map((f, i) => `<label class="eq-band">
+            <span class="eq-db">${fmtDb(eq.gains[i])}</span>
+            <input type="range" min="${-RANGE}" max="${RANGE}" step="0.5" value="${eq.gains[i]}" data-band="${i}" aria-label="${bandLabel(f)} hertz">
+            <span class="eq-hz">${bandLabel(f)}</span>
+          </label>`).join("")}
+        </div>
+        <div class="settings-row"><button class="ghost small" id="eq-reset">Reset to flat</button></div>
+      </div>
+    </section>`;
+}
+
+const fmtDb = (g) => (g > 0 ? `+${g}` : String(g));
+
+function wireEq(main) {
+  const box = $("#eq-on", main);
+  if (!box) return;
+  let eq = loadEq();
+  const sliders = $$("[data-band]", main);
+  const draw = () => {
+    sliders.forEach((s, i) => {
+      s.value = eq.gains[i];
+      s.closest(".eq-band").querySelector(".eq-db").textContent = fmtDb(eq.gains[i]);
+      s.style.setProperty("--fill", `${((eq.gains[i] + RANGE) / (2 * RANGE)) * 100}%`);
+    });
+    $$("[data-eq-preset]", main).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.eqPreset === eq.preset)));
+  };
+  draw();
+  box.addEventListener("change", () => {
+    eq = saveEq({ ...eq, on: box.checked });
+    $(".eq-body", main).hidden = !box.checked;
+    toast(box.checked ? "Equalizer on for this device" : "Equalizer off");
+  });
+  $$("[data-eq-preset]", main).forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.eqPreset === "custom") return;
+    eq = saveEq({ ...eq, preset: b.dataset.eqPreset, gains: presetGains(b.dataset.eqPreset) });
+    draw();
+  }));
+  sliders.forEach((s) => s.addEventListener("input", () => {
+    const gains = eq.gains.slice();
+    gains[Number(s.dataset.band)] = Number(s.value);
+    eq = saveEq({ ...eq, gains, preset: matchPreset(gains) });
+    draw();
+  }));
+  $("#eq-reset", main).addEventListener("click", () => { eq = saveEq({ ...eq, preset: "flat", gains: presetGains("flat") }); draw(); });
 }
 
 // ---------- updates ----------

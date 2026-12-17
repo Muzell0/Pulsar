@@ -79,6 +79,7 @@ views.init({
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
   crossfade: () => state?.crossfade ?? 0,
+  normalize: () => state?.normalize ?? "normal",
   go: () => route(),
 });
 
@@ -588,6 +589,14 @@ function onEvent(msg) {
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
     video.follow(state);
+  } else if (msg.type === "releases") {
+    // New albums or singles from artists you follow (or someone looked at What's new).
+    views.setNewDot(msg.unseen);
+    const f = msg.found ?? [];
+    if (f.length === 1) toast(`New ${(f[0].kind || "release").toLowerCase()} from ${f[0].artist}: ${f[0].title}`);
+    else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
+  } else if (msg.type === "follows") {
+    store.refreshLibrary();
   } else if (msg.type === "position" && state) {
     state.position = msg.position;
     state.playing = msg.playing;
@@ -673,6 +682,7 @@ async function start() {
     setInterval(refreshUpdate, 15 * 60000);    // and the button lights up when one lands
   }
   if (info.update_available) toast(info.can_update ? "A Pulsar update is ready. Click the update button at the top right." : "A Pulsar update is ready. Install it on your PC.");
+  api("/api/releases").then((r) => views.setNewDot(r.unseen)).catch(() => {});  // the dot on the bell
   connectEvents(onEvent, (up) => {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }

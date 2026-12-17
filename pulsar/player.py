@@ -23,6 +23,9 @@ Repeat = Literal["off", "all", "one"]
 RESTART_THRESHOLD = 3.0  # "previous" restarts the song if we're past this many seconds
 SLEEP_MAX_MINUTES = 12 * 60
 CROSSFADE_MAX = 12.0  # seconds, like Spotify's slider
+# Even out the volume between songs: how loud each song is turned to (LUFS), like Spotify's
+# Quiet / Normal / Loud. The speaker does the turning up and down (web/js/loudness.js).
+NORMALIZE_LEVELS = ("off", "quiet", "normal", "loud")
 
 
 class Client:
@@ -57,6 +60,7 @@ class Player:
         # Crossfade: how many seconds one song fades into the next (0 = off, songs follow
         # each other gaplessly). The speaker does the fading; this is just the setting.
         self.crossfade: float = 0.0
+        self.normalize: str = "normal"
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
@@ -98,6 +102,7 @@ class Player:
             "shuffle": self.shuffle,
             "sleep": self.sleep_state(),
             "crossfade": self.crossfade,
+            "normalize": self.normalize,
             "auto_next": self.auto_next(),
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
@@ -520,6 +525,20 @@ class Player:
                 pass
         self._changed()
 
+    def set_normalize(self, level: str) -> None:
+        """How the volume is evened out between songs: off, quiet, normal or loud."""
+        if level not in NORMALIZE_LEVELS:
+            raise ValueError("normalize must be off, quiet, normal or loud")
+        if level == self.normalize:
+            return
+        self.normalize = level
+        if self.on_prefs:
+            try:
+                self.on_prefs({"normalize": level})
+            except Exception:
+                pass
+        self._changed()
+
     def set_repeat(self, mode: Repeat) -> None:
         if mode not in ("off", "all", "one"):
             raise ValueError("repeat must be off, all or one")
@@ -632,6 +651,12 @@ def crossfade_pref(prefs: dict) -> float:
     except (TypeError, ValueError):
         return 0.0
     return round(v, 1) if 0 <= v <= CROSSFADE_MAX else 0.0
+
+
+def normalize_pref(prefs: dict) -> str:
+    """The saved "even out volume" level. On (normal) unless it was turned off or changed."""
+    v = prefs.get("normalize")
+    return v if v in NORMALIZE_LEVELS else "normal"
 
 
 def save_prefs(data_dir: Path, changes: dict) -> None:

@@ -144,7 +144,8 @@ def card(item: dict, hint: str | None = None) -> dict | None:
     if hint == "artist" or browse.startswith("UC"):
         return {"type": "artist", "id": browse, "title": title, "subtitle": "Artist", "cover": _big_image(thumbs)} if browse else None
     if hint == "album" or browse.startswith("MPRE"):
-        return {"type": "album", "id": browse, "title": title, "subtitle": str(subtitle), "cover": _big_image(thumbs)} if browse else None
+        return {"type": "album", "id": browse, "title": title, "subtitle": str(subtitle), "cover": _big_image(thumbs),
+                "year": str(item["year"]) if item.get("year") else None} if browse else None
     if item.get("playlistId"):
         author = item.get("author")
         if isinstance(author, list):

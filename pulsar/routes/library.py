@@ -91,6 +91,7 @@ def summary(request: Request):
         "liked": len(db.liked_ids()),
         "downloads": len(db.downloaded_ids()),
         "local": db.local_count(),
+        "artists": db.followed_artists(),
     }
 
 
@@ -114,7 +115,7 @@ PIN_ITEM = re.compile(r"(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-
 
 
 class LibraryItemIn(BaseModel):
-    item: str = Field(pattern=r"^(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+)$")
+    item: str = Field(pattern=r"^(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
     pinned: bool = True
 
 
@@ -327,7 +328,11 @@ async def home(request: Request):
         sections, error = [], str(e)
     else:
         error = None
+    month_ago = time.time() - 30 * 86400
+    fresh = [_release_card(r) for r in st.db.releases(30) if r["is_new"] and r["found_at"] > month_ago]
     return {
+        "releases": fresh,
+        "unseen": st.db.unseen_releases(),
         "recent": _decorate(request, st.db.recent(12)),
         "playlists": st.db.playlists()[:8],
         "sections": sections,
@@ -340,7 +345,83 @@ async def home(request: Request):
 async def artist(channel_id: str, request: Request):
     a = await _st(request).youtube.artist(channel_id)
     a["songs"] = _decorate(request, a["songs"])
+    a["following"] = _st(request).db.is_following(channel_id)
     return a
+
+
+# ---- following artists, and their new releases ------------------------------------
+class FollowBody(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    cover: str | None = Field(default=None, max_length=2000)
+
+
+def _release_card(r: dict) -> dict:
+    return {"type": "album", "id": r["browse_id"], "title": r["title"], "cover": r["cover"],
+            "subtitle": " · ".join(x for x in (r["kind"], r["artist"]) if x), "artist": r["artist"],
+            "artist_id": r["artist_id"], "kind": r["kind"], "year": r["year"],
+            "new": bool(r["is_new"]), "seen": bool(r["seen"]), "found_at": r["found_at"]}
+
+
+def _artist_card(a: dict) -> dict:
+    return {"type": "artist", "id": a["artist_id"], "title": a["name"], "subtitle": "Artist", "cover": a["cover"]}
+
+
+@router.get("/artists/followed")
+async def followed(request: Request):
+    return {"artists": [_artist_card(a) for a in _st(request).db.followed_artists()]}
+
+
+@router.put("/artists/{channel_id}/follow")
+async def follow(channel_id: str, body: FollowBody, request: Request):
+    """Follow an artist. Pulsar notes what they've already put out, then tells you about new things."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", channel_id):
+        raise HTTPException(400, "That isn't a YouTube Music artist")
+    st = _st(request)
+    st.releases.follow(channel_id, body.name.strip(), body.cover)
+
+    async def first_look():
+        for a in st.db.followed_artists():
+            if a["artist_id"] == channel_id and a["checked_at"] is None:
+                try:
+                    await st.releases.check_artist(a)
+                except Exception:
+                    pass  # the regular check tries again
+    asyncio.get_running_loop().create_task(first_look())
+    st.player._broadcast({"type": "follows"})  # every device's Your Library updates
+    return {"following": True}
+
+
+@router.delete("/artists/{channel_id}/follow")
+async def unfollow(channel_id: str, request: Request):
+    st = _st(request)
+    st.releases.unfollow(channel_id)
+    st.player._broadcast({"type": "follows"})
+    return {"following": False}
+
+
+@router.get("/releases")
+async def releases(request: Request):
+    """What's new: releases from artists you follow (new since you followed, then the rest of this year)."""
+    st = _st(request)
+    return {"releases": [_release_card(r) for r in st.db.releases()],
+            "unseen": st.db.unseen_releases(),
+            "artists": [_artist_card(a) for a in st.db.followed_artists()],
+            "checking": st.releases.checking, "last_check": st.releases.last_check}
+
+
+@router.post("/releases/seen")
+async def releases_seen(request: Request):
+    st = _st(request)
+    st.db.mark_releases_seen()
+    st.player._broadcast({"type": "releases", "unseen": 0})
+    return {"ok": True}
+
+
+@router.post("/releases/check")
+async def releases_check(request: Request):
+    """Look for new releases right now (What's new > Check now)."""
+    found = await _st(request).releases.check_all()
+    return {"found": [_release_card(r) for r in found], "unseen": _st(request).db.unseen_releases()}
 
 
 @router.get("/album/{browse_id}")

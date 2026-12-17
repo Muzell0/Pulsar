@@ -176,6 +176,10 @@ class CrossfadeBody(BaseModel):
     seconds: float  # 0 = off (gapless), up to 12
 
 
+class NormalizeBody(BaseModel):
+    level: str  # off, quiet, normal or loud
+
+
 class SaveQueueBody(BaseModel):
     name: str = Field(default="", max_length=200)
     upcoming: bool = False  # True: only the song playing and what comes after it
@@ -283,6 +287,23 @@ async def sleep(body: SleepBody, request: Request):
     p = _state(request).player
     _run(p.set_sleep, body.minutes, body.end_of_song)
     return {**_ack(request), "sleep": p.sleep_state()}
+
+
+@router.post("/player/normalize")
+async def normalize(body: NormalizeBody, request: Request):
+    """Settings > Playback > Even out volume. One setting for every device."""
+    p = _state(request).player
+    _run(p.set_normalize, body.level)
+    return {**_ack(request), "normalize": p.normalize}
+
+
+@router.get("/loudness/{track_id}")
+async def loudness(track_id: str, request: Request):
+    """How loud a song is, so the speaker can even it out with the others. While it's
+    still being measured the answer is {"pending": true}: ask again in a few seconds."""
+    if not track_id.startswith(("yt:", "sc:", "local:")):
+        raise HTTPException(400, "Unknown track source")
+    return _state(request).loudness.lookup(track_id)
 
 
 @router.post("/player/crossfade")
