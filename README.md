@@ -52,7 +52,17 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
   louder. Needs the PC on with Pulsar open (the tray counts).
 - **Settings:** updates and version history, playback (crossfade, even out volume), equalizer, alarm,
   songs kept out of radio, Spotify, music folders, sound quality, YouTube sign-in, phone pairing,
-  Whisper, themes and accent colors per device, keyboard shortcuts, and troubleshooting.
+  Whisper, keyboard shortcuts, and troubleshooting.
+- **Customize** (Settings > Customize), per device:
+  - **Themes:** Spotify, Pulsar and Midnight built in, plus your own. **Edit colors** to make one,
+    with a live preview. Light themes work too.
+  - **Get themes:** over 100 color schemes from the Spicetify community (spicetify-themes on GitHub).
+    Click one to use it. Pulsar takes their colors, not their CSS.
+  - **Import a theme:** paste a Spicetify `color.ini`, drop the file, paste a GitHub link to one, or
+    paste a share code. **Share** gives you a code for your own theme.
+  - Accent color (any color), font, corners (sharp to soft), cover art shape, and size of everything
+    (85% to 125%, on a PC).
+  - Themes you save show up on every device; which one each device uses stays its own.
 
 Pages, players and lyrics take on the color of the cover. Keys: <kbd>Space</kbd> play/pause,
 <kbd>N</kbd>/<kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>→</kbd>/<kbd>←</kbd> next/previous,

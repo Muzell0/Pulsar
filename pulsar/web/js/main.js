@@ -7,10 +7,13 @@ import { $, $$, esc, artists, art, clock, toast, undoToast, attempt, openMenu, a
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
-import "./theme.js";
+import { look, rememberThemes } from "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
 import { tintOf } from "./tint.js";
+
+// A theme you saved may have been changed on another device: pick up its new colors.
+if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
 
 const app = $(".app");
 const audio = $("#audio");

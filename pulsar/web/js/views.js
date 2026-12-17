@@ -4,13 +4,14 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu,
+  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
 import { enableSwipe } from "./swipe.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
-import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
+import { themeOf } from "./theme.js";
+import * as customize from "./customize.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
@@ -788,6 +789,7 @@ const PAGES = {
 
 const settingsTabs = (on) => `<nav class="seg" aria-label="Settings pages">
   <a class="chip${on === "settings" ? " on" : ""}" href="#/settings"${on === "settings" ? ' aria-current="page"' : ""}>Settings</a>
+  <a class="chip${on === "customize" ? " on" : ""}" href="#/settings/customize"${on === "customize" ? ' aria-current="page"' : ""}>Customize</a>
   <a class="chip${on === "history" ? " on" : ""}" href="#/settings/history"${on === "history" ? ' aria-current="page"' : ""}>Version history</a></nav>`;
 
 // Settings > Version history: what each update changed, newest first.
@@ -812,6 +814,7 @@ async function renderHistory(main, alive) {
 
 PAGES.settings = async function settings(main, arg, alive) {
   if (arg === "history") return renderHistory(main, alive);
+  if (arg === "customize") return customize.page(main, alive, settingsTabs("customize"));
   const st = await api("/api/settings");
   if (!alive()) return;
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
@@ -827,11 +830,8 @@ PAGES.settings = async function settings(main, arg, alive) {
     </section>
     <section class="block" id="appearance-block">
       <h2>Appearance</h2>
-      <p>Pick a look for this device. Your phone and PC can each have their own.</p>
-      <div class="themes">${THEMES.map((t) => `<button class="theme-card" data-theme-pick="${t.id}" aria-pressed="${currentTheme() === t.id}">
-        <div class="preview" style="background:${t.colors[0]}">${t.colors.slice(1).map((c) => `<i style="background:${c}"></i>`).join("")}</div><b>${esc(t.name)}</b></button>`).join("")}</div>
-      <p style="margin-bottom:10px">Accent color</p>
-      <div class="swatches">${ACCENTS.map((a) => `<button class="swatch${a.id ? "" : " auto"}" data-accent="${a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="${currentAccent() === a.id}" ${a.id ? `style="background:${a.id}"` : ""}></button>`).join("")}</div>
+      <div class="settings-row"><p style="margin:0">This device uses <b>${esc(themeOf().name)}</b>. Themes, colors, fonts, Spicetify themes and more are in Customize.</p>
+        <a class="pill" href="#/settings/customize">Customize</a></div>
       <p style="margin:18px 0 10px">When you go into a folder, its subfolders are</p>
       <div class="chips" style="padding:0">
         ${[["open", "Open every time"], ["remember", "How I left them"], ["closed", "Closed until I open one"]].map(([k, label]) =>
@@ -966,14 +966,6 @@ PAGES.settings = async function settings(main, arg, alive) {
   $$("[data-subfolders]", main).forEach((b) => b.addEventListener("click", () => {
     lib.setSubMode(b.dataset.subfolders);
     $$("[data-subfolders]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  }));
-  $$("[data-theme-pick]", main).forEach((b) => b.addEventListener("click", () => {
-    setTheme(b.dataset.themePick);
-    $$("[data-theme-pick]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  }));
-  $$("[data-accent]", main).forEach((b) => b.addEventListener("click", () => {
-    setAccent(b.dataset.accent);
-    $$("[data-accent]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   }));
   $("#yt-test")?.addEventListener("click", async (e) => {
     const out = $("#yt-result");
@@ -1465,7 +1457,7 @@ function followAlong(main, lines, alive) {
     if (i >= 0 && performance.now() - userScrolledAt > 3500) {
       // Scroll only the main panel (scrollIntoView can nudge the whole window too).
       const r = rows[i].getBoundingClientRect(), m = main.getBoundingClientRect();
-      main.scrollTo({ top: main.scrollTop + (r.top - m.top) - main.clientHeight / 2 + r.height / 2, behavior: reduce ? "auto" : "smooth" });
+      main.scrollTo({ top: main.scrollTop + (r.top - m.top + r.height / 2) / zoom() - main.clientHeight / 2, behavior: reduce ? "auto" : "smooth" });
     }
   };
   lyricsTimer = setInterval(tick, 150);
