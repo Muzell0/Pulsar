@@ -1,0 +1,76 @@
+# Builds Pulsar-Setup.exe and puts it on the rolling "Latest build" release (tag "latest"), so the
+# README's download link always gives the newest setup. Same pattern as Parallax and Telemetry:
+# the old release is deleted and made again. Releases don't count against the Actions artifact
+# storage quota, so this never uses upload-artifact.
+#
+# It only runs when something that goes into the setup changes (the app, the installer, the
+# packages). Pull requests build it as a check without publishing anything.
+#
+# Installed copies read latest.json from that release and update themselves when it names a
+# newer version (pulsar/__init__.py), checking the setup against the fingerprint in it.
+name: Setup build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pulsar/**"
+      - "pulsar_app.py"
+      - "pulsar.spec"
+      - "requirements*.txt"
+      - "installer/**"
+      - ".github/workflows/setup.yml"
+  pull_request:
+    paths:
+      - "pulsar/**"
+      - "pulsar_app.py"
+      - "pulsar.spec"
+      - "requirements*.txt"
+      - "installer/**"
+      - ".github/workflows/setup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: setup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history, for Settings > Version history inside the app
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build Pulsar-Setup.exe
+        shell: pwsh
+        run: |
+          ./installer/build.ps1 -Ci
+          "Setup: {0:N1} MB" -f ((Get-Item dist/Pulsar-Setup.exe).Length / 1MB)
+          Get-Content dist/latest.json
+
+      - name: Publish rolling "latest" release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = (python installer/make_history.py --notes) -join "`n"
+          $sha = $env:GITHUB_SHA.Substring(0,7)
+          $ver = (Get-Content dist/latest.json | ConvertFrom-Json).version
+          gh release delete latest --yes --cleanup-tag 2>$null
+          gh release create latest dist/Pulsar-Setup.exe dist/latest.json --prerelease --target $env:GITHUB_SHA `
+            --title "Latest build" `
+            --notes "Pulsar $ver, built from $sha.`n`n$notes"

@@ -806,7 +806,7 @@ async function renderHistory(main, alive) {
     ${groups.length ? groups.map((g, i) => `<section class="block">
       <h2>${g.version ? `Version ${esc(g.version)}` : "Early builds"}${i === 0 && g.version === h.version ? '<span class="badge">Installed</span>' : ""}<small>${esc(day(g.date))}</small></h2>
       ${g.entries.map((e) => `<p class="h-subject">${esc(e.subject)}</p>${e.notes.length ? `<ul>${e.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`).join("")}
-    </section>`).join("") : `<p class="empty" style="padding-left:0">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with PulsarSetup.exe or install.bat.</p>`}
+    </section>`).join("") : `<p class="empty" style="padding-left:0">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with Pulsar-Setup.exe or install.bat.</p>`}
   </div>`;
 }
 
@@ -1201,11 +1201,11 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
   const u = refresh ? await attempt(() => post("/api/update/check")) : await api("/api/update").catch(() => null);
   if (u) window.dispatchEvent(new CustomEvent("pulsar:update", { detail: u }));  // the button at the top right follows along
   if (!u || !alive() || !$("#update-body")) return;
-  const exe = u.mode === "exe";  // the installed app: updates come as a new PulsarSetup.exe from GitHub
+  const exe = u.mode === "exe";  // the installed app: updates come as a new Pulsar-Setup.exe from GitHub
   const version = exe ? `You're on version <b>${esc(u.version ?? "")}</b>.`
     : u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
   if (u.mode !== "git" && !exe) {
-    body.innerHTML = `<p>Install Pulsar with <b>PulsarSetup.exe</b> from GitHub to get one-click updates.</p>`;
+    body.innerHTML = `<p>Install Pulsar with <b>Pulsar-Setup.exe</b> from GitHub to get one-click updates.</p>`;
     return;
   }
   const checked = u.last_checked ? `Last checked ${new Date(u.last_checked * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";

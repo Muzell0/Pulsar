@@ -1,13 +1,13 @@
 # Pulsar
 
+**Download:** [Pulsar-Setup.exe](https://github.com/Muzell0/Pulsar/releases/download/latest/Pulsar-Setup.exe) (installer) · **What's new:** Settings > Version history
+
 One music app instead of five: YouTube Music, YouTube videos, SoundCloud, your Spotify library and
 your own music files, with offline downloads. It runs as a Windows app, as an app on your phone's home
 screen, and Stella can control it by voice. Every device shares one queue, and you can move the music
 between them mid-song.
 
 ![icon](pulsar/web/icons/icon-192.png)
-
-**Install:** [PulsarSetup.exe](https://github.com/Muzell0/Pulsar/releases/latest/download/PulsarSetup.exe) · **What's new:** Settings > Version history
 
 ## What it does
 The app is laid out like Spotify: Your Library on the left, the page in the middle, Now playing on
@@ -63,32 +63,40 @@ Windows lock-screen controls work, and closing the window keeps the music playin
 Nothing phones home: fonts and icons are bundled, and the only outside servers are the music services
 themselves. Your Downloads are never cleaned up, and updates never touch your library or settings.
 
-## Install on Windows
-1. Download **[PulsarSetup.exe](https://github.com/Muzell0/Pulsar/releases/latest/download/PulsarSetup.exe)**
-   and open it. No admin rights, Python or Git needed.
-2. Windows may say **"Windows protected your PC"**, because Pulsar isn't from a big company that pays
-   to sign its apps. Click **More info**, then **Run anyway**.
-3. Open Pulsar and add your music folders in **Settings**.
+## Install
+Download `Pulsar-Setup.exe` from the link at the top (the **Latest build** release) and run it. It's a
+normal Windows setup:
 
-Everything else comes with it: Deno (unlocks YouTube streams), ffmpeg (SoundCloud and loudness) and
-Whisper (lyrics). Pulsar installs in `%LOCALAPPDATA%\Programs\Pulsar`, and your settings and library
-live in `%APPDATA%\Pulsar`, so updating or uninstalling never touches them. Uninstall it from Windows
-Settings > Apps like any other app.
+- pick the folder (default `%LOCALAPPDATA%\Programs\Pulsar`, no admin needed),
+- choose a desktop shortcut and whether to start Pulsar with Windows, quietly in the tray (off by
+  default),
+- it adds Pulsar to the Start menu and to Settings > Apps, and offers to open it at the end.
 
-**Had the old install.bat version?** Just run PulsarSetup.exe. It replaces the old shortcuts, and the
-first time it opens it moves your library, downloads, sign-ins and settings over. You can delete
-`%LOCALAPPDATA%\Pulsar\app` afterwards.
+Everything Pulsar needs comes with it: no Python or Git. That includes Deno (unlocks YouTube streams),
+ffmpeg (SoundCloud and loudness) and Whisper (lyrics). Then add your music folders in **Settings**.
+
+- **Windows may say "Windows protected your PC"**, because Pulsar isn't signed by a big company.
+  Click **More info**, then **Run anyway**.
+- **Delete the setup file afterwards.** Pulsar updates itself. Running the setup again repairs or
+  updates an install, and your library stays.
+- **Uninstall** from Settings > Apps > Pulsar. It asks whether to also delete your saved data
+  (library, playlists, downloads, sign-ins and settings in `%APPDATA%\Pulsar`). Say no if you might
+  install it again. Your own music folders are never touched.
+- **Had the old install.bat version?** Just run the setup. It replaces the old shortcuts, and the
+  first time Pulsar opens it moves your library, downloads, sign-ins and settings over. You can delete
+  `%LOCALAPPDATA%\Pulsar\app` afterwards.
 
 ## Updates
 Pulsar checks GitHub every few hours. When there's an update, the round arrow at the top right lights
-up and Settings shows what's new with **Update and restart**. Pulsar downloads the new PulsarSetup.exe,
-checks it against the SHA-256 fingerprint GitHub publishes for it, closes, installs it and opens again.
+up and Settings shows what's new with **Update and restart**. Pulsar downloads the new setup, checks it
+against the SHA-256 fingerprint in the release's `latest.json`, closes, installs it and opens again.
 Or switch on **Install updates automatically when I quit Pulsar**. **Settings > Version history**
 lists what every update changed.
 
-**Making a release:** change `__version__` in `pulsar/__init__.py` and merge into main. The Release
-workflow (`.github/workflows/release.yml`) builds PulsarSetup.exe on a Windows machine and publishes
-it as release `v<version>`, with the version's notes. No secrets needed.
+**How builds work:** the Setup build workflow (`.github/workflows/setup.yml`) builds Pulsar-Setup.exe
+on a Windows machine whenever the app or the installer changes on main, and replaces the **Latest
+build** release (tag `latest`). Installed copies offer the update once `__version__` in
+`pulsar/__init__.py` goes up. No secrets needed.
 
 ## Put it on your phone
 1. In **Settings**, turn on **Use Pulsar on other devices** and restart Pulsar.
@@ -140,8 +148,10 @@ Stella can say out loud.
 ## Developing
 - `run-app.bat` runs the desktop app from the folder you're editing; `run.bat` runs it in your browser.
   On macOS/Linux, `./run.sh`.
-- `build.bat` builds `dist\Pulsar\Pulsar.exe` on your PC. To make the installer too, install
-  [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run `ISCC installer\pulsar.iss`.
+- **Build the setup:** `powershell -ExecutionPolicy Bypass -File installer\build.ps1` (needs
+  [Inno Setup 6](https://jrsoftware.org/isinfo.php)). It makes its own Python environment
+  (`.build-venv`), builds Pulsar.exe with PyInstaller, and puts `Pulsar-Setup.exe` in `dist\`.
+  `build.bat` builds just `dist\Pulsar\Pulsar.exe`.
 - `install.bat` is the old way in: a git clone that updates with `git pull`. It still works and is
   handy for testing a branch.
 - Tests: `pip install -r requirements-test.txt`, then `python -m pytest` (no internet needed).
@@ -165,7 +175,7 @@ Stella can say out loud.
 - `pulsar/alarm.py` the alarm clock
 - `pulsar/signin.py` Pulsar's own YouTube sign-in
 - `pulsar/updater.py` one-click updates (GitHub releases, or git for an install.bat copy)
-- `installer/`, `.github/workflows/release.yml` PulsarSetup.exe and the release build
+- `installer/`, `.github/workflows/setup.yml` Pulsar-Setup.exe and the Latest build release
 - `pulsar/routes/` the API (player, library, settings, streaming)
 - `pulsar/web/` the UI (plain HTML/CSS/JS modules, no build step)
 - `pulsar/desktop.py` the desktop window and tray icon

@@ -1,12 +1,17 @@
 """Build-time helper for the installer (run from the repo root, in a full git clone).
 
-    python installer/make_history.py            writes pulsar/history.json
-    python installer/make_history.py --notes    prints this version's notes (the GitHub release text)
+    python installer/make_history.py                                writes pulsar/history.json
+    python installer/make_history.py --notes                        prints this version's notes
+    python installer/make_history.py --latest dist/Pulsar-Setup.exe  writes dist/latest.json
+
+latest.json goes on the rolling "Latest build" release next to Pulsar-Setup.exe. Pulsar's
+updater reads it: {"version", "sha256" of the setup, "notes": [what's new in this version]}.
 
 The installed app has no git, so Settings > Version history reads history.json instead.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -23,10 +28,18 @@ def main() -> None:
     if up.status.mode != "git":
         sys.exit("Run this in a git clone of Pulsar (with full history).")
     entries = up.history(400)
+    notes = [n for e in entries if e["version"] == __version__ for n in (e["notes"] or [e["subject"]])]
+    if "--latest" in sys.argv:
+        setup = Path(sys.argv[sys.argv.index("--latest") + 1])
+        digest = hashlib.sha256(setup.read_bytes()).hexdigest()
+        out = setup.with_name("latest.json")
+        out.write_text(json.dumps({"version": __version__, "sha256": digest, "notes": notes[:30]}, indent=1), encoding="utf-8")
+        print(f"Wrote {out} for Pulsar {__version__} ({digest[:12]}...)")
+        return
     if "--notes" in sys.argv:
-        notes = [n for e in entries if e["version"] == __version__ for n in (e["notes"] or [e["subject"]])]
         print("\n".join(f"- {n}" for n in notes) or f"- Pulsar {__version__}")
-        print("\n**Install:** download PulsarSetup.exe below and open it. Pulsar updates itself after that.")
+        print("\n**Install:** download Pulsar-Setup.exe below and run it. Windows may say 'Windows protected your PC': "
+              "click More info, then Run anyway. You can delete the setup file afterwards.")
         return
     HISTORY_FILE.write_text(json.dumps(entries, indent=1), encoding="utf-8")
     print(f"Wrote {len(entries)} entries to {HISTORY_FILE.relative_to(ROOT)}")

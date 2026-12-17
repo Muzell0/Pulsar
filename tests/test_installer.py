@@ -1,4 +1,4 @@
-"""The installed app (PulsarSetup.exe): updates from GitHub releases, moving an old install's data."""
+"""The installed app (Pulsar-Setup.exe): updates from the rolling "Latest build" release, moving an old install's data."""
 from __future__ import annotations
 
 import asyncio
@@ -15,12 +15,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SETUP_BYTES = b"MZ pretend installer" * 100
 
 
-def release(version: str, digest: str | None = "good", with_asset: bool = True) -> dict:
+def release(version: str, digest: str | None = "good") -> dict:
+    """latest.json on the "Latest build" release (installer/make_history.py --latest)."""
     if digest == "good":
-        digest = "sha256:" + hashlib.sha256(SETUP_BYTES).hexdigest()
-    asset = {"name": "PulsarSetup.exe", "browser_download_url": "https://example.test/PulsarSetup.exe", "digest": digest}
-    return {"tag_name": f"v{version}", "assets": [asset] if with_asset else [],
-            "body": "- Themes you can download\n- A faster import\n\n**Install:** download it"}
+        digest = hashlib.sha256(SETUP_BYTES).hexdigest()
+    return {"version": version, "sha256": digest, "notes": ["Themes you can download", "A faster import"]}
 
 
 @pytest.fixture
@@ -52,22 +51,19 @@ def test_versions_compare_as_numbers():
 
 
 def test_check_finds_a_newer_release(up, monkeypatch):
-    monkeypatch.setattr(up, "_get_json", lambda url: release("99.0.0"))
+    asked = []
+    monkeypatch.setattr(up, "_get_json", lambda url: asked.append(url) or release("99.0.0"))
     st = asyncio.run(up.check())
     assert st.error is None and st.latest == "99.0.0" and st.behind == 2
     assert st.incoming == ["Themes you can download", "A faster import"]
+    assert asked == ["https://github.com/Muzell0/Pulsar/releases/download/latest/latest.json"]
+    assert up._release["url"].endswith("/releases/download/latest/Pulsar-Setup.exe")
 
 
 def test_check_on_the_newest_version(up, monkeypatch):
     monkeypatch.setattr(up, "_get_json", lambda url: release(__version__))
     st = asyncio.run(up.check())
     assert st.behind == 0 and st.incoming == [] and st.error is None
-
-
-def test_release_without_installer_yet(up, monkeypatch):
-    monkeypatch.setattr(up, "_get_json", lambda url: release("99.0.0", with_asset=False))
-    st = asyncio.run(up.check())
-    assert st.error and "still being built" in st.error
 
 
 def test_update_downloads_checks_and_waits_for_quit(up, monkeypatch):
@@ -89,7 +85,7 @@ def test_update_downloads_checks_and_waits_for_quit(up, monkeypatch):
 
 
 def test_quitting_installs_without_reopening(up, monkeypatch, tmp_path):
-    setup = tmp_path / "PulsarSetup-1.exe"
+    setup = tmp_path / "Pulsar-Setup-1.exe"
     setup.write_bytes(b"x")
     up.pending_installer = setup
     started = []
@@ -99,8 +95,8 @@ def test_quitting_installs_without_reopening(up, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("digest,message", [
-    ("sha256:" + "0" * 64, "doesn't match"),
-    (None, "fingerprint"),
+    ("0" * 64, "doesn't match"),
+    (None, "no fingerprint"),
 ])
 def test_bad_or_missing_fingerprint_is_refused(up, monkeypatch, tmp_path, digest, message):
     monkeypatch.setattr(up, "_get_json", lambda url: release("99.0.0", digest=digest))
@@ -109,7 +105,7 @@ def test_bad_or_missing_fingerprint_is_refused(up, monkeypatch, tmp_path, digest
     with pytest.raises(UpdateError, match=message):
         asyncio.run(up.apply())
     assert up.pending_installer is None
-    assert not list(tmp_path.glob("PulsarSetup-*"))
+    assert not list(tmp_path.glob("Pulsar-Setup-*"))
 
 
 def test_installed_app_reads_its_bundled_history(up, monkeypatch, tmp_path):
@@ -160,10 +156,39 @@ def test_nothing_to_move_from_source(monkeypatch, tmp_path):
 
 def test_installer_and_workflow_fit_together():
     iss = (ROOT / "installer" / "pulsar.iss").read_text()
-    assert "PrivilegesRequired=lowest" in iss and "OutputBaseFilename=PulsarSetup" in iss
-    assert "/NOLAUNCH" in iss and "ReopenAfterUpdate" in iss
-    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text()
-    assert "installer\\pulsar.iss" in wf and "dist/PulsarSetup.exe" in wf and "make_history.py" in wf
-    assert "secrets." not in wf  # the workflow's own token is enough
-    assert updater.SETUP_NAME == "PulsarSetup.exe"
+    for need in ("PrivilegesRequired=lowest", "OutputBaseFilename=Pulsar-Setup", "DefaultDirName={userpf}\\Pulsar",
+                 "UsePreviousAppDir=yes", 'Name: "desktopicon"', 'Name: "startup"', "Flags: unchecked", "--tray",
+                 "Open Pulsar now", "/NOLAUNCH", "{userappdata}\\Pulsar", "MB_DEFBUTTON2"):
+        assert need in iss, need
+    assert "6F3A8C1E-2B7D-4E59-9A1C-5D2E8B4F7A30" in iss  # same AppId: installs over 0.12.0
+    wf = (ROOT / ".github" / "workflows" / "setup.yml").read_text()
+    assert "installer/build.ps1 -Ci" in wf and "dist/Pulsar-Setup.exe dist/latest.json" in wf
+    assert "gh release delete latest --yes --cleanup-tag" in wf and "--prerelease" in wf
+    assert "actions/upload-artifact" not in wf and "secrets." not in wf and "tags:" not in wf
+    assert not (ROOT / ".github" / "workflows" / "release.yml").exists()
+    ps = (ROOT / "installer" / "build.ps1").read_text()
+    assert "pulsar.iss" in ps and "--latest dist\\Pulsar-Setup.exe" in ps
+    assert updater.SETUP_NAME == "Pulsar-Setup.exe"
     assert "pulsar/history.json" in (ROOT / ".gitignore").read_text()
+    readme = (ROOT / "README.md").read_text()
+    assert readme.splitlines()[2].startswith("**Download:** [Pulsar-Setup.exe](https://github.com/Muzell0/Pulsar/releases/download/latest/Pulsar-Setup.exe) (installer)")
+
+
+def test_latest_json_is_what_the_updater_reads(tmp_path):
+    import subprocess
+    import sys
+    setup = tmp_path / "Pulsar-Setup.exe"
+    setup.write_bytes(SETUP_BYTES)
+    r = subprocess.run([sys.executable, str(ROOT / "installer" / "make_history.py"), "--latest", str(setup)],
+                       capture_output=True, text=True, timeout=60)
+    if "git clone" in r.stderr:
+        pytest.skip("needs the git history")
+    assert r.returncode == 0, r.stderr
+    info = json.loads((tmp_path / "latest.json").read_text())
+    assert info["version"] == __version__ and info["sha256"] == hashlib.sha256(SETUP_BYTES).hexdigest()
+    assert isinstance(info["notes"], list)
+
+
+def test_tray_start_option():
+    src = (ROOT / "pulsar" / "desktop.py").read_text()
+    assert '"--tray" in sys.argv' in src
