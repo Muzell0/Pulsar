@@ -2,7 +2,7 @@
 
 # Where your music files live. Subfolders are included.
 music_dirs = ["~/Music"]
-# music_dirs = ["C:/Users/angelo/Music", "D:/FLAC"]
+# music_dirs = ["C:/Users/you/Music", "D:/FLAC"]
 
 # 127.0.0.1 = only this computer can open Pulsar.
 # 0.0.0.0   = other devices (your phone over Tailscale or Wi-Fi) can too. Set a token first.

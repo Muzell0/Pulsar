@@ -160,7 +160,10 @@ Stella can say out loud.
 - `tests/` pytest, plus the screenshot tests
 
 ## Notes
-Streaming from YouTube and SoundCloud without ads goes against their terms of service. Pulsar is a
-personal tool for you, your friends and family; keep it that way.
+Pulsar is a personal hobby project. It isn't made by, affiliated with or endorsed by YouTube, Google,
+Spotify, SoundCloud or Apple, and their names are only used to say what Pulsar can open. It doesn't
+host or share any music: it plays what those services send to you, the same way their own websites
+do. Their terms of service may not allow apps like this, so use it for yourself, your friends and
+family, and not to make money.
 
 Fonts: Figtree, Unbounded and Instrument Sans, all under the SIL Open Font License (`pulsar/web/fonts`).
