@@ -48,13 +48,20 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
   - **Import** without connecting: drop Spotify's account data zip, or an Exportify or TuneMyMusic CSV.
   - **Play through Spotify:** songs from your Spotify library play in the Spotify app, with Pulsar as
     the remote.
+- **YouTube Music and SoundCloud imports** (the Import page)
+  - **Your YouTube Music library:** liked songs and every playlist, using the YouTube sign-in from
+    Settings. Run it again to bring the playlists up to date (no copies).
+  - **A SoundCloud profile:** paste a profile link and Pulsar copies its public liked songs and sets.
 - **Alarm:** wakes you to Liked Songs or a playlist on the days you pick, starting quiet and getting
   louder. Needs the PC on with Pulsar open (the tray counts).
 - **Settings:** updates and version history, playback (crossfade, even out volume), equalizer, alarm,
   songs kept out of radio, Spotify, music folders, sound quality, YouTube sign-in, phone pairing,
   Whisper, keyboard shortcuts, and troubleshooting.
 - **Customize** (Settings > Customize), per device:
-  - **Themes:** Spotify, Pulsar and Midnight built in, plus your own. **Edit colors** to make one,
+  - **Themes:** Spotify, Pulsar and Midnight built in, plus your own.
+  - **App designs:** YouTube Music (flat, edge to edge, red accent) and SoundCloud (light pages, dark
+    header, orange accent) change the layout too, not just the colors. Pulsar isn't made by or
+    connected to any of these companies; the designs only borrow the general look. **Edit colors** to make one,
     with a live preview. Light themes work too.
   - **Get themes:** over 100 color schemes from the Spicetify community (spicetify-themes on GitHub).
     Click one to use it. Pulsar takes their colors, not their CSS.

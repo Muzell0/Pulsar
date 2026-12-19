@@ -761,6 +761,20 @@ const PAGES = {
         </form>
       </section>
       <section class="block">
+        <h2>Your YouTube Music library</h2>
+        <p>Copies your liked songs and every playlist you made or saved on YouTube Music. It uses the YouTube sign-in from Settings, so there's nothing else to log in to. Run it again any time to bring the playlists up to date.</p>
+        <div class="settings-row"><button class="pill" id="ytm-import">Import my YouTube Music</button>
+          <a class="ghost small" href="#/settings">YouTube sign-in</a></div>
+      </section>
+      <section class="block">
+        <h2>A SoundCloud profile</h2>
+        <p>Copies a profile's liked songs and its sets (playlists). Paste your profile link, or a friend's. Only what's public on the profile can be read.</p>
+        <form class="inline-form" id="sc-form">
+          <input id="sc-input" required placeholder="soundcloud.com/yourname" aria-label="SoundCloud profile" autocomplete="off" spellcheck="false">
+          <button class="pill">Import</button>
+        </form>
+      </section>
+      <section class="block">
         <h2>Your whole Spotify library</h2>
         <p>Spotify only gives full libraries (every liked song and private playlist) through its data download. It's free and takes a few days.</p>
         <ol>
@@ -777,6 +791,17 @@ const PAGES = {
     $("#link-form").addEventListener("submit", (e) => {
       e.preventDefault();
       openLink($("#link-input").value.trim());
+    });
+    $("#ytm-import").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const r = await attempt(() => post("/api/import/youtube-music", {}));
+      e.currentTarget.disabled = false;
+      if (r) { toast("Reading your YouTube Music library…"); pollJobs(alive); }
+    });
+    $("#sc-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await attempt(() => post("/api/import/soundcloud-profile", { profile: $("#sc-input").value.trim() }));
+      if (r) { toast(`Reading soundcloud.com/${r.user}…`); $("#sc-input").value = ""; pollJobs(alive); }
     });
     const input = $("#file-input"), drop = $("#drop");
     input.addEventListener("change", () => upload([...input.files]));
@@ -1301,7 +1326,7 @@ async function renderSpotify(editable, alive) {
   }
 
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress"><i style="width:${pct}%"></i></div>` : "";
+  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress${j.status === "reading" ? " busy" : ""}"><i style="width:${j.status === "reading" ? 30 : pct}%"></i></div>` : "";
   const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists - (s.saved_playlists || 0), "playlist")} of yours.` : "Not synced yet.";
   const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
   const hiccups = s.search_errors ? `<p style="margin-top:10px">${plural(s.search_errors, "song")} couldn't be checked because YouTube Music didn't answer. They'll be tried again on the next sync.</p>` : "";
@@ -1590,15 +1615,19 @@ async function pollJobs(alive) {
   $("#jobs-block").hidden = !data.jobs.length;
   el.innerHTML = data.jobs.map((j) => {
     const pct = j.total ? Math.round((j.done / j.total) * 100) : 100;
-    const status = j.status === "running" ? `${j.done} of ${j.total}`
+    const liked = j.liked_added ? `, ${j.liked_added} added to Liked Songs` : "";
+    const status = j.status === "reading" ? "Reading…"
+      : j.status === "running" ? `${j.done} of ${j.total}`
       : j.status === "failed" ? `Stopped: ${esc(j.error ?? "unknown error")}`
-      : `Done. Found ${j.matched} of ${j.total}${j.liked_added ? `, ${j.liked_added} added to Liked Songs` : ""}`;
-    const links = j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
+      : j.direct ? `Done. ${plural(j.playlist_ids.length, "playlist")}${liked}`
+      : `Done. Found ${j.matched} of ${j.total}${liked}`;
+    const links = j.playlist_ids.length > 3 ? `<a class="ghost small" href="#/library">Open Your Library</a>`
+      : j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
     const missed = j.missed_count ? `<details><summary>${plural(j.missed_count, "song")} not found on YouTube Music</summary><ul>${j.missed.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
     return `<div class="job"><div class="job-top">${esc(j.label)}<span>${status}</span></div>
       <div class="progress"><i style="width:${pct}%"></i></div>${links ? `<p style="margin:6px 0">${links}</p>` : ""}${missed}</div>`;
   }).join("");
-  const running = data.jobs.some((j) => j.status === "running");
+  const running = data.jobs.some((j) => j.status === "running" || j.status === "reading");
   if (data.jobs.some((j) => j.status === "done")) store.refreshLibrary();
   if (running) jobTimer = setTimeout(() => pollJobs(alive), 1200);
 }

@@ -40,6 +40,23 @@
   --display-weight: 800; --display-spacing: -0.03em;
   --art-radius: 12px; --beam-show: none; --hero-tint: #23406e;
 }
+:root[data-theme="ytmusic"] {   /* flat and edge to edge, like YouTube Music */
+  --void: #030303; --night: #030303; --deep: #212121; --rise: #2c2c2c; --line: #2a2a2a;
+  --star: #ffffff; --haze: #aaaaaa; --beam: #ff0033; --on-beam: #ffffff; --heart: #ffffff;
+  --display: Roboto, "Segoe UI", system-ui, Arial, sans-serif;
+  --body: Roboto, "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 700; --display-spacing: -0.01em;
+  --art-radius: 4px; --beam-show: none; --hero-tint: #2a2a2a;
+}
+:root[data-theme="soundcloud"] {   /* light pages, orange accent, dark header, like SoundCloud */
+  --void: #f2f2f2; --night: #ffffff; --deep: #f2f2f2; --rise: #e6e6e6; --line: #e5e5e5;
+  --star: #333333; --haze: #8a8a8a; --beam: #ff5500; --on-beam: #ffffff; --heart: #ff5500;
+  --display: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
+  --body: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 700; --display-spacing: -0.015em;
+  --art-radius: 0px; --beam-show: none; --hero-tint: #d9d9d9;
+  --round: .35; color-scheme: light;
+}
 :root {
   --gap: 8px;
   --round: 1;     /* Customize > Corners scales every small rounding */
@@ -540,6 +557,7 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .theme-card .preview { display: flex; gap: 4px; height: 44px; border-radius: calc(6px * var(--round)); padding: 6px; margin-bottom: 8px; }
 .theme-card .preview i { flex: 1; border-radius: calc(4px * var(--round)); }
 .theme-card b { font-size: 14px; }
+.theme-card small { display: block; color: var(--haze); font-size: 12px; margin-top: 2px; }
 .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
 .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid transparent; outline: 2px solid transparent; }
 .swatch[aria-pressed="true"] { outline-color: var(--star); outline-offset: 2px; }
@@ -876,3 +894,37 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .warn-x.ready .warn-icon { opacity: 1; }
 .warn-x.ready .warn-ring { opacity: 0; transition: opacity .2s; }
 .warn-x.ready:hover { background: color-mix(in srgb, var(--star) 12%, transparent); }
+
+/* ============ designs that change the layout, not just colors (Customize > Theme) ============ */
+/* YouTube Music: no gaps or rounded panels, a thin line between the sidebar and the page,
+   a solid player bar along the bottom with the progress in the accent color. */
+:root[data-theme="ytmusic"] { --gap: 0px; }
+:root[data-theme="ytmusic"] .app { padding: 0; }
+:root[data-theme="ytmusic"] .panel { border-radius: 0; }
+:root[data-theme="ytmusic"] .top { border-bottom: 1px solid var(--line); padding: 0 12px; }
+:root[data-theme="ytmusic"] .lib { border-right: 1px solid var(--line); }
+:root[data-theme="ytmusic"] .np { border-left: 1px solid var(--line); }
+:root[data-theme="ytmusic"] .bar { background: #212121; padding: 0 16px; }
+:root[data-theme="ytmusic"] .card:hover { background: transparent; }
+:root[data-theme="ytmusic"] .card .cover { box-shadow: none; }
+:root[data-theme="ytmusic"] .chip { border-radius: calc(8px * var(--round)); background: rgba(255, 255, 255, .1); }
+:root[data-theme="ytmusic"] .chip[aria-pressed="true"], :root[data-theme="ytmusic"] .chip.on { background: var(--star); color: #030303; }
+:root[data-theme="ytmusic"] .seek input[type="range"], :root[data-theme="ytmusic"] .bar input[type="range"] { accent-color: var(--beam); }
+
+/* SoundCloud: white pages on light gray, a dark header bar, square art, orange buttons. */
+:root[data-theme="soundcloud"] { --gap: 0px; }
+:root[data-theme="soundcloud"] .app { padding: 0; }
+:root[data-theme="soundcloud"] .panel { border-radius: 0; }
+:root[data-theme="soundcloud"] .top {
+  --star: #ffffff; --haze: #cccccc; --night: #333333; --deep: #4a4a4a; --line: #4a4a4a;
+  background: #333333; color: var(--star); padding: 0 12px; color-scheme: dark;
+}
+:root[data-theme="soundcloud"] .lib { border-right: 1px solid var(--line); }
+:root[data-theme="soundcloud"] .np { border-left: 1px solid var(--line); }
+:root[data-theme="soundcloud"] .bar { background: #f2f2f2; border-top: 1px solid #cecece; }
+:root[data-theme="soundcloud"] .card .cover { box-shadow: none; }
+:root[data-theme="soundcloud"] .card:hover { background: transparent; }
+:root[data-theme="soundcloud"] .pill { background: var(--beam); color: var(--on-beam); }
+:root[data-theme="soundcloud"] .chip { background: #ffffff; border: 1px solid #e5e5e5; }
+:root[data-theme="soundcloud"] .chip[aria-pressed="true"], :root[data-theme="soundcloud"] .chip.on { border-color: var(--beam); color: var(--beam); background: #ffffff; }
+:root[data-theme="soundcloud"] .seek input[type="range"], :root[data-theme="soundcloud"] .bar input[type="range"] { accent-color: var(--beam); }

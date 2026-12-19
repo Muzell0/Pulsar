@@ -659,6 +659,12 @@ class Database:
             )
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
 
+    def playlist_by_origin_url(self, url: str) -> str | None:
+        """The playlist that was imported from this link, if there is one."""
+        with self.conn() as c:
+            r = c.execute("SELECT id FROM playlists WHERE origin_url = ? ORDER BY created_at LIMIT 1", (url,)).fetchone()
+            return r["id"] if r else None
+
     def playlist_origin(self, pid: str) -> str | None:
         with self.conn() as c:
             r = c.execute("SELECT origin FROM playlists WHERE id = ?", (pid,)).fetchone()

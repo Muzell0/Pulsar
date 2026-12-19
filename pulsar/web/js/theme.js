@@ -14,7 +14,12 @@ export const THEMES = [
   { id: "spotify", name: "Spotify", colors: { night: "#121212", void: "#000000", deep: "#1f1f1f", star: "#ffffff", haze: "#b3b3b3", beam: "#1ed760" } },
   { id: "pulsar", name: "Pulsar", colors: { night: "#15112d", void: "#0e0b20", deep: "#1e1a3c", star: "#eeeaff", haze: "#a39dcf", beam: "#7df3ff", heart: "#ff6fb5" } },
   { id: "midnight", name: "Midnight", colors: { night: "#0c1220", void: "#04060c", deep: "#151e33", star: "#e9eefb", haze: "#8e9dc2", beam: "#ffb454", heart: "#ff7a90" } },
+  // These two also change the layout (no gaps, flat panels...), see the end of styles.css.
+  { id: "ytmusic", name: "YouTube Music", hint: "Flat and edge to edge", colors: { night: "#030303", void: "#030303", deep: "#212121", star: "#ffffff", haze: "#aaaaaa", beam: "#ff0033", heart: "#ffffff" } },
+  { id: "soundcloud", name: "SoundCloud", hint: "Light, with a dark header", light: true, colors: { night: "#ffffff", void: "#f2f2f2", deep: "#f2f2f2", star: "#333333", haze: "#8a8a8a", beam: "#ff5500" } },
 ];
+// Built-in looks a theme of yours can be based on (its fonts and layout).
+export const BASES = THEMES.map((t) => t.id);
 
 export const ACCENTS = [
   { id: "", name: "Theme default" },
@@ -126,7 +131,7 @@ export function resolve(l = look(), preview = null) {
   const t = themeOf(l.theme);
   const base = t.base || t.id;
   const vars = {};
-  let light = false;
+  let light = !!THEMES.find((x) => x.id === base)?.light;
   if (t.mine || preview) {  // built-in themes' colors come from styles.css as they are
     const p = palette({ ...t.colors, ...(preview || {}) });
     Object.assign(vars, p.vars);

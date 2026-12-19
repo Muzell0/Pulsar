@@ -22,7 +22,7 @@ function cardHTML(t, picked, extra = "") {
   return `<div class="theme-card${picked ? " on" : ""}" ${extra}>
     <button class="theme-pick" aria-pressed="${picked}">
       <div class="preview" style="background:${c.night}"><i style="background:${c.deep}"></i><i style="background:${c.beam}"></i><i style="background:${c.star}"></i><i style="background:${c.heart}"></i></div>
-      <b>${esc(t.name)}</b></button>
+      <b>${esc(t.name)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</button>
     ${t.mine ? `<button class="theme-more icon-btn" aria-label="More for ${esc(t.name)}"><svg><use href="#i-more"/></svg></button>` : ""}
   </div>`;
 }

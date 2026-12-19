@@ -320,10 +320,11 @@ class Job:
     done: int = 0
     matched: int = 0
     missed: list[str] = field(default_factory=list)
-    status: str = "running"  # running | done | failed
+    status: str = "running"  # reading | running | done | failed
     error: str | None = None
     playlist_ids: list[str] = field(default_factory=list)
     liked_added: int = 0
+    direct: bool = False  # songs were already playable, nothing had to be matched
     started_at: float = field(default_factory=time.time)
 
     def public(self) -> dict:
@@ -331,7 +332,7 @@ class Job:
             "id": self.id, "label": self.label, "total": self.total, "done": self.done,
             "matched": self.matched, "missed": self.missed[:200], "missed_count": len(self.missed),
             "status": self.status, "error": self.error, "playlist_ids": self.playlist_ids,
-            "liked_added": self.liked_added,
+            "liked_added": self.liked_added, "direct": self.direct,
         }
 
 
@@ -355,6 +356,48 @@ class Importer:
         self.jobs[job.id] = job
         asyncio.create_task(self._run(job, playlists, liked, origin, origin_url))
         return job
+
+    def start_direct(self, label: str, liked: list[Track], playlists: list[tuple[str, str, list[Track]]],
+                     origin: str, read=None) -> Job:
+        """Songs that are already playable (YouTube Music, SoundCloud): nothing to match.
+        read: an optional coroutine that fetches (liked, playlists) first, so a slow library
+        read runs in the background too. Importing the same playlist again updates it
+        instead of making a copy."""
+        job = Job(id=uuid.uuid4().hex[:10], label=label, total=len(liked) + sum(len(t) for *_, t in playlists),
+                  direct=True)
+        self.jobs[job.id] = job
+        asyncio.create_task(self._run_direct(job, liked, playlists, origin, read))
+        return job
+
+    async def _run_direct(self, job: Job, liked, playlists, origin, read) -> None:
+        try:
+            if read is not None:
+                job.status = "reading"
+                liked, playlists = await read
+                job.total = len(liked) + sum(len(t) for *_, t in playlists)
+                job.status = "running"
+            base = time.time()
+            # Newest like first in the list; give each an older time so the order is kept.
+            for i, t in enumerate(liked):
+                if not self.db.is_liked(t):
+                    self.db.like(t, liked_at=base - i * 0.001)
+                    job.liked_added += 1
+                job.done += 1
+                job.matched += 1
+            for name, url, tracks in playlists:
+                pid = self.db.playlist_by_origin_url(url)
+                if pid:
+                    self.db.replace_playlist_items(pid, tracks)
+                else:
+                    pid = self.db.create_playlist(name, origin=origin, origin_url=url, tracks=tracks)
+                job.playlist_ids.append(pid)
+                job.done += len(tracks)
+                job.matched += len(tracks)
+                await asyncio.sleep(0)
+            job.status = "done"
+        except Exception as e:
+            log.warning("Import failed: %s", e)
+            job.status, job.error = "failed", str(e)
 
     async def _run(self, job: Job, playlists, liked, origin, origin_url) -> None:
         sem = asyncio.Semaphore(self.CONCURRENCY)

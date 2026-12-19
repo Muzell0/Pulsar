@@ -93,3 +93,63 @@ class SoundCloudSource:
             return info.get("title"), tracks
         t = to_track(info)
         return None, [t] if t else []
+
+    # ---- a whole profile: likes and sets -------------------------------------------
+    async def _list(self, url: str) -> list[dict]:
+        def run():
+            import yt_dlp
+
+            opts = {**ydl_base_options(), "extract_flat": "in_playlist", "noplaylist": False}
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                return ydl.extract_info(url, download=False) or {}
+
+        try:
+            info = await asyncio.to_thread(run)
+        except Exception as e:
+            from .youtube import _short
+
+            raise SoundCloudError(f"Couldn't open {url}: {_short(e)}.") from e
+        return info.get("entries") or []
+
+    async def profile(self, user: str) -> tuple[list[Track], list[tuple[str, str, list[Track]]]]:
+        """(liked songs, [(set name, set url, songs)]) for a public SoundCloud profile."""
+        base = f"https://soundcloud.com/{user}"
+        try:
+            _, liked = await self.from_url(f"{base}/likes")
+        except SoundCloudError:
+            liked = []  # a profile with likes hidden or none at all
+        sets = []
+        try:
+            listed = await self._list(f"{base}/sets")
+        except SoundCloudError:
+            listed = []
+        for entry in listed:
+            url = entry.get("url") or entry.get("webpage_url")
+            if not url:
+                continue
+            try:
+                name, tracks = await self.from_url(url)
+            except SoundCloudError as e:
+                log.warning("Skipping SoundCloud set %s: %s", url, e)
+                continue
+            if tracks:
+                sets.append((name or entry.get("title") or "SoundCloud set", url, tracks))
+        if not liked and not sets:
+            raise SoundCloudError(
+                f"Nothing public on soundcloud.com/{user}: no liked songs or sets anyone can see.")
+        return liked, sets
+
+
+# Paths that are pages on soundcloud.com, not people.
+_NOT_USERS = {"discover", "search", "stream", "you", "upload", "charts", "pages", "terms-of-use",
+              "settings", "messages", "notifications", "people", "jobs", "mobile", "signin", "go"}
+
+
+def parse_profile(text: str) -> str | None:
+    """'soundcloud.com/name', a link to any of its pages, or just 'name' -> 'name'."""
+    text = (text or "").strip()
+    m = re.search(r"(?:^|//|\.)soundcloud\.com/([A-Za-z0-9_-]+)", text)
+    user = m.group(1) if m else (text if re.fullmatch(r"[A-Za-z0-9_-]{2,60}", text) else None)
+    if not user or user.lower() in _NOT_USERS:
+        return None
+    return user

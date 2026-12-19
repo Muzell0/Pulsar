@@ -104,7 +104,7 @@ def clean_theme(raw: dict) -> dict:
     colors = {k: v for k, v in colors.items() if v}
     if not {"night", "star", "beam"} <= colors.keys():
         raise ThemeError("A theme needs at least a background, a text and an accent color.")
-    base = raw.get("base") if raw.get("base") in ("spotify", "pulsar", "midnight") else "spotify"
+    base = raw.get("base") if raw.get("base") in BASES else "spotify"
     name = re.sub(r"\s+", " ", str(raw.get("name") or "My theme")).strip()[:60] or "My theme"
     source = str(raw.get("source") or "")[:200]
     return {"name": name, "base": base, "colors": colors, "source": source}
@@ -134,6 +134,10 @@ def github_raw_url(url: str) -> str:
 
 
 # ---- your saved themes ------------------------------------------------------------
+# The built-in looks (theme.js THEMES) a theme of yours can build on.
+BASES = ("spotify", "pulsar", "midnight", "ytmusic", "soundcloud")
+
+
 class ThemeStore:
     def __init__(self, data_dir: Path):
         self.path = Path(data_dir) / "themes.json"
