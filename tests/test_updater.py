@@ -106,3 +106,26 @@ def test_history_groups_changes_under_their_version(repos):
         ("Lyrics (0.2.0)", "0.2.0"), ("Small fix", "0.1.0"), ("First release", "0.1.0"), ("first", None)]
     assert h[0]["notes"] == ["Synced lyrics", "A note that is long and wraps"]
     assert h[0]["date"] and h[0]["commit"]
+
+
+def test_history_follows_merges_into_main(tmp_path):
+    """Work done on a branch belongs to the version of the merge that brought it to main,
+    even when the version number only changed in that merge."""
+    r = tmp_path / "r"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main")
+    (r / "pulsar").mkdir()
+    (r / "pulsar" / "__init__.py").write_text('__version__ = "1.0.0"\n')
+    git(r, "add", "."); git(r, "commit", "-q", "-m", "One")
+    git(r, "checkout", "-q", "-b", "feature")
+    (r / "f.txt").write_text("x")
+    git(r, "add", "."); git(r, "commit", "-q", "-m", "Feature", "-m", "- A new thing")
+    git(r, "checkout", "-q", "main")
+    (r / "g.txt").write_text("y")
+    git(r, "add", "."); git(r, "commit", "-q", "-m", "Fix on main")
+    git(r, "merge", "-q", "--no-ff", "--no-commit", "feature")
+    (r / "pulsar" / "__init__.py").write_text('__version__ = "1.1.0"\n')
+    git(r, "add", "."); git(r, "commit", "-q", "-m", "Merge feature")
+    h = Updater(r).history()
+    assert {e["subject"]: e["version"] for e in h} == {"Feature": "1.1.0", "Fix on main": "1.0.0", "One": "1.0.0"}
+    assert next(e for e in h if e["subject"] == "Feature")["notes"] == ["A new thing"]

@@ -211,35 +211,67 @@ class Updater:
             except (OSError, ValueError):
                 return []
         try:
-            raw = self._run("log", "--no-merges", f"-n{limit}", "--format=%x1e%h%x1f%cs%x1f%s%x1f%b")
-            bumps = self._run("log", "-p", "-U0", "--format=%x1e%h", "--", "pulsar/__init__.py")
-        except UpdateError:
+            return self._git_history(limit)
+        except (UpdateError, OSError, subprocess.SubprocessError, ValueError):
             return []
-        version_at: dict[str, str] = {}  # commit that changed the version number -> the new number
-        for chunk in bumps.split("\x1e"):
-            lines = chunk.strip().splitlines()
-            new = [ln.split('"')[1] for ln in lines[1:] if ln.startswith("+__version__") and ln.count('"') >= 2]
-            if lines and new:
-                version_at[lines[0].strip()] = new[0]
+
+    def _git_history(self, limit: int) -> list[dict]:
+        """Each update belongs to the version main had when it landed there: a change made on a
+        branch counts toward the version of the merge that brought it in, not the commit before it."""
+        landed: list[str] = []          # updates, newest first, in the order they reached main
+        version_of: dict[str, str | None] = {}
+        # (the first commit has no parents, and str.strip() eats a trailing \x1f, so split on spaces)
+        mains = [(ln.split(" ")[0], ln.split(" ")[1:]) for ln in self._run("log", "--first-parent", f"-n{limit}", "--format=%H %P").splitlines()]
+        versions = self._versions_at([m[0] for m in mains])
+        for sha, ps in mains:
+            brought = [sha] if len(ps) < 2 else self._run("rev-list", "--no-merges", f"{ps[0]}..{ps[1]}").split()
+            for c in brought:
+                if c not in version_of:
+                    version_of[c] = versions.get(sha)
+                    landed.append(c)
+            if len(landed) >= limit:
+                break
+        landed = landed[:limit]
+        if not landed:
+            return []
+        raw = self._run("log", "--no-walk=unsorted", "--format=%x1e%H%x1f%h%x1f%cs%x1f%s%x1f%b", *landed)
         entries = []
         for chunk in raw.split("\x1e"):
             parts = chunk.strip("\n").split("\x1f")
-            if len(parts) < 3:
+            if len(parts) < 4:
                 continue
             parts.append("")  # the oldest entry can lose its (empty) notes when the output is trimmed
-            commit, date, subject, body = parts[0], parts[1], parts[2], parts[3]
+            full, commit, date, subject, body = parts[:5]
             notes: list[str] = []
             for ln in body.splitlines():
                 if ln.startswith(("- ", "* ")):
                     notes.append(ln[2:].strip())
                 elif notes and ln.startswith("  ") and ln.strip():
                     notes[-1] += " " + ln.strip()  # a note that ran onto the next line
-            entries.append({"commit": commit, "date": date, "subject": subject, "notes": notes, "version": version_at.get(commit)})
-        current = None  # oldest to newest: every update carries the version it shipped in
-        for e in reversed(entries):
-            current = e["version"] or current
-            e["version"] = current
+            entries.append({"commit": commit, "date": date, "subject": subject, "notes": notes, "version": version_of.get(full)})
         return entries
+
+    def _versions_at(self, commits: list[str]) -> dict[str, str | None]:
+        """The version number in pulsar/__init__.py at each commit, read in one go."""
+        if not commits:
+            return {}
+        r = subprocess.run(
+            [self.git, "cat-file", "--batch"], cwd=self.root, capture_output=True, timeout=60,
+            input="".join(f"{c}:pulsar/__init__.py\n" for c in commits).encode(), creationflags=NO_WINDOW,
+        )
+        out, data, i = {}, r.stdout, 0
+        for c in commits:
+            nl = data.index(b"\n", i)
+            head = data[i:nl].split()
+            i = nl + 1
+            if len(head) == 3 and head[1] == b"blob":
+                size = int(head[2])
+                m = re.search(r'__version__\s*=\s*"([^"]+)"', data[i:i + size].decode("utf-8", "replace"))
+                out[c] = m.group(1) if m else None
+                i += size + 1
+            else:
+                out[c] = None  # no version file yet
+        return out
 
     async def apply(self) -> dict:
         if self.status.mode not in ("git", "exe"):
