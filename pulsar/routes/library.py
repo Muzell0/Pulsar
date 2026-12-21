@@ -489,6 +489,45 @@ async def import_link(body: LinkIn, request: Request):
     raise HTTPException(400, "Pulsar can open YouTube, YouTube Music, SoundCloud and Spotify links.")
 
 
+@router.post("/import/youtube-music")
+async def import_youtube_music(request: Request):
+    """Liked songs and every playlist in your YouTube Music library, using Pulsar's YouTube sign-in."""
+    from .. import signin, ytm_library
+
+    st = _st(request)
+    text = signin.load(st.settings.data_dir)
+    if not text:
+        raise HTTPException(400, "Sign in to YouTube first (Settings > YouTube sign-in), then Pulsar can read your library.")
+    try:
+        ytm_library.headers(text)
+    except ytm_library.LibraryError as e:
+        raise HTTPException(400, str(e))
+
+    async def read():
+        liked, playlists = await ytm_library.read_async(text)
+        return liked, [(name, f"https://music.youtube.com/playlist?list={pid}", tracks) for name, pid, tracks in playlists]
+
+    job = st.importer.start_direct("Your YouTube Music library", [], [], origin="youtube", read=read())
+    return {"job": job.public()}
+
+
+class ProfileIn(BaseModel):
+    profile: str = Field(min_length=2, max_length=300)
+
+
+@router.post("/import/soundcloud-profile")
+async def import_soundcloud_profile(body: ProfileIn, request: Request):
+    """A public SoundCloud profile's liked songs and sets."""
+    from ..sources.soundcloud import parse_profile
+
+    user = parse_profile(body.profile)
+    if not user:
+        raise HTTPException(400, "Paste a SoundCloud profile link, like soundcloud.com/yourname.")
+    job = _st(request).importer.start_direct(f"SoundCloud: {user}", [], [], origin="soundcloud",
+                                             read=_st(request).soundcloud.profile(user))
+    return {"job": job.public(), "user": user}
+
+
 @router.post("/import/spotify-export")
 async def import_spotify_export(request: Request, files: list[UploadFile] = File(...)):
     blobs, total = {}, 0

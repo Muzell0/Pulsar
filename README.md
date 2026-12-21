@@ -48,11 +48,33 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
   - **Import** without connecting: drop Spotify's account data zip, or an Exportify or TuneMyMusic CSV.
   - **Play through Spotify:** songs from your Spotify library play in the Spotify app, with Pulsar as
     the remote.
+- **YouTube Music and SoundCloud imports** (the Import page)
+  - **Your YouTube Music library:** liked songs and every playlist, using the YouTube sign-in from
+    Settings. Run it again to bring the playlists up to date (no copies).
+  - **A SoundCloud profile:** paste a profile link and Pulsar copies its public liked songs and sets.
+- **More than one PC:** Settings > Your other PCs. Paste your main PC's link (from Your phone and
+  other devices) and this PC gets your liked songs, playlists, folders and themes, then keeps them
+  in sync both ways every 5 minutes while both are on. Deleting something deletes it on both. Or
+  open the main PC's Pulsar right in this window (one queue, like your phone), from Settings or the
+  tray icon, and go back any time. Downloads, history and settings stay on each PC.
 - **Alarm:** wakes you to Liked Songs or a playlist on the days you pick, starting quiet and getting
   louder. Needs the PC on with Pulsar open (the tray counts).
 - **Settings:** updates and version history, playback (crossfade, even out volume), equalizer, alarm,
   songs kept out of radio, Spotify, music folders, sound quality, YouTube sign-in, phone pairing,
-  Whisper, themes and accent colors per device, keyboard shortcuts, and troubleshooting.
+  Whisper, keyboard shortcuts, and troubleshooting.
+- **Customize** (Settings > Customize), per device:
+  - **Themes:** Spotify, Pulsar and Midnight built in, plus your own.
+  - **App designs:** YouTube Music (flat, edge to edge, red accent) and SoundCloud (light pages, dark
+    header, orange accent) change the layout too, not just the colors. Pulsar isn't made by or
+    connected to any of these companies; the designs only borrow the general look. **Edit colors** to make one,
+    with a live preview. Light themes work too.
+  - **Get themes:** over 100 color schemes from the Spicetify community (spicetify-themes on GitHub).
+    Click one to use it. Pulsar takes their colors, not their CSS.
+  - **Import a theme:** paste a Spicetify `color.ini`, drop the file, paste a GitHub link to one, or
+    paste a share code. **Share** gives you a code for your own theme.
+  - Accent color (any color), font, corners (sharp to soft), cover art shape, and size of everything
+    (85% to 125%, on a PC).
+  - Themes you save show up on every device; which one each device uses stays its own.
 
 Pages, players and lyrics take on the color of the cover. Keys: <kbd>Space</kbd> play/pause,
 <kbd>N</kbd>/<kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>→</kbd>/<kbd>←</kbd> next/previous,

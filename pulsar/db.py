@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS library_meta (
     touched_at REAL
 );
 
+-- Things deleted here, so syncing with another Pulsar deletes them there too (sync.py).
+CREATE TABLE IF NOT EXISTS sync_gone (
+    kind TEXT NOT NULL,      -- like | playlist | folder | theme
+    id   TEXT NOT NULL,
+    at   REAL NOT NULL,
+    PRIMARY KEY (kind, id)
+);
+
 CREATE TABLE IF NOT EXISTS loudness (
     track_id    TEXT PRIMARY KEY,
     lufs        REAL,          -- NULL: couldn't be measured (tried again later)
@@ -230,6 +238,13 @@ class Database:
                 c.execute(f"UPDATE spotify_playlists SET snapshot_id = NULL WHERE playlist_id IN"
                           f" (SELECT DISTINCT playlist_id FROM playlist_items WHERE track_id IN ({','.join('?' * len(chunk))}))", chunk)
             c.execute("PRAGMA user_version = 4")
+        if version < 5:
+            # 0.13: folders remember when they changed, so a rename syncs to your other PCs.
+            try:
+                c.execute("ALTER TABLE folders ADD COLUMN updated_at REAL")
+            except sqlite3.OperationalError:
+                pass
+            c.execute("PRAGMA user_version = 5")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -299,6 +314,7 @@ class Database:
                 "INSERT OR REPLACE INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
                 (track.id, track.model_dump_json(), liked_at or time.time()),
             )
+            c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (track.id,))
         self._liked_cache = None
 
     def liked_matcher(self) -> tuple[set[str], set[str]]:
@@ -337,6 +353,9 @@ class Database:
                     if song_key(Track.model_validate_json(r["track"])) == key:
                         removed.append((r["id"], r["track"], r["liked_at"]))
                         c.execute("DELETE FROM likes WHERE id = ?", (r["id"],))
+            now = time.time()
+            c.executemany("INSERT OR REPLACE INTO sync_gone (kind, id, at) VALUES ('like', ?, ?)",
+                          [(r[0], now) for r in removed])
         self._liked_cache = None
         return removed
 
@@ -344,6 +363,7 @@ class Database:
         """Undo unlike(): the same likes come back with their original dates."""
         with self.conn() as c:
             c.executemany("INSERT OR IGNORE INTO likes (id, track, liked_at) VALUES (?, ?, ?)", rows)
+            c.executemany("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", [(r[0],) for r in rows])
         self._liked_cache = None
 
     def likes(self) -> list[Track]:
@@ -495,7 +515,10 @@ class Database:
     def delete_playlist(self, pid: str) -> bool:
         with self.conn() as c:
             c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{pid}",))
-            return c.execute("DELETE FROM playlists WHERE id = ?", (pid,)).rowcount > 0
+            gone = c.execute("DELETE FROM playlists WHERE id = ?", (pid,)).rowcount > 0
+            if gone:
+                c.execute("INSERT OR REPLACE INTO sync_gone (kind, id, at) VALUES ('playlist', ?, ?)", (pid, time.time()))
+            return gone
 
     def set_playlist_looks(self, pid: str, image: str | None, owner: str | None, lib_pos: int | None,
                            collaborative: bool = False, description: str | None = None) -> None:
@@ -547,6 +570,7 @@ class Database:
                     if parent_id == fid or parent_id in self._descendants(c, fid):
                         raise ValueError("A folder can't go inside itself.")
                 c.execute("UPDATE folders SET parent_id = ? WHERE id = ?", (parent_id, fid))
+            c.execute("UPDATE folders SET updated_at = ? WHERE id = ?", (time.time(), fid))
 
     def delete_folder(self, fid: str) -> bool:
         """Delete a folder; what was inside moves up one level (Spotify deletes the contents, we don't)."""
@@ -558,14 +582,15 @@ class Database:
             c.execute("UPDATE folders SET parent_id = ? WHERE parent_id = ?", (r["parent_id"], fid))
             c.execute("DELETE FROM library_meta WHERE item = ?", (f"folder:{fid}",))
             c.execute("DELETE FROM folders WHERE id = ?", (fid,))
+            c.execute("INSERT OR REPLACE INTO sync_gone (kind, id, at) VALUES ('folder', ?, ?)", (fid, time.time()))
             return True
 
     def move_playlist(self, pid: str, folder_id: str | None, manual: bool = True) -> None:
         with self.conn() as c:
             if folder_id and not c.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone():
                 raise KeyError("Folder not found")
-            if c.execute("UPDATE playlists SET folder_id = ?, folder_manual = ? WHERE id = ?",
-                         (folder_id, int(manual), pid)).rowcount == 0:
+            if c.execute("UPDATE playlists SET folder_id = ?, folder_manual = ?, updated_at = ? WHERE id = ?",
+                         (folder_id, int(manual), time.time(), pid)).rowcount == 0:
                 raise KeyError("Playlist not found")
 
     def sync_spotify_folders(self, tree: list[dict], mirrors: dict[str, str]) -> int:
@@ -658,6 +683,12 @@ class Database:
                 [(pid, i, t.id, t.model_dump_json(), a[0] or now, a[1]) for i, (t, a) in enumerate(zip(tracks, added))],
             )
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
+
+    def playlist_by_origin_url(self, url: str) -> str | None:
+        """The playlist that was imported from this link, if there is one."""
+        with self.conn() as c:
+            r = c.execute("SELECT id FROM playlists WHERE origin_url = ? ORDER BY created_at LIMIT 1", (url,)).fetchone()
+            return r["id"] if r else None
 
     def playlist_origin(self, pid: str) -> str | None:
         with self.conn() as c:

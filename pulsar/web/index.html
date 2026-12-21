@@ -15,11 +15,22 @@
   <link rel="stylesheet" href="styles.css">
   <script>
     // Apply the saved theme before the page draws (no flash of the wrong colors).
-    try {
-      var t = localStorage.getItem("pulsar.theme"), a = localStorage.getItem("pulsar.accent");
-      document.documentElement.dataset.theme = t || "spotify";
-      if (a) document.documentElement.style.setProperty("--beam", a);
-    } catch (e) { document.documentElement.dataset.theme = "spotify"; }
+    // theme.js keeps "pulsar.look.css" up to date: { base, vars, light, zoom }.
+    (function () {
+      var root = document.documentElement;
+      root.dataset.theme = "spotify";
+      try {
+        var look = JSON.parse(localStorage.getItem("pulsar.look.css") || "null");
+        if (!look) {  // from before Customize
+          var t = localStorage.getItem("pulsar.theme"), a = localStorage.getItem("pulsar.accent");
+          look = { base: t || "spotify", vars: a ? { "--beam": a } : {}, zoom: 1 };
+        }
+        root.dataset.theme = look.base || "spotify";
+        for (var k in look.vars) root.style.setProperty(k, look.vars[k]);
+        if (look.light) root.dataset.light = "";
+        if (look.zoom && look.zoom !== 1) { root.style.zoom = look.zoom; root.style.setProperty("--zoom", look.zoom); }
+      } catch (e) {}
+    })();
   </script>
   <script type="module" src="js/main.js"></script>
 </head>

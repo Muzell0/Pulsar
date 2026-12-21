@@ -4,6 +4,9 @@
 import { ApiError, getToken, post } from "./api.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
+// Customize > UI size zooms the page. Mouse positions and getBoundingClientRect() are on
+// screen, while style.left/top are in the zoomed page: divide by this to go from one to the other.
+export const zoom = () => parseFloat(document.documentElement.style.zoom) || 1;
 export const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -93,12 +96,15 @@ export function openMenu(anchor, items, at) {
     return `<button role="${role}" data-i="${i}"${checked} class="${it.cls ?? ""}">${icon}<span>${esc(it.text)}</span></button>`;
   }).join("");
   el.hidden = false;
-  const r = at ?? anchor.getBoundingClientRect();
+  const z = zoom();
+  const box = at ?? anchor.getBoundingClientRect();
+  const r = { x: box.x / z, y: box.y / z, top: box.top / z, right: box.right / z, bottom: box.bottom / z };
+  const vw = innerWidth / z, vh = innerHeight / z;
   const mw = el.offsetWidth, mh = el.offsetHeight;
   const left = at ? r.x : r.right - mw;
   const top = at ? r.y : r.bottom + 6;
-  el.style.left = `${Math.max(8, Math.min(innerWidth - mw - 8, left))}px`;
-  el.style.top = `${top + mh + 8 > innerHeight ? Math.max(8, (at ? r.y : r.top) - mh - 6) : top}px`;
+  el.style.left = `${Math.max(8, Math.min(vw - mw - 8, left))}px`;
+  el.style.top = `${top + mh + 8 > vh ? Math.max(8, (at ? r.y : r.top) - mh - 6) : top}px`;
   el.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
