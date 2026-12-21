@@ -2,7 +2,7 @@
 // like Spotify. Drag Your Library narrow enough and it snaps to icons only.
 // Double-click a handle (or press Enter on it) to reset. Remembered per device.
 
-import { $, $$ } from "./ui.js";
+import { $, $$, zoom } from "./ui.js";
 
 const KEY = "pulsar.panels";
 const LIB = { min: 240, max: 560, snap: 180, mini: 76 };
@@ -15,8 +15,8 @@ try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
 
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
 const px = (name) => parseFloat(getComputedStyle(app).getPropertyValue(name)) || 0;
-const libWidth = () => $(".lib").getBoundingClientRect().width;
-const npWidth = () => (app.classList.contains("np-off") ? 0 : $(".np").getBoundingClientRect().width);
+const libWidth = () => $(".lib").getBoundingClientRect().width / zoom();
+const npWidth = () => (app.classList.contains("np-off") ? 0 : $(".np").getBoundingClientRect().width / zoom());
 const gaps = () => 4 * (px("--gap") || 8);
 
 function apply() {
@@ -36,14 +36,14 @@ function setLib(raw) {
   }
   else {
     saved.mini = false;
-    const room = innerWidth - npWidth() - gaps() - MAIN_MIN;
+    const room = innerWidth / zoom() - npWidth() - gaps() - MAIN_MIN;
     saved.lib = Math.round(Math.max(LIB.min, Math.min(LIB.max, room, raw)));
   }
   apply();
 }
 
 function setNp(raw) {
-  const room = innerWidth - libWidth() - gaps() - MAIN_MIN;
+  const room = innerWidth / zoom() - libWidth() - gaps() - MAIN_MIN;
   saved.np = Math.round(Math.max(NP.min, Math.min(NP.max, room, raw)));
   apply();
 }
@@ -66,7 +66,7 @@ for (const handle of $$("[data-resize]")) {
     const start = which === "lib" ? (saved.mini ? LIB.mini : libWidth()) : npWidth();
     widthBeforeDrag = which === "lib" && !saved.mini ? Math.round(start) : (saved.lib ?? null);
     const move = (ev) => {
-      const dx = ev.clientX - startX;
+      const dx = (ev.clientX - startX) / zoom();
       which === "lib" ? setLib(start + dx) : setNp(start - dx);
     };
     const up = () => {

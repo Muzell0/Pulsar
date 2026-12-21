@@ -25,6 +25,7 @@ from . import __version__
 from .app import create_app
 from .config import load_settings, move_old_install, save_settings
 from .diagnostics import setup_logging
+from .sync import PeerStore
 from .updater import relaunch, wait_for_port
 
 log = logging.getLogger("pulsar.desktop")
@@ -47,9 +48,10 @@ def _port_free(host: str, port: int) -> bool:
             return False
 
 
-def _already_running(url: str) -> bool:
+def _already_running(url: str, token: str = "") -> bool:
     try:
-        return httpx.get(f"{url}/api/info", timeout=1.5).json().get("name") == "Pulsar"
+        headers = {"x-pulsar-token": token} if token else {}
+        return httpx.get(f"{url}/api/info", timeout=1.5, headers=headers).json().get("name") == "Pulsar"
     except Exception:
         return False
 
@@ -106,6 +108,9 @@ def main() -> None:
         return
 
     start_url = f"{local}/?device=This%20PC#/home"
+    peer = PeerStore(settings.data_dir).load()
+    if peer.paired and peer.remote:  # Settings > Your other PCs: use the main PC's Pulsar here
+        start_url = peer.open_url(local) if _already_running(peer.url, peer.token) else f"{local}/?mainoff=1#/home"
     # --tray: started with Windows (the setup's "Start Pulsar with Windows"): only the tray icon at first.
     window = webview.create_window(
         "Pulsar", start_url, width=1360, height=860, min_size=(420, 560), background_color=BG, text_select=False,
@@ -124,7 +129,7 @@ def main() -> None:
     window.events.closing += on_closing
     window.events.shown += lambda: _set_window_icon(window)
 
-    tray = _start_tray(window, local, quitting)
+    tray = _start_tray(window, local, quitting, settings.data_dir)
 
     if app is not None:
         def restart():
@@ -250,7 +255,7 @@ def _has_tray() -> bool:
         return False
 
 
-def _start_tray(window, local: str, quitting: threading.Event):
+def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | None = None):
     try:
         import pystray
         from PIL import Image
@@ -259,13 +264,38 @@ def _start_tray(window, local: str, quitting: threading.Event):
         return None
 
 
+    store = PeerStore(data_dir) if data_dir else None
+    peer = lambda: store.load() if store else None  # noqa: E731
+
+    def on_main() -> bool:
+        p = peer()
+        return bool(p and p.paired and p.remote)
+
     def cmd(path):
         def run(*_):
+            p = peer()
+            # The music plays wherever the window is: the main PC's Pulsar or this one.
+            base, headers = (p.url, {"x-pulsar-token": p.token}) if on_main() else (local, {})
             try:
-                httpx.post(f"{local}/api/player/{path}", timeout=3)
+                httpx.post(f"{base}/api/player/{path}", timeout=3, headers=headers)
             except Exception:
                 pass
         return run
+
+    def toggle_main(icon, *_):
+        p = peer()
+        if not (p and p.paired):
+            return
+        p.remote = not p.remote
+        store.save(p)
+        if p.remote and _already_running(p.url, p.token):
+            window.load_url(p.open_url(local))
+        else:
+            p.remote = False
+            store.save(p)
+            window.load_url(f"{local}/?device=This%20PC#/settings")
+        window.show()
+        icon.update_menu()
 
     def show(*_):
         window.show()
@@ -281,6 +311,9 @@ def _start_tray(window, local: str, quitting: threading.Event):
         pystray.MenuItem("Play / pause", cmd("toggle")),
         pystray.MenuItem("Next", cmd("next")),
         pystray.MenuItem("Previous", cmd("previous")),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Use main PC's Pulsar", toggle_main, checked=lambda _: on_main(),
+                         visible=lambda _: bool(peer() and peer().paired)),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit Pulsar", quit_app),
     )

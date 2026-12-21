@@ -22,12 +22,13 @@ from .alarm import Alarm
 from .undo import UndoBook
 from .cache import Downloads
 from .importers import Importer
+from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify import Spotify
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, update
+from .routes import api, diagnostics as diagnostics_routes, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.spotify.background()))
             background.append(asyncio.create_task(app.state.releases.background()))
             background.append(asyncio.create_task(app.state.alarm.background()))
+            background.append(asyncio.create_task(app.state.syncer.background()))
         yield
         for task in background:
             task.cancel()
@@ -138,6 +140,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.releases = Releases(db, yt, on_new=new_releases)
     app.state.alarm = Alarm(settings.data_dir, player, db)
     app.state.undo = UndoBook()
+    app.state.syncer = Syncer(db, settings.data_dir, on_change=lambda: player._broadcast({"type": "synced"}))
 
     @app.middleware("http")
     async def require_token(request: Request, call_next):
@@ -162,6 +165,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(settings_routes.router)
     app.include_router(settings_routes.pair_router)
     app.include_router(update.router)
+    app.include_router(themes_routes.router)
+    app.include_router(sync_routes.router)
     app.include_router(lyrics_routes.router)
     app.include_router(spotify_routes.router)
     app.include_router(diagnostics_routes.router)

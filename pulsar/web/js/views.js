@@ -4,13 +4,15 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu,
+  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
 import { enableSwipe } from "./swipe.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
-import { THEMES, ACCENTS, currentTheme, currentAccent, setTheme, setAccent } from "./theme.js";
+import { themeOf } from "./theme.js";
+import * as customize from "./customize.js";
+import * as syncui from "./syncui.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
@@ -760,6 +762,20 @@ const PAGES = {
         </form>
       </section>
       <section class="block">
+        <h2>Your YouTube Music library</h2>
+        <p>Copies your liked songs and every playlist you made or saved on YouTube Music. It uses the YouTube sign-in from Settings, so there's nothing else to log in to. Run it again any time to bring the playlists up to date.</p>
+        <div class="settings-row"><button class="pill" id="ytm-import">Import my YouTube Music</button>
+          <a class="ghost small" href="#/settings">YouTube sign-in</a></div>
+      </section>
+      <section class="block">
+        <h2>A SoundCloud profile</h2>
+        <p>Copies a profile's liked songs and its sets (playlists). Paste your profile link, or a friend's. Only what's public on the profile can be read.</p>
+        <form class="inline-form" id="sc-form">
+          <input id="sc-input" required placeholder="soundcloud.com/yourname" aria-label="SoundCloud profile" autocomplete="off" spellcheck="false">
+          <button class="pill">Import</button>
+        </form>
+      </section>
+      <section class="block">
         <h2>Your whole Spotify library</h2>
         <p>Spotify only gives full libraries (every liked song and private playlist) through its data download. It's free and takes a few days.</p>
         <ol>
@@ -777,6 +793,17 @@ const PAGES = {
       e.preventDefault();
       openLink($("#link-input").value.trim());
     });
+    $("#ytm-import").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const r = await attempt(() => post("/api/import/youtube-music", {}));
+      e.currentTarget.disabled = false;
+      if (r) { toast("Reading your YouTube Music library…"); pollJobs(alive); }
+    });
+    $("#sc-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await attempt(() => post("/api/import/soundcloud-profile", { profile: $("#sc-input").value.trim() }));
+      if (r) { toast(`Reading soundcloud.com/${r.user}…`); $("#sc-input").value = ""; pollJobs(alive); }
+    });
     const input = $("#file-input"), drop = $("#drop");
     input.addEventListener("change", () => upload([...input.files]));
     drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
@@ -788,6 +815,7 @@ const PAGES = {
 
 const settingsTabs = (on) => `<nav class="seg" aria-label="Settings pages">
   <a class="chip${on === "settings" ? " on" : ""}" href="#/settings"${on === "settings" ? ' aria-current="page"' : ""}>Settings</a>
+  <a class="chip${on === "customize" ? " on" : ""}" href="#/settings/customize"${on === "customize" ? ' aria-current="page"' : ""}>Customize</a>
   <a class="chip${on === "history" ? " on" : ""}" href="#/settings/history"${on === "history" ? ' aria-current="page"' : ""}>Version history</a></nav>`;
 
 // Settings > Version history: what each update changed, newest first.
@@ -812,6 +840,7 @@ async function renderHistory(main, alive) {
 
 PAGES.settings = async function settings(main, arg, alive) {
   if (arg === "history") return renderHistory(main, alive);
+  if (arg === "customize") return customize.page(main, alive, settingsTabs("customize"));
   const st = await api("/api/settings");
   if (!alive()) return;
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
@@ -820,6 +849,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   main.innerHTML = `<div class="page">
     <h1 class="page-title">Settings</h1>
     ${settingsTabs("settings")}
+    ${syncui.backHTML()}
     ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
     <section class="block" id="updates-block">
       <h2>Updates</h2>
@@ -827,11 +857,8 @@ PAGES.settings = async function settings(main, arg, alive) {
     </section>
     <section class="block" id="appearance-block">
       <h2>Appearance</h2>
-      <p>Pick a look for this device. Your phone and PC can each have their own.</p>
-      <div class="themes">${THEMES.map((t) => `<button class="theme-card" data-theme-pick="${t.id}" aria-pressed="${currentTheme() === t.id}">
-        <div class="preview" style="background:${t.colors[0]}">${t.colors.slice(1).map((c) => `<i style="background:${c}"></i>`).join("")}</div><b>${esc(t.name)}</b></button>`).join("")}</div>
-      <p style="margin-bottom:10px">Accent color</p>
-      <div class="swatches">${ACCENTS.map((a) => `<button class="swatch${a.id ? "" : " auto"}" data-accent="${a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="${currentAccent() === a.id}" ${a.id ? `style="background:${a.id}"` : ""}></button>`).join("")}</div>
+      <div class="settings-row"><p style="margin:0">This device uses <b>${esc(themeOf().name)}</b>. Themes, colors, fonts, Spicetify themes and more are in Customize.</p>
+        <a class="pill" href="#/settings/customize">Customize</a></div>
       <p style="margin:18px 0 10px">When you go into a folder, its subfolders are</p>
       <div class="chips" style="padding:0">
         ${[["open", "Open every time"], ["remember", "How I left them"], ["closed", "Closed until I open one"]].map(([k, label]) =>
@@ -891,6 +918,7 @@ PAGES.settings = async function settings(main, arg, alive) {
         </div>
       </div>` : ""}
     </section>
+    ${syncui.sectionHTML()}
     <section class="block">
       <h2>Whisper lyrics</h2>
       <p>When no lyrics site has a song, Whisper can listen to it on this PC and write timed lyrics. Bigger models hear singing better but take longer. Your graphics card is used if it can be, otherwise the processor.</p>
@@ -967,14 +995,6 @@ PAGES.settings = async function settings(main, arg, alive) {
     lib.setSubMode(b.dataset.subfolders);
     $$("[data-subfolders]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   }));
-  $$("[data-theme-pick]", main).forEach((b) => b.addEventListener("click", () => {
-    setTheme(b.dataset.themePick);
-    $$("[data-theme-pick]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  }));
-  $$("[data-accent]", main).forEach((b) => b.addEventListener("click", () => {
-    setAccent(b.dataset.accent);
-    $$("[data-accent]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  }));
   $("#yt-test")?.addEventListener("click", async (e) => {
     const out = $("#yt-result");
     e.target.disabled = true;
@@ -1003,6 +1023,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   renderAlarm(alive);
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
+  syncui.wire(alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
     save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");
@@ -1309,7 +1330,7 @@ async function renderSpotify(editable, alive) {
   }
 
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress"><i style="width:${pct}%"></i></div>` : "";
+  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress${j.status === "reading" ? " busy" : ""}"><i style="width:${j.status === "reading" ? 30 : pct}%"></i></div>` : "";
   const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists - (s.saved_playlists || 0), "playlist")} of yours.` : "Not synced yet.";
   const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
   const hiccups = s.search_errors ? `<p style="margin-top:10px">${plural(s.search_errors, "song")} couldn't be checked because YouTube Music didn't answer. They'll be tried again on the next sync.</p>` : "";
@@ -1465,7 +1486,7 @@ function followAlong(main, lines, alive) {
     if (i >= 0 && performance.now() - userScrolledAt > 3500) {
       // Scroll only the main panel (scrollIntoView can nudge the whole window too).
       const r = rows[i].getBoundingClientRect(), m = main.getBoundingClientRect();
-      main.scrollTo({ top: main.scrollTop + (r.top - m.top) - main.clientHeight / 2 + r.height / 2, behavior: reduce ? "auto" : "smooth" });
+      main.scrollTo({ top: main.scrollTop + (r.top - m.top + r.height / 2) / zoom() - main.clientHeight / 2, behavior: reduce ? "auto" : "smooth" });
     }
   };
   lyricsTimer = setInterval(tick, 150);
@@ -1598,15 +1619,19 @@ async function pollJobs(alive) {
   $("#jobs-block").hidden = !data.jobs.length;
   el.innerHTML = data.jobs.map((j) => {
     const pct = j.total ? Math.round((j.done / j.total) * 100) : 100;
-    const status = j.status === "running" ? `${j.done} of ${j.total}`
+    const liked = j.liked_added ? `, ${j.liked_added} added to Liked Songs` : "";
+    const status = j.status === "reading" ? "Reading…"
+      : j.status === "running" ? `${j.done} of ${j.total}`
       : j.status === "failed" ? `Stopped: ${esc(j.error ?? "unknown error")}`
-      : `Done. Found ${j.matched} of ${j.total}${j.liked_added ? `, ${j.liked_added} added to Liked Songs` : ""}`;
-    const links = j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
+      : j.direct ? `Done. ${plural(j.playlist_ids.length, "playlist")}${liked}`
+      : `Done. Found ${j.matched} of ${j.total}${liked}`;
+    const links = j.playlist_ids.length > 3 ? `<a class="ghost small" href="#/library">Open Your Library</a>`
+      : j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
     const missed = j.missed_count ? `<details><summary>${plural(j.missed_count, "song")} not found on YouTube Music</summary><ul>${j.missed.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
     return `<div class="job"><div class="job-top">${esc(j.label)}<span>${status}</span></div>
       <div class="progress"><i style="width:${pct}%"></i></div>${links ? `<p style="margin:6px 0">${links}</p>` : ""}${missed}</div>`;
   }).join("");
-  const running = data.jobs.some((j) => j.status === "running");
+  const running = data.jobs.some((j) => j.status === "running" || j.status === "reading");
   if (data.jobs.some((j) => j.status === "done")) store.refreshLibrary();
   if (running) jobTimer = setTimeout(() => pollJobs(alive), 1200);
 }
