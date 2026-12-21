@@ -10,6 +10,7 @@ import { createMenu } from "./library.js";
 import { look, rememberThemes } from "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
+import { rememberBack } from "./syncui.js";
 import { tintOf } from "./tint.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -17,6 +18,7 @@ if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThe
 
 const app = $(".app");
 const audio = $("#audio");
+rememberBack();  // opened from another PC (sync.py): remember the way back
 
 let state = null;      // last full player state from the server
 let stateAt = 0;       // when it arrived (to animate remote progress)
@@ -618,7 +620,7 @@ function onEvent(msg) {
     const f = msg.found ?? [];
     if (f.length === 1) toast(`New ${(f[0].kind || "release").toLowerCase()} from ${f[0].artist}: ${f[0].title}`);
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
-  } else if (msg.type === "follows") {
+  } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
   } else if (msg.type === "signin") { // the Sign in here window finished
     toast(msg.message);

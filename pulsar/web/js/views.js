@@ -12,6 +12,7 @@ import * as store from "./store.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
 import * as customize from "./customize.js";
+import * as syncui from "./syncui.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
@@ -848,6 +849,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   main.innerHTML = `<div class="page">
     <h1 class="page-title">Settings</h1>
     ${settingsTabs("settings")}
+    ${syncui.backHTML()}
     ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
     <section class="block" id="updates-block">
       <h2>Updates</h2>
@@ -916,6 +918,7 @@ PAGES.settings = async function settings(main, arg, alive) {
         </div>
       </div>` : ""}
     </section>
+    ${syncui.sectionHTML()}
     <section class="block">
       <h2>Whisper lyrics</h2>
       <p>When no lyrics site has a song, Whisper can listen to it on this PC and write timed lyrics. Bigger models hear singing better but take longer. Your graphics card is used if it can be, otherwise the processor.</p>
@@ -1020,6 +1023,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   renderAlarm(alive);
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
+  syncui.wire(alive);
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
     save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");

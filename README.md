@@ -52,6 +52,11 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
   - **Your YouTube Music library:** liked songs and every playlist, using the YouTube sign-in from
     Settings. Run it again to bring the playlists up to date (no copies).
   - **A SoundCloud profile:** paste a profile link and Pulsar copies its public liked songs and sets.
+- **More than one PC:** Settings > Your other PCs. Paste your main PC's link (from Your phone and
+  other devices) and this PC gets your liked songs, playlists, folders and themes, then keeps them
+  in sync both ways every 5 minutes while both are on. Deleting something deletes it on both. Or
+  open the main PC's Pulsar right in this window (one queue, like your phone), from Settings or the
+  tray icon, and go back any time. Downloads, history and settings stay on each PC.
 - **Alarm:** wakes you to Liked Songs or a playlist on the days you pick, starting quiet and getting
   louder. Needs the PC on with Pulsar open (the tray counts).
 - **Settings:** updates and version history, playback (crossfade, even out volume), equalizer, alarm,

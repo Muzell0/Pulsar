@@ -176,7 +176,61 @@ class ThemeStore:
         keep = [t for t in themes if t.get("id") != tid]
         if len(keep) != len(themes):
             self._write(keep)
+            self._write_gone({**self.gone(), tid: time.time()})
         return len(keep) != len(themes)
+
+    # ---- syncing with your other PC (sync.py) ----
+    @property
+    def _gone_path(self) -> Path:
+        return self.path.with_name("themes-gone.json")
+
+    def gone(self) -> dict[str, float]:
+        """Themes deleted here: id -> when."""
+        try:
+            data = json.loads(self._gone_path.read_text(encoding="utf-8"))
+            return {str(k): float(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    def _write_gone(self, gone: dict[str, float]) -> None:
+        self._gone_path.parent.mkdir(parents=True, exist_ok=True)
+        self._gone_path.write_text(json.dumps(gone), encoding="utf-8")
+
+    def merge(self, theirs: list[dict], their_gone: dict[str, float]) -> int:
+        """Another PC's themes: newer edits win, deletions carry over. Returns how many changed."""
+        themes, gone = self.all(), self.gone()
+        by_id = {t.get("id"): t for t in themes}
+        changed = 0
+        for t in theirs:
+            tid = str(t.get("id") or "")
+            if not tid or gone.get(tid, 0) >= float(t.get("updated") or 0):
+                continue
+            try:
+                clean = {**clean_theme(t), "id": tid, "updated": float(t.get("updated") or 0)}
+            except ThemeError:
+                continue
+            mine = by_id.get(tid)
+            if mine is None and len(themes) < MAX_THEMES:
+                themes.append(clean)
+                by_id[tid] = clean
+                changed += 1
+            elif mine is not None and clean["updated"] > float(mine.get("updated") or 0):
+                mine.clear()
+                mine.update(clean)
+                changed += 1
+        for tid, at in their_gone.items():
+            mine = by_id.get(tid)
+            if mine is not None and float(mine.get("updated") or 0) <= at:
+                themes.remove(mine)
+                by_id.pop(tid)
+                changed += 1
+            if gone.get(tid, 0) < at:
+                gone[tid] = at
+        if changed:
+            self._write(themes)
+        if their_gone:
+            self._write_gone(gone)
+        return changed
 
 
 # ---- Spicetify's gallery -------------------------------------------------------------
