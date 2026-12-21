@@ -1,9 +1,11 @@
 """Updates: check, install, restart. Two kinds of Pulsar update themselves:
 
-- The installed app (PulsarSetup.exe, mode "exe") asks GitHub for the newest
-  release, downloads its PulsarSetup.exe, checks the download against the
-  SHA-256 fingerprint GitHub publishes for it, and runs it silently once
-  Pulsar has closed. The installer opens the new version when it's done.
+- The installed app (Pulsar-Setup.exe, mode "exe") reads latest.json from the
+  rolling "Latest build" release on GitHub (tag "latest", rebuilt by
+  .github/workflows/setup.yml). If it names a newer version, Pulsar downloads
+  that release's Pulsar-Setup.exe, checks it against the SHA-256 fingerprint in
+  latest.json, and runs it silently once Pulsar has closed. The setup opens the
+  new version when it's done.
 - A copy installed with install.bat (mode "git") is a git clone, so an update
   is `git pull` plus any new packages.
 
@@ -36,7 +38,8 @@ log = logging.getLogger("pulsar.update")
 CHECK_EVERY = 6 * 60 * 60
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # don't flash console windows on Windows
 REPO = os.environ.get("PULSAR_REPO", "Muzell0/Pulsar")  # where releases come from
-SETUP_NAME = "PulsarSetup.exe"
+SETUP_NAME = "Pulsar-Setup.exe"
+LATEST = f"https://github.com/{REPO}/releases/download/latest"  # the rolling "Latest build" release
 HISTORY_FILE = PROJECT_ROOT / "pulsar" / "history.json"  # written at build time (installer/make_history.py)
 # Silent install; Pulsar has already closed. /NOLAUNCH is added when you quit (don't reopen).
 SETUP_ARGS = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
@@ -141,7 +144,7 @@ class Updater:
         except httpx.HTTPError:
             raise UpdateError("Couldn't reach GitHub. Check your internet connection.")
         if r.status_code == 404:
-            raise UpdateError("There's no Pulsar release on GitHub yet.")
+            raise UpdateError("There's no Pulsar build on GitHub yet.")
         if r.status_code in (403, 429):
             raise UpdateError("GitHub is asking Pulsar to slow down. Try again in an hour.")
         if r.status_code >= 400:
@@ -149,17 +152,14 @@ class Updater:
         return r.json()
 
     def _check_release(self) -> None:
-        rel = self._get_json(f"https://api.github.com/repos/{REPO}/releases/latest")
-        latest = str(rel.get("tag_name") or "").lstrip("v")
-        asset = next((a for a in rel.get("assets") or [] if a.get("name") == SETUP_NAME), None)
+        info = self._get_json(f"{LATEST}/latest.json")
+        latest = str(info.get("version") or "").lstrip("v")
         self.status.latest = latest or None
         if not latest or not newer(latest, __version__):
             self.status.behind, self.status.incoming, self._release = 0, [], None
             return
-        if asset is None:
-            raise UpdateError(f"Pulsar {latest} is out, but its installer is still being built. Try again in a few minutes.")
-        notes = [ln[2:].strip() for ln in str(rel.get("body") or "").splitlines() if ln.startswith(("- ", "* "))]
-        self._release = {"url": asset["browser_download_url"], "digest": asset.get("digest") or "", "version": latest}
+        notes = [str(n) for n in info.get("notes") or [] if str(n).strip()]
+        self._release = {"url": f"{LATEST}/{SETUP_NAME}", "digest": f"sha256:{info.get('sha256') or ''}", "version": latest}
         self.status.incoming = notes[:30] or [f"Pulsar {latest}"]
         self.status.behind = len(self.status.incoming)
 
@@ -169,9 +169,9 @@ class Updater:
             raise UpdateError("Check for updates first.")
         algo, _, want = rel["digest"].partition(":")
         if algo != "sha256" or not want:
-            raise UpdateError("GitHub didn't publish a fingerprint for this installer, so Pulsar won't run it. "
-                              "Download it from the Releases page on GitHub instead.")
-        dest = Path(tempfile.gettempdir()) / f"PulsarSetup-{rel['version']}.exe"
+            raise UpdateError("The newest build has no fingerprint to check the setup against, so Pulsar won't run it. "
+                              "Download Pulsar-Setup.exe from GitHub instead.")
+        dest = Path(tempfile.gettempdir()) / f"Pulsar-Setup-{rel['version']}.exe"
         part = dest.with_suffix(".part")
         h = hashlib.sha256()
         try:
@@ -243,7 +243,7 @@ class Updater:
 
     async def apply(self) -> dict:
         if self.status.mode not in ("git", "exe"):
-            raise UpdateError("This copy of Pulsar can't update itself. Install it with PulsarSetup.exe from GitHub.")
+            raise UpdateError("This copy of Pulsar can't update itself. Install it with Pulsar-Setup.exe from GitHub.")
         async with self._lock:
             self.status.updating = True
             try:

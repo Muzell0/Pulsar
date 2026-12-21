@@ -70,7 +70,7 @@ def test_hand_edits_block_update(repos):
 def test_not_a_git_install(tmp_path):
     up = Updater(tmp_path)
     assert up.status.mode == "none"
-    with pytest.raises(UpdateError, match="PulsarSetup.exe"):
+    with pytest.raises(UpdateError, match="Pulsar-Setup.exe"):
         asyncio.run(up.apply())
 
 

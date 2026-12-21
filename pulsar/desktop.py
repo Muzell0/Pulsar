@@ -111,8 +111,10 @@ def main() -> None:
     peer = PeerStore(settings.data_dir).load()
     if peer.paired and peer.remote:  # Settings > Your other PCs: use the main PC's Pulsar here
         start_url = peer.open_url(local) if _already_running(peer.url, peer.token) else f"{local}/?mainoff=1#/home"
+    # --tray: started with Windows (the setup's "Start Pulsar with Windows"): only the tray icon at first.
     window = webview.create_window(
         "Pulsar", start_url, width=1360, height=860, min_size=(420, 560), background_color=BG, text_select=False,
+        hidden="--tray" in sys.argv and _has_tray(),
     )
 
     quitting = threading.Event()
@@ -242,6 +244,15 @@ def _set_window_icon(window) -> None:
         form.Invoke(Action(lambda: setattr(form, "Icon", Icon(ico))))
     except Exception as e:
         log.debug("Couldn't set the window icon: %s", e)
+
+
+def _has_tray() -> bool:
+    try:
+        import pystray  # noqa: F401
+        from PIL import Image  # noqa: F401
+        return True
+    except Exception:
+        return False
 
 
 def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | None = None):

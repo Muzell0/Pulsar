@@ -149,7 +149,7 @@ def save_settings(s: Settings) -> Path:
 
 
 def move_old_install() -> str | None:
-    """First run of the installed app (PulsarSetup.exe) on a PC that had the install.bat copy.
+    """First run of the installed app (Pulsar-Setup.exe) on a PC that had the install.bat copy.
 
     That copy kept its settings and data in its own folder (%LOCALAPPDATA%\\Pulsar\\app).
     The installed app keeps them in %APPDATA%\\Pulsar, so they're moved over once:
