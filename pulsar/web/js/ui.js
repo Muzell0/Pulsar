@@ -148,6 +148,23 @@ export function ask({ title, text = "", value = "", ok = "Save", placeholder = "
 
 export const confirmBox = (title, text, ok = "Delete") => ask({ title, text, value: null, ok });
 
+// Copy text to the clipboard. The desktop window can't select text, so every link or code
+// the user might need gets a Copy button that ends here. If the clipboard is blocked, the old
+// copy command is tried, and as a last resort the text is shown selected in a box.
+export async function copyText(text, msg = "Copied") {
+  try { await navigator.clipboard.writeText(text); return toast(msg); } catch {}
+  const t = document.createElement("textarea");
+  t.value = text;
+  t.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+  document.body.append(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  t.remove();
+  if (ok) return toast(msg);
+  await ask({ title: "Copy this", text: "Press Ctrl+C to copy it.", value: text, ok: "Done" });
+}
+
 // ---------- building blocks ----------
 const SOURCE_ICON = { youtube: "i-yt", soundcloud: "i-sc", local: "i-folder" };
 

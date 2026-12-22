@@ -4,7 +4,7 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom,
+  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
 import { enableSwipe } from "./swipe.js";
@@ -914,7 +914,11 @@ PAGES.settings = async function settings(main, arg, alive) {
           <p>Scan this with your phone's camera. On iPhone, tap <b>Share</b> then <b>Add to Home Screen</b> to get the Pulsar app icon.</p>
           ${st.pair_code ? `<p>If a device asks for a code, type <b style="font:700 22px var(--display);letter-spacing:.12em;color:var(--star)">${esc(st.pair_code.slice(0, 3))} ${esc(st.pair_code.slice(3))}</b> <span style="font-size:13px">(works once, for 10 minutes)</span></p>` : ""}
           <p>Or open <code>${esc(st.pair_url)}</code></p>
-          <button class="ghost small" id="new-token">Sign out other devices</button>
+          <p class="fine">To sync another PC with this one, copy this link and paste it into that PC's <b>Settings</b>, under <b>Sync with your main PC</b>.</p>
+          <div class="settings-row">
+            <button class="pill" id="copy-pair">Copy link</button>
+            <button class="ghost small" id="new-token">Sign out other devices</button>
+          </div>
         </div>
       </div>` : ""}
     </section>
@@ -1024,6 +1028,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
   syncui.wire(alive);
+  $("#copy-pair")?.addEventListener("click", () => copyText(st.pair_url, "Link copied. Paste it on your other PC."));
   $("#new-token")?.addEventListener("click", async () => {
     if (!await confirmBox("Sign out other devices?", "Every phone and browser will need to scan the new QR code. This computer stays signed in.", "Sign them out")) return;
     save({ new_token: true }, "Other devices are signed out. Scan the new code to reconnect.");
