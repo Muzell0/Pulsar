@@ -204,6 +204,18 @@ def test_genres(client):
     assert client.get("/api/browse/rock1").json()["playlists"][0]["title"] == "Rock hits"
 
 
+def test_genre_page_skips_what_it_cannot_open():
+    from pulsar.sources.youtube import genre_cards
+
+    def item(title, browse=None, sub="Playlist"):
+        nav = {"browseEndpoint": {"browseId": browse}} if browse else {"watchEndpoint": {"videoId": "x"}}
+        return {"musicTwoRowItemRenderer": {"title": {"runs": [{"text": title}]}, "subtitle": {"runs": [{"text": sub}]},
+                                            "navigationEndpoint": nav}}
+    page = {"contents": [{"gridRenderer": {"items": [item("Hits", "VLRD1"), item("A song")]}},
+                         {"musicCarouselShelfRenderer": {"contents": [item("LP", "MPRE1", "Album"), item("Hits", "VLRD1"), {"odd": None}]}}]}
+    assert [(c["type"], c["id"], c["title"]) for c in genre_cards(page)] == [("playlist", "RD1", "Hits"), ("album", "MPRE1", "LP")]
+
+
 def test_history_pages(client):
     db = client.app.state.db
     for t in songs("h", 5):
