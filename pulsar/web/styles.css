@@ -520,6 +520,8 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .switch input:checked::after { translate: 20px 0; background: var(--on-beam); }
 .pair { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 16px; }
 .pair img { width: 180px; height: 180px; background: #fff; border-radius: calc(12px * var(--round)); padding: 6px; }
+/* The desktop window turns off text selection on the page; links and paths stay selectable. */
+.block code { -webkit-user-select: text; user-select: text; cursor: text; }
 .pair code, .block code { font-size: 13px; background: var(--night); padding: 2px 6px; border-radius: calc(5px * var(--round)); word-break: break-all; }
 .status-line { display: flex; align-items: center; gap: 8px; color: var(--haze); }
 .status-line svg { width: 16px; height: 16px; }

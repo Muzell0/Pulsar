@@ -32,7 +32,7 @@ function render(el, s) {
     el.innerHTML = `<p>Already use Pulsar on another PC? Pair this one with it and your liked songs, playlists, folders and themes come over, then stay in sync both ways.</p>
       <ol>
         <li>On your <b>main PC</b>, open <b>Settings</b>, then <b>Your phone and other devices</b>, and turn on <b>Use Pulsar on other devices</b>.</li>
-        <li>Copy the link it shows (the one after "Or open"), and paste it here. Or type its address and the 6-digit code.</li>
+        <li>Click <b>Copy link</b> there, and paste it here. Or type its address and the 6-digit code.</li>
       </ol>
       ${s.editable ? `<form class="inline-form sync-form" id="sync-form">
         <input id="sync-link" required placeholder="http://192.168.1.20:8765/?token=..." aria-label="Main PC's link or address" autocomplete="off" spellcheck="false">
