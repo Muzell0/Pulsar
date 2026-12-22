@@ -62,6 +62,12 @@ class TracksIn(BaseModel):
     tracks: list[Track] = Field(min_length=1, max_length=10000)
 
 
+class AddIn(TracksIn):
+    # Songs the playlist already has: add them again, leave them out, or change nothing
+    # and say how many there are so the app can ask you.
+    duplicates: str = Field(default="add", pattern=r"^(add|skip|ask)$")
+
+
 class IndexIn(BaseModel):
     index: int
 
@@ -239,10 +245,18 @@ def _editable(request: Request, pid: str) -> None:
 
 
 @router.post("/playlists/{pid}/tracks")
-def add_tracks(pid: str, body: TracksIn, request: Request):
+def add_tracks(pid: str, body: AddIn, request: Request):
     _editable(request, pid)
+    db, tracks = _st(request).db, body.tracks
+    if body.duplicates != "add":
+        p = db.playlist(pid)
+        have = {t.id for t in p["tracks"]} if p else set()
+        new = [t for t in tracks if t.id not in have]
+        if body.duplicates == "ask" and len(new) < len(tracks):
+            return {"added": 0, "duplicates": len(tracks) - len(new)}
+        tracks = new
     try:
-        n = _st(request).db.add_to_playlist(pid, body.tracks)
+        n = db.add_to_playlist(pid, tracks) if tracks else 0
     except KeyError:
         raise HTTPException(404, "That playlist doesn't exist anymore")
     return {"added": n}

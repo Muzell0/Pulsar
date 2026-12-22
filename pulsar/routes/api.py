@@ -189,6 +189,11 @@ class RepeatBody(BaseModel):
 
 class ShuffleBody(BaseModel):
     on: bool
+    smart: bool = False  # with on: mix in similar songs
+
+
+class OnBody(BaseModel):
+    on: bool
 
 
 class SleepBody(BaseModel):
@@ -302,9 +307,21 @@ async def shuffle(request: Request, body: ShuffleBody | None = None):
     p = _state(request).player
     if body is None:
         p.shuffle_upcoming()
+    elif body.on and body.smart:
+        p.set_smart_shuffle(True)
     else:
+        if p.smart:
+            p.set_smart_shuffle(False)
         p.set_shuffle(body.on)
-    return {**_ack(request), "shuffle": p.shuffle}
+    return {**_ack(request), "shuffle": p.shuffle, "smart_shuffle": p.smart and p.shuffle}
+
+
+@router.post("/player/autoplay")
+async def autoplay(body: OnBody, request: Request):
+    """Settings > Playback > Autoplay: keep going with similar songs when the queue ends."""
+    p = _state(request).player
+    p.set_autoplay(body.on)
+    return {**_ack(request), "autoplay": p.autoplay}
 
 
 @router.post("/player/sleep")

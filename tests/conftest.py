@@ -71,6 +71,12 @@ class FakeYouTube:
         return [{"title": "Quick picks", "items": [{"type": "song", "title": "Hit", "subtitle": "A", "cover": None,
                                                      "track": yt_track("h1", "Hit").model_dump()}]}]
 
+    async def genres(self):
+        return [{"title": "Genres", "items": [{"title": "Rock", "id": "rock1"}, {"title": "Jazz", "id": "jazz1"}]}]
+
+    async def genre(self, params):
+        return [{"type": "playlist", "id": "PLrock", "title": "Rock hits", "subtitle": "Loud", "cover": None}]
+
     async def artist(self, cid):
         return {"id": cid, "name": "Artist", "description": "", "cover": None,
                 "songs": [yt_track("a1", "Top song").model_dump()], "albums": [], "singles": [], "related": []}
@@ -122,6 +128,7 @@ def fake_yt():
 @pytest.fixture
 def client(settings, fake_yt):
     app = create_app(settings, youtube=fake_yt, soundcloud=FakeSoundCloud(), scan_on_start=False)
+    app.state.player.autoplay = False  # tests that want it turn it on; it would add to every queue
     with TestClient(app) as c:
         c.post("/api/library/rescan")
         yield c

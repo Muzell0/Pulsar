@@ -8,9 +8,10 @@ const NAME_KEY = "pulsar.deviceName";
 (() => {
   const url = new URL(location.href);
   const t = url.searchParams.get("token");
-  if (t) {
-    localStorage.setItem(TOKEN_KEY, t);
+  if (t) localStorage.setItem(TOKEN_KEY, t);
+  if (t || url.searchParams.has("v")) {  // ?v: sw.js reopened the window after an update
     url.searchParams.delete("token");
+    url.searchParams.delete("v");
     history.replaceState(null, "", url);
   }
 })();

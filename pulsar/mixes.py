@@ -1,0 +1,250 @@
+"""Playlists Pulsar makes for you, from what you play (like Spotify's Made for you).
+
+- On repeat: what you've played most this month.
+- Throwbacks: what you used to play a lot and haven't lately.
+- This time of day: what you usually play around now ("Tuesday evening").
+- Daily mixes: up to four, each around some of your top artists: songs you know plus
+  similar ones from YouTube Music radio. New every day.
+- Fresh finds: songs from artists you've never played or liked. New every week.
+
+The first three come from your own history and work offline. The others are built once a
+day (or week) and kept in mixes.json, so opening Home doesn't ask YouTube again.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import logging
+import random
+import time
+from pathlib import Path
+
+from .db import Database, _fold
+from .models import Track
+from .sources.youtube import SourceError
+
+log = logging.getLogger("pulsar.mixes")
+
+DAY = 86400
+MIN_SONGS = 5         # a mix with fewer songs than this isn't worth showing
+MIX_SIZE = 40
+MAX_DAILY = 4
+RETRY_AFTER = 15 * 60  # after YouTube didn't answer, leave it alone this long
+
+
+def _dayparts(hour: int) -> tuple[str, set[int]]:
+    if 5 <= hour < 12:
+        return "morning", set(range(5, 12))
+    if 12 <= hour < 17:
+        return "afternoon", set(range(12, 17))
+    if 17 <= hour < 22:
+        return "evening", set(range(17, 22))
+    return "late night", {22, 23, 0, 1, 2, 3, 4}
+
+
+def _lead(t: Track) -> str:
+    return _fold(t.artists[0]) if t.artists else ""
+
+
+def spread(tracks: list[Track]) -> list[Track]:
+    """The same songs, without the same artist twice in a row where that can be helped."""
+    left, out = list(tracks), []
+    while left:
+        last = _lead(out[-1]) if out else None
+        i = next((i for i, t in enumerate(left) if _lead(t) != last), 0)
+        out.append(left.pop(i))
+    return out
+
+
+class Mixes:
+    def __init__(self, db: Database, youtube, data_dir: Path):
+        self.db = db
+        self.youtube = youtube
+        self.path = Path(data_dir) / "mixes.json"
+        self._lock = asyncio.Lock()
+        self._failed_at = 0.0
+
+    # ---- from your own history -------------------------------------------------------
+    def local(self, now: float | None = None) -> list[dict]:
+        now = now or time.time()
+        plays = self.db.plays(now - 400 * DAY)  # [(played_at, Track)], oldest first
+        out = []
+
+        def add(mid: str, name: str, desc: str, tracks: list[Track]) -> None:
+            if len(tracks) >= MIN_SONGS:
+                out.append({"id": mid, "name": name, "description": desc, "tracks": tracks})
+
+        month = [(at, t) for at, t in plays if at >= now - 30 * DAY]
+        add("on-repeat", "On repeat", "The songs you can't stop playing this month", _top(month, 30, at_least=2))
+
+        lately = {t.id for at, t in plays if at >= now - 45 * DAY}
+        old = [(at, t) for at, t in plays if at < now - 45 * DAY and t.id not in lately]
+        add("throwbacks", "Throwbacks", "Songs you used to play a lot", _top(old, 30, at_least=2))
+
+        here = dt.datetime.fromtimestamp(now)
+        part, hours = _dayparts(here.hour)
+        same = [(at, t) for at, t in plays if dt.datetime.fromtimestamp(at).hour in hours]
+        day = here if here.hour >= 5 else here - dt.timedelta(days=1)  # 2am still belongs to the night before
+        add("right-now", f"{day:%A} {part}", f"What you usually play in the {part}" if part != "late night"
+            else "What you usually play late at night", spread(_top(same, 30)))
+        return out
+
+    # ---- with help from YouTube Music ------------------------------------------------
+    async def all(self) -> list[dict]:
+        """Every mix there is right now, building today's if that hasn't happened yet."""
+        local = await asyncio.to_thread(self.local)
+        async with self._lock:  # two devices opening Home at once build them once
+            made = await self._made()
+        return [m for m in local if m["id"] == "right-now"] + made + [m for m in local if m["id"] != "right-now"]
+
+    async def get(self, mid: str) -> dict | None:
+        return next((m for m in await self.all() if m["id"] == mid), None)
+
+    async def _made(self) -> list[dict]:
+        today = dt.date.today()
+        day, week = today.isoformat(), "{}-{}".format(*today.isocalendar()[:2])
+        saved = self._load()
+        if (saved.get("day") != day or saved.get("week") != week) and time.time() - self._failed_at > RETRY_AFTER:
+            try:
+                if saved.get("day") != day:
+                    daily = await self._build_daily()
+                    if daily:
+                        saved.update(day=day, daily=daily)
+                if saved.get("week") != week:
+                    fresh = await self._build_fresh()
+                    if fresh:
+                        saved.update(week=week, fresh=fresh)
+                self._save(saved)
+            except SourceError as e:
+                self._failed_at = time.time()  # offline or blocked: yesterday's mixes still play
+                log.info("Mixes not built: %s", e)
+        mixes = [*saved.get("daily", []), *([saved["fresh"]] if saved.get("fresh") else [])]
+        out = []
+        for m in mixes:
+            tracks = self.db.radio_filter([Track.model_validate(t) for t in m["tracks"]])
+            if len(tracks) >= MIN_SONGS:
+                out.append({**m, "tracks": tracks})
+        return out
+
+    def _seeds(self) -> list[Track]:
+        """YouTube songs that say the most about your taste: most played, then newest likes."""
+        plays = self.db.plays(time.time() - 90 * DAY)
+        seen, out = set(), []
+        for t in [*_top(plays, 60), *self.db.likes()[:60]]:
+            if t.source == "youtube" and t.artists and t.id not in seen:
+                seen.add(t.id)
+                out.append(t)
+        return out
+
+    async def _build_daily(self) -> list[dict]:
+        seeds = await asyncio.to_thread(self._seeds)
+        by_artist: dict[str, list[Track]] = {}
+        for t in seeds:
+            by_artist.setdefault(_lead(t), []).append(t)
+        left, mixes = list(by_artist), []
+        while left and len(mixes) < MAX_DAILY:
+            first = left.pop(0)
+            seed = random.choice(by_artist[first][:3])
+            similar = await self.youtube.radio(seed.id, limit=MIX_SIZE)
+            # your other artists that YouTube Music plays next to this one go in the same mix
+            near = {_fold(a) for t in similar for a in t.artists}
+            group = [first, *[a for a in left if a in near][:4]]
+            left = [a for a in left if a not in group]
+            known = [t for a in group for t in by_artist[a][:6]]
+            random.shuffle(known)
+            tracks = _weave(known[:18], similar, MIX_SIZE)
+            if len(tracks) < MIN_SONGS:
+                continue
+            names = list(dict.fromkeys([by_artist[a][0].artists[0] for a in group]
+                                       + [t.artists[0] for t in similar if t.artists]))[:3]
+            n = len(mixes) + 1
+            mixes.append({"id": f"daily-{n}", "name": f"Daily mix {n}", "description": f"{', '.join(names)} and more",
+                          "tracks": [t.model_dump() for t in spread(tracks)]})
+        return mixes
+
+    async def _build_fresh(self) -> dict | None:
+        seeds = await asyncio.to_thread(self._seeds)
+        if not seeds:
+            return None
+        likes = await asyncio.to_thread(self.db.likes)
+        plays = await asyncio.to_thread(self.db.plays, 0)
+        known_ids = {t.id for t in likes} | {t.id for _, t in plays}
+        known = {_fold(a) for t in likes for a in t.artists} | {_fold(a) for _, t in plays for a in t.artists}
+        found: dict[str, Track] = {}
+        per_artist: dict[str, int] = {}
+        for seed in random.sample(seeds[:30], min(5, len(seeds[:30]))):
+            for t in await self.youtube.radio(seed.id, limit=50):
+                a = _lead(t)
+                if t.id in known_ids or t.id in found or any(_fold(x) in known for x in t.artists) or per_artist.get(a, 0) >= 2:
+                    continue
+                found[t.id] = t
+                per_artist[a] = per_artist.get(a, 0) + 1
+        tracks = list(found.values())
+        random.shuffle(tracks)
+        if len(tracks) < MIN_SONGS:
+            return None
+        return {"id": "fresh-finds", "name": "Fresh finds", "description": "Artists you haven't played yet. New every week",
+                "tracks": [t.model_dump() for t in spread(tracks[:30])]}
+
+    async def similar_to(self, tracks: list[Track], count: int = 10, seeds: int = 3) -> list[Track]:
+        """Songs that would fit with these and aren't among them (under a playlist, smart
+        shuffle, autoplay). Songs that aren't on YouTube are looked up there first."""
+        pool = [t for t in tracks if t.source == "youtube"]
+        picks = random.sample(pool, min(seeds, len(pool)))
+        if not picks and tracks:
+            t = random.choice(tracks)
+            picks = (await self.youtube.search(f"{t.title} {' '.join(t.artists[:1])}".strip(), limit=1))[:1]
+        have = {t.id for t in tracks} | {(_fold(t.title), _lead(t)) for t in tracks}
+        lists = await asyncio.gather(*(self.youtube.radio(t.id) for t in picks), return_exceptions=True)
+        good = [x for x in lists if not isinstance(x, BaseException)]
+        if lists and not good:
+            raise lists[0]
+        out: list[Track] = []
+        for i in range(max((len(x) for x in good), default=0)):  # take turns between the seeds
+            for x in good:
+                if i < len(x) and x[i].id not in have and (_fold(x[i].title), _lead(x[i])) not in have:
+                    have |= {x[i].id, (_fold(x[i].title), _lead(x[i]))}
+                    out.append(x[i])
+        return self.db.radio_filter(out)[:count]
+
+    # ---- the saved file ----------------------------------------------------------------
+    def _load(self) -> dict:
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, d: dict) -> None:
+        try:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(d), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            pass  # they get built again next time
+
+
+def _top(plays: list[tuple[float, Track]], count: int, at_least: int = 1) -> list[Track]:
+    """Most played first; ties go to the one played more recently."""
+    n: dict[str, int] = {}
+    last: dict[str, tuple[float, Track]] = {}
+    for at, t in plays:
+        n[t.id] = n.get(t.id, 0) + 1
+        last[t.id] = (at, t)
+    ids = sorted((i for i in n if n[i] >= at_least), key=lambda i: (-n[i], -last[i][0]))
+    return [last[i][1] for i in ids[:count]]
+
+
+def _weave(known: list[Track], similar: list[Track], size: int) -> list[Track]:
+    """Two songs you know, one you might not, and so on."""
+    known, seen, out = list(known), set(), []
+    ids = {t.id for t in known}
+    new = [t for t in similar if t.id not in ids]
+    while (known or new) and len(out) < size:
+        for t in [*known[:2], *new[:1]]:
+            if t.id not in seen:
+                seen.add(t.id)
+                out.append(t)
+        known, new = known[2:], new[1:]
+    return out[:size]

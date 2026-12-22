@@ -271,6 +271,16 @@ class YouTubeSource:
                 out.append({"title": sec.get("title") or "", "items": items})
         return out
 
+    async def genres(self) -> list[dict]:
+        """Moods and genres, in YouTube Music's groups: [{"title", "items": [{"title", "id"}]}]."""
+        data = await self._call("Loading genres", self.ytm.get_mood_categories)
+        return [{"title": name, "items": [{"title": i["title"], "id": i["params"]} for i in items]}
+                for name, items in (data or {}).items() if items]
+
+    async def genre(self, params: str) -> list[dict]:
+        items = await self._call("Loading that genre", self.ytm.get_mood_playlists, params)
+        return [c for c in (card(i) for i in items or []) if c]
+
     async def artist(self, channel_id: str) -> dict:
         a = await self._call("Loading that artist", self.ytm.get_artist, channel_id)
         songs = [t for t in (to_track(i) for i in (a.get("songs") or {}).get("results") or []) if t]

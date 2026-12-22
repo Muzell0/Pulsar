@@ -9,14 +9,19 @@ const LOOK_KEY = "pulsar.look";       // what you picked
 const LOOK_CSS = "pulsar.look.css";   // what that comes to (CSS variables), for index.html
 const THEMES_KEY = "pulsar.themes";   // your saved themes, so they work before the server answers
 
-// The three built in. Their fonts and shapes live in styles.css (:root[data-theme=...]).
+// Built in. Their fonts, shapes and layouts live in styles.css (:root[data-theme=...]).
+// app: borrows the look of another music app (offered first in the design menu, designs.js).
 export const THEMES = [
-  { id: "spotify", name: "Spotify", colors: { night: "#121212", void: "#000000", deep: "#1f1f1f", star: "#ffffff", haze: "#b3b3b3", beam: "#1ed760" } },
+  { id: "spotify", name: "Spotify", app: true, hint: "Panels with rounded corners", colors: { night: "#121212", void: "#000000", deep: "#1f1f1f", star: "#ffffff", haze: "#b3b3b3", beam: "#1ed760" } },
+  { id: "ytmusic", name: "YouTube Music", app: true, hint: "Flat, controls on the left, thumbs", colors: { night: "#030303", void: "#030303", deep: "#212121", star: "#ffffff", haze: "#aaaaaa", beam: "#ff0033", heart: "#ffffff" } },
+  { id: "soundcloud", name: "SoundCloud", app: true, hint: "Light, with a dark header", light: true, colors: { night: "#ffffff", void: "#f2f2f2", deep: "#f2f2f2", star: "#333333", haze: "#757575", beam: "#ff5500" } },
+  { id: "pandora", name: "Pandora", app: true, hint: "Big cover, thumbs up and down", colors: { night: "#0d1b3e", void: "#081330", deep: "#172a5a", star: "#ffffff", haze: "#a9b8dc", beam: "#00a0ee", heart: "#00a0ee" } },
+  { id: "applemusic", name: "Apple Music", app: true, hint: "Light, player along the top", light: true, colors: { night: "#ffffff", void: "#f5f5f7", deep: "#f2f2f4", star: "#1d1d1f", haze: "#6e6e73", beam: "#fa2d48" } },
+  { id: "tidal", name: "TIDAL", app: true, hint: "Black, sharp corners", colors: { night: "#000000", void: "#000000", deep: "#1a1a1a", star: "#ffffff", haze: "#a6a6a6", beam: "#00ffff" } },
+  { id: "amazon", name: "Amazon Music", app: true, hint: "Dark with big covers", colors: { night: "#0b0f14", void: "#000000", deep: "#182028", star: "#ffffff", haze: "#a7b0b8", beam: "#25d1da" } },
+  { id: "deezer", name: "Deezer", app: true, hint: "Purple and extra round", colors: { night: "#121216", void: "#0b0b0e", deep: "#23232b", star: "#ffffff", haze: "#a9a9b8", beam: "#a238ff" } },
   { id: "pulsar", name: "Pulsar", colors: { night: "#15112d", void: "#0e0b20", deep: "#1e1a3c", star: "#eeeaff", haze: "#a39dcf", beam: "#7df3ff", heart: "#ff6fb5" } },
   { id: "midnight", name: "Midnight", colors: { night: "#0c1220", void: "#04060c", deep: "#151e33", star: "#e9eefb", haze: "#8e9dc2", beam: "#ffb454", heart: "#ff7a90" } },
-  // These two also change the layout (no gaps, flat panels...), see the end of styles.css.
-  { id: "ytmusic", name: "YouTube Music", hint: "Flat and edge to edge", colors: { night: "#030303", void: "#030303", deep: "#212121", star: "#ffffff", haze: "#aaaaaa", beam: "#ff0033", heart: "#ffffff" } },
-  { id: "soundcloud", name: "SoundCloud", hint: "Light, with a dark header", light: true, colors: { night: "#ffffff", void: "#f2f2f2", deep: "#f2f2f2", star: "#333333", haze: "#8a8a8a", beam: "#ff5500" } },
 ];
 // Built-in looks a theme of yours can be based on (its fonts and layout).
 export const BASES = THEMES.map((t) => t.id);

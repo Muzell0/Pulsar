@@ -135,7 +135,7 @@ def github_raw_url(url: str) -> str:
 
 # ---- your saved themes ------------------------------------------------------------
 # The built-in looks (theme.js THEMES) a theme of yours can build on.
-BASES = ("spotify", "pulsar", "midnight", "ytmusic", "soundcloud")
+BASES = ("spotify", "pulsar", "midnight", "ytmusic", "soundcloud", "pandora", "applemusic", "tidal", "amazon", "deezer")
 
 
 class ThemeStore:

@@ -68,12 +68,20 @@ class Player:
         # each other gaplessly). The speaker does the fading; this is just the setting.
         self.crossfade: float = 0.0
         self.normalize: str = "normal"
+        # Songs Pulsar put in the queue by itself: autoplay (similar songs once the queue runs
+        # out) and smart shuffle (one in with every few of yours). Track ids -> which of the two.
+        self.autoplay: bool = True
+        self.smart: bool = False
+        self._suggested: dict[str, str] = {}
+        self._auto_asked: tuple | None = None   # the queue end autoplay was last asked about
+        self.on_autoplay: Callable[[int], None] | None = None  # find songs, then extend_auto(...)
+        self.on_smart: Callable[[int], None] | None = None     # find songs, then mix_in(...)
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
         # The queue only goes out to devices when it changed (it can be thousands of songs).
         self.queue_rev: int = 0
-        self._queue_key: int = hash(())
+        self._queue_key: int = hash(((), ()))
         # Hooks the app wires up (history, prefetching).
         self.on_track_start: Callable[[Track], None] | None = None
         self.on_upcoming: Callable[[Track], None] | None = None
@@ -114,6 +122,8 @@ class Player:
             "sleep": self.sleep_state(),
             "crossfade": self.crossfade,
             "normalize": self.normalize,
+            "autoplay": self.autoplay,
+            "smart_shuffle": self.smart and self.shuffle,
             "auto_next": self.auto_next(),
             "output": {"id": out.id, "name": out.name} if out else None,
             "clients": [{"id": c.id, "name": c.name} for c in self.clients.values()],
@@ -123,6 +133,7 @@ class Player:
         }
         if with_queue:
             snap["queue"] = [t.model_dump() for t in self.queue]
+            snap["suggested"] = dict(self._suggested)
         return snap
 
     def auto_next(self) -> dict | None:
@@ -217,8 +228,10 @@ class Player:
         self.queue = [tracks[j] for j in order]
         self._keys = [float(j) for j in order]
         self._play_gen += 1
+        self._suggested = {}
         self._ensure_output(requester)
         self._start(start)
+        self._ask_smart()
 
     def replace_snapshot(self, new_tracks: list[Track]) -> dict | None:
         """Before play() replaces the queue: what's needed to put it back, when that's worth
@@ -228,7 +241,7 @@ class Player:
         if {t.id for t in new_tracks} == {t.id for t in self.queue}:
             return None  # the same list again (another song in the same album or playlist)
         return {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
-                "position": self.live_position(), "playing": self.playing,
+                "suggested": dict(self._suggested), "position": self.live_position(), "playing": self.playing,
                 "replaced_by": frozenset(t.id for t in new_tracks)}
 
     def unreplace(self, undo: dict) -> None:
@@ -238,6 +251,7 @@ class Player:
         if frozenset(t.id for t in self.queue) != undo["replaced_by"]:
             raise ValueError("Something else started playing since, so the old queue can't come back")
         self.queue, self._keys, self.index = list(undo["queue"]), list(undo["keys"]), undo["index"]
+        self._suggested = dict(undo.get("suggested") or {})
         self._play_gen += 1
         self.position, self.position_at = float(undo["position"]), time.time()
         self.playing = bool(undo["playing"]) and self.output is not None
@@ -250,17 +264,25 @@ class Player:
         at = self.index + 1
         self._keys[at:at] = self._keys_after_current(len(tracks))
         self.queue[at:at] = tracks
+        for t in tracks:
+            self._suggested.pop(t.id, None)
         self._changed()
         self._announce_upcoming()
 
     def add(self, tracks: list[Track], requester: str | None = None) -> None:
         was_empty = self.current is None
         top = max(self._keys, default=-1.0)
-        self._keys.extend(top + 1 + j for j in range(len(tracks)))
-        self.queue.extend(tracks)
+        # What you add plays before the songs autoplay put at the end.
+        at = len(self.queue)
+        while at - 1 > self.index and self._suggested.get(self.queue[at - 1].id) == "auto":
+            at -= 1
+        self._keys[at:at] = [top + 1 + j for j in range(len(tracks))]
+        self.queue[at:at] = tracks
+        for t in tracks:
+            self._suggested.pop(t.id, None)  # you picked it yourself now
         if was_empty:
             self._ensure_output(requester)
-            self._start(len(self.queue) - len(tracks))
+            self._start(at)
         else:
             self._changed()
             self._announce_upcoming()
@@ -327,7 +349,8 @@ class Player:
     def clear(self, keep_current: bool = True) -> dict:
         """Empty the queue (keeping the song that's playing). Returns what unclear() needs."""
         undo = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
-                "current_id": self.current.id if self.current else None, "gen": self._play_gen}
+                "current_id": self.current.id if self.current else None, "gen": self._play_gen, "suggested": dict(self._suggested)}
+        self._suggested = {}
         if keep_current and self.current:
             self.queue = [self.current]
             self._keys = [self._keys[self.index]]
@@ -347,6 +370,7 @@ class Player:
         self.queue = list(undo["queue"]) + self.queue[kept:]  # plus anything added since
         self._keys = list(undo["keys"]) + self._keys[kept:]
         self.index = undo["index"]
+        self._suggested = {**undo.get("suggested", {}), **self._suggested}
         self._changed()
         self._announce_upcoming()
 
@@ -364,6 +388,9 @@ class Player:
         on = bool(on)
         if on == self.shuffle:
             return
+        if not on:
+            self._set_smart_flag(False)
+            self._drop_suggested("smart")
         if on:
             self._keys = [float(j) for j in range(len(self.queue))]  # remember today's order
             self._shuffle_after(self.index)
@@ -377,6 +404,99 @@ class Player:
         self._set_shuffle_flag(on)
         self._changed()
         self._announce_upcoming()
+
+    # ---- songs Pulsar adds by itself: autoplay and smart shuffle ----------------------
+    def set_autoplay(self, on: bool) -> None:
+        """Keep going with similar songs when the queue runs out."""
+        on = bool(on)
+        if on == self.autoplay:
+            return
+        self.autoplay = on
+        self._pref({"autoplay": on})
+        self._auto_asked = None
+        if not on:
+            self._drop_suggested("auto")
+        self._changed()
+        self._announce_upcoming()
+
+    def set_smart_shuffle(self, on: bool) -> None:
+        """Smart shuffle: shuffle, with a similar song mixed in every few of yours."""
+        if on:
+            self.set_shuffle(True)
+            self._set_smart_flag(True)
+            self._ask_smart()
+        else:
+            self._set_smart_flag(False)
+            self._drop_suggested("smart")
+        self._changed()
+        self._announce_upcoming()
+
+    def extend_auto(self, tracks: list[Track], gen: int) -> bool:
+        """Autoplay's songs, found: put them at the end, unless something changed meanwhile."""
+        if gen != self._play_gen or not self.autoplay or self.repeat != "off" or not self.queue:
+            return False
+        tracks = self._not_queued(tracks)
+        if not tracks:
+            return False
+        top = max(self._keys, default=-1.0)
+        self._keys.extend(top + 1 + j for j in range(len(tracks)))
+        self.queue.extend(tracks)
+        self._suggested.update({t.id: "auto" for t in tracks})
+        self._changed()
+        self._announce_upcoming()
+        return True
+
+    def mix_in(self, tracks: list[Track], gen: int, every: int = 4) -> int:
+        """Smart shuffle's songs, found: one after every few songs still to come."""
+        if gen != self._play_gen or not (self.smart and self.shuffle):
+            return 0
+        tracks, at, n = self._not_queued(tracks), self.index + every, 0
+        while n < len(tracks) and at <= len(self.queue):
+            self.queue.insert(at, tracks[n])
+            self._keys.insert(at, max(self._keys, default=-1.0) + 1)
+            self._suggested[tracks[n].id] = "smart"
+            at, n = at + every, n + 1
+        if n:
+            self._changed()
+            self._announce_upcoming()
+        return n
+
+    def _not_queued(self, tracks: list[Track]) -> list[Track]:
+        have = {t.id for t in self.queue}
+        return [t for t in tracks if not (t.id in have or have.add(t.id))]
+
+    def _drop_suggested(self, kind: str) -> None:
+        """Take out the ones that haven't played yet. (Callers send the change out.)"""
+        keep = [i for i, t in enumerate(self.queue) if i <= self.index or self._suggested.get(t.id) != kind]
+        self.queue = [self.queue[i] for i in keep]
+        self._keys = [self._keys[i] for i in keep]
+        self._suggested = {k: v for k, v in self._suggested.items() if v != kind}
+
+    def _set_smart_flag(self, on: bool) -> None:
+        if on != self.smart:
+            self.smart = on
+            self._pref({"smart": on})
+
+    def _ask_smart(self) -> None:
+        if self.smart and self.shuffle and self.on_smart and len(self.queue) - self.index > 4:
+            self.on_smart(self._play_gen)
+
+    def _ask_autoplay(self) -> None:
+        """On the last song: look for more now, so there's no gap when it ends."""
+        if not self.autoplay or not self.on_autoplay or self.repeat != "off" or self.sleep_after_song \
+                or self.current is None or not self.playing or self.index + 1 < len(self.queue) or self._is_long(self.current):
+            return
+        asked = (self._play_gen, self.current.id, len(self.queue))
+        if asked != self._auto_asked:
+            self._auto_asked = asked
+            self.on_autoplay(self._play_gen)
+
+    def _pref(self, change: dict) -> None:
+        if self.on_prefs:
+            try:
+                self.on_prefs(change)
+            except Exception:
+                pass
 
     def _set_shuffle_flag(self, on: bool) -> None:
         if on == self.shuffle:
@@ -456,6 +576,7 @@ class Player:
             self._ensure_output(requester)
             self._freeze(playing=True)
             self._changed()
+            self._ask_autoplay()
 
     def toggle(self, requester: str | None = None) -> None:
         self.pause() if self.playing else self.resume(requester)
@@ -579,7 +700,10 @@ class Player:
         if mode not in ("off", "all", "one"):
             raise ValueError("repeat must be off, all or one")
         self.repeat = mode
+        if mode != "off":
+            self._drop_suggested("auto")  # repeating means your songs again, not new ones
         self._changed()
+        self._announce_upcoming()
 
     def external_progress(self, position: float, playing: bool) -> None:
         """Where the Spotify app really is (like report(), from the Spotify side)."""
@@ -664,6 +788,7 @@ class Player:
 
     def _announce_upcoming(self) -> None:
         """Get the next two songs ready, so skipping (even twice) starts right away."""
+        self._ask_autoplay()
         if not self.on_upcoming:
             return
         for i in (self.index + 1, self.index + 2):
@@ -677,7 +802,7 @@ class Player:
 
     def _changed(self, extra: dict | None = None) -> None:
         self.version += 1
-        key = hash(tuple(t.id for t in self.queue))  # quick even for thousands of songs
+        key = hash((tuple(t.id for t in self.queue), tuple(self._suggested.items())))  # quick even for thousands of songs
         queue_changed = key != self._queue_key
         if queue_changed:
             self._queue_key = key

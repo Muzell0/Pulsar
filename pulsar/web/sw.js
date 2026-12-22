@@ -1,18 +1,32 @@
 // Keeps the app shell available so Pulsar opens instantly from the home screen.
 // Music and API calls always go to the network (the server is the source of truth).
-const SHELL = "pulsar-shell-v23";
+const SHELL = "pulsar-shell-v24";
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg",
-  "js/main.js", "js/api.js", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/customize.js", "js/syncui.js", "js/tint.js", "js/loudness.js", "js/eq.js", "js/crossfade.js", "fonts/figtree.woff2",
+  "js/main.js", "js/api.js", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/customize.js", "js/syncui.js", "js/shelves.js", "js/swipe.js", "js/listview.js", "js/nowlyrics.js", "js/stage.js", "js/designs.js", "js/select.js", "js/tint.js", "js/loudness.js", "js/eq.js", "js/crossfade.js", "fonts/figtree.woff2",
   "fonts/unbounded.woff2", "fonts/instrument-sans.woff2", "icons/icon-192.png",
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    const old = (await caches.keys()).filter((k) => k !== SHELL);
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    if (!old.length) return;  // first time here: nothing out of date on screen
+    // Pulsar was just updated and this window may have opened with the version before it:
+    // open it again. (?v makes it a real load; the same address with a # wouldn't be.)
+    for (const c of await self.clients.matchAll({ type: "window" })) {
+      const url = new URL(c.url);
+      url.searchParams.set("v", SHELL.split("-v")[1]);
+      // Not awaited: the new page asks this worker for its files, and it only answers once
+      // this activate handler is done. Waiting here would freeze both.
+      c.navigate(url.href).catch(() => {});
+    }
+  })());
 });
 
 self.addEventListener("fetch", (e) => {
@@ -20,7 +34,7 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
   // Network first so updates show up right away; fall back to the cached shell.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, url.origin === location.origin && e.request.mode !== "navigate" ? { cache: "no-cache" } : undefined)
       .then((res) => {
         if (res.ok && url.origin === location.origin) {
           const copy = res.clone();

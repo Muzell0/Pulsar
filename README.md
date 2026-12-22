@@ -11,19 +11,29 @@ between them mid-song.
 
 ## What it does
 The app is laid out like Spotify: Your Library on the left, the page in the middle, Now playing on
-the right, the player bar at the bottom. On a phone it's tabs with a mini player.
+the right, the player bar at the bottom. On a phone it's tabs with a mini player. The **paint button**
+at the top right (on Home on a phone) makes it look like another music app instead.
 
 - **Home:** your pins, Recently played, YouTube Music's shelves, **New from artists you follow**, and
   **Your stats** (top artists and songs for 4 weeks, 6 months or all time). Shelves have arrows that
   scroll a screenful at a time.
+- **Made for you** (on Home): up to four **Daily mixes** around your top artists, **On repeat**,
+  **Throwbacks**, a mix for this time of day, and **Fresh finds** (artists you've never played, new every
+  week). They come from what you play in Pulsar, so they show up after some listening.
 - **Search:** songs you already have (liked, downloaded, your files, your playlists) come first and
   work offline, then YouTube Music, all of YouTube and SoundCloud. Paste any YouTube or SoundCloud link.
+  Before you type, it shows your recent searches and YouTube Music's moods and genres.
+- **Recently played > Show all:** everything you've played, by day.
 - **Your Library**
   - **Playlists and folders:** pins you can drag into order, folders inside folders, Move to folder,
     filters like Spotify mobile (Playlists, Folders, Downloaded, Artists), five sorts, and list,
     compact or grid views.
   - **Liked Songs, Downloads, Local files:** each with **Find in this list** and a **Sort** button.
     Play and Shuffle follow what you see.
+  - **Recommended:** under each of your playlists, songs that would fit, with an **Add** button.
+  - **Several songs at once:** <kbd>Ctrl</kbd> or <kbd>Shift</kbd> + click (or **Select songs** in a song's
+    menu on a phone), then play, queue, like, download, or add or remove them together.
+  - Adding a song a playlist already has asks first, and playlists can have a description.
   - **Artists you follow:** press **Follow** on an artist page. Pulsar checks every few hours for new
     albums and singles and lights up the bell at the top (**What's new**).
 - **Playing**
@@ -33,6 +43,10 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
     Normal or Loud), like Spotify's Normalize volume. Never turned up so far it crackles.
   - **Equalizer:** 10 bands and 12 presets (Bass boost, Vocals, Late night and more). Each device keeps
     its own.
+  - **Autoplay:** when the queue runs out, similar songs keep it going. Turn it off in Settings.
+  - **Smart shuffle:** press shuffle a second time to mix similar songs in with yours (marked ✦).
+  - **Full screen:** <kbd>F</kbd>, or the button at the end of the player bar.
+  - **On a phone:** swipe the cover sideways to change songs.
   - **Queue:** shuffle that's a real switch, **Save** the queue as a playlist, and **Undo** after
     removing songs, unliking, clearing the queue, or playing something new over a queue you built.
   - **Song menu:** play next, add to queue or a playlist, start radio, download, or **Keep out of
@@ -40,7 +54,8 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
   - **Sleep timer:** 5 minutes to an hour and a half, or the end of the song. The last 10 seconds fade.
   - **Picks up where you left off:** mixes, podcasts and DJ sets over 20 minutes resume.
   - **Music videos:** if a song has one, it plays muted over the cover in Now playing.
-- **Lyrics:** synced lyrics from [LRCLIB](https://lrclib.net) (tap a line to jump there). When there
+- **Lyrics:** synced lyrics from [LRCLIB](https://lrclib.net) (tap a line to jump there), with
+  a card in Now playing that follows along. When there
   are none, **Make lyrics with Whisper** listens on your PC and writes timed lines in about a minute.
 - **Spotify**
   - **Connect Spotify** keeps Liked Songs, playlists and folders in sync every 30 minutes (Premium
@@ -63,11 +78,13 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
   songs kept out of radio, Spotify, music folders, sound quality, YouTube sign-in, phone pairing,
   Whisper, keyboard shortcuts, and troubleshooting.
 - **Customize** (Settings > Customize), per device:
-  - **Themes:** Spotify, Pulsar and Midnight built in, plus your own.
-  - **App designs:** YouTube Music (flat, edge to edge, red accent) and SoundCloud (light pages, dark
-    header, orange accent) change the layout too, not just the colors. Pulsar isn't made by or
-    connected to any of these companies; the designs only borrow the general look. **Edit colors** to make one,
-    with a live preview. Light themes work too.
+  - **Look like another app:** Spotify, YouTube Music, SoundCloud, Pandora, Apple Music, TIDAL, Amazon
+    Music and Deezer. They change the layout, not just the colors: Apple Music puts the player along the
+    top, YouTube Music puts the controls on the left, and it and Pandora have thumbs (thumbs down skips
+    the song and keeps it out of radio). Pulsar isn't made by or connected to any of these companies; the
+    designs only borrow the general look.
+  - **Color themes:** Pulsar and Midnight built in, plus your own. **Edit colors** to make one, with a
+    live preview. Light themes work too.
   - **Get themes:** over 100 color schemes from the Spicetify community (spicetify-themes on GitHub).
     Click one to use it. Pulsar takes their colors, not their CSS.
   - **Import a theme:** paste a Spicetify `color.ini`, drop the file, paste a GitHub link to one, or
@@ -79,7 +96,7 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
 Pages, players and lyrics take on the color of the cover. Keys: <kbd>Space</kbd> play/pause,
 <kbd>N</kbd>/<kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>→</kbd>/<kbd>←</kbd> next/previous,
 <kbd>Shift</kbd>+<kbd>→</kbd>/<kbd>←</kbd> jump 5 seconds, <kbd>Ctrl</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>
-volume, <kbd>L</kbd> like, <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> search. Media keys and the
+volume, <kbd>L</kbd> like, <kbd>F</kbd> full screen, <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> search. Media keys and the
 Windows lock-screen controls work, and closing the window keeps the music playing in the tray.
 
 Nothing phones home: fonts and icons are bundled, and the only outside servers are the music services
