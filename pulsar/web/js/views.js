@@ -13,6 +13,7 @@ import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
 import * as customize from "./customize.js";
 import * as syncui from "./syncui.js";
+import * as select from "./select.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
@@ -28,6 +29,7 @@ let sidebar;        // the Your Library list on the left
 
 export function init(context) {
   ctx = context;
+  select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
   store.onChange((what) => {
     if (what === "likes" || what === "downloads") mounted.forEach((m) => m.refresh());
@@ -90,6 +92,7 @@ class TrackList {
 
   // Find and sort: show some of the songs, or all of them in another order.
   setView(opts) {
+    this.view = opts;
     this.idx = listView(this.all, opts);
     this.tracks = this.idx.map((i) => this.all[i]);
     this.plain = isPlain(this.idx, this.all.length);
@@ -109,6 +112,7 @@ class TrackList {
     });
     this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
     this.el.classList.toggle("cols-added-by", !!this.opts.added && !!this.opts.addedBy);
+    if (select.active(this)) select.mark(this);
   }
 
   refresh() {
@@ -121,19 +125,24 @@ class TrackList {
     });
   }
 
-  playAt(i) { ctx.play(this.tracks, i); }
+  playAt(i) { this.opts.onPlay?.(); ctx.play(this.tracks, i); }
 
   menu(anchor, i, at) {
     ctx.trackMenu(anchor, this.tracks[i], {
       at,
-      extra: this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(this.idx[i]) }] : [],
+      extra: [{ text: "Select songs", icon: "i-check", run: () => select.start(this, i) },
+        ...(this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(this.idx[i]) }] : [])],
     });
   }
 
   onClick(e) {
-    if (e.target.closest("[data-stop]")) return; // artist/album links navigate instead
     const row = e.target.closest(".row");
-    if (!row) return;
+    // Ctrl or Shift + click picks songs, and once some are picked a plain click does too.
+    if (row && (e.ctrlKey || e.metaKey || e.shiftKey || select.active(this))) {
+      e.preventDefault();
+      return select.toggle(this, Number(row.dataset.i), e.shiftKey);
+    }
+    if (!row || e.target.closest("[data-stop]")) return; // artist/album links navigate instead
     const i = Number(row.dataset.i);
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "like") return store.toggleLike(this.tracks[i]);
@@ -338,7 +347,7 @@ function wireCards(root, cardLists) {
 }
 
 async function playCollection(c) {
-  const url = { album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type];
+  const url = { mix: `/api/mixes/${c.id}`, album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type];
   if (!url) return;
   const data = await attempt(() => api(url));
   if (c.type === "mine" && data?.spotify_loaded === false) { location.hash = `#/playlist/${c.id}`; return; } // loads on open
@@ -366,6 +375,7 @@ export async function render(route) {
   const main = $("#main");
   const token = ++pageToken;
   mounted = [];
+  select.clear();
   pageCleanup?.();
   pageCleanup = null;
   const [name, ...rest] = route;
@@ -407,18 +417,89 @@ const PAGES = {
 
     main.innerHTML = `<div class="page">
       <div class="greeting-row"><h1 class="greeting">${greeting()}</h1>
+        <button class="round-btn only-phone" data-designs aria-label="Change the design" aria-haspopup="menu"><svg><use href="#i-paint"/></svg></button>
         <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a></div>
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
-      ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
+      ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
       ${data.error ? `<p class="empty" style="padding-left:0">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
       ${!recentCards.length && !sections.length && !data.error ? `<p class="empty" style="padding-left:0">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
     </div>`;
     wireCards(main, cardLists);
+    // The mixes can take a few seconds the first time each day, so they drop in when ready.
+    api("/api/mixes").then(({ mixes }) => {
+      const box = $("#made-for-you", main);
+      if (!alive() || !box || !mixes.length) return;
+      box.innerHTML = shelfHTML("Made for you", mixes);
+      wireCards(box, [mixes]);
+      wireShelves(box);
+    }).catch(() => {});
   },
 
-  async search(main) {
+  async mix(main, id, alive) {
+    const m = await api(`/api/mixes/${encodeURIComponent(id)}`);
+    if (!alive()) return;
+    store.absorb(m.tracks);
+    const covers = [...new Set(m.tracks.map((t) => t.cover).filter(Boolean))];
+    main.innerHTML = heroHTML({ kind: "Made for you", title: m.name, coverHtml: coverHTML(covers), desc: m.description, meta: `${plural(m.tracks.length, "song")}, ${totalTime(m.tracks)}` })
+      + actionsHTML({ save: true }) + `<div id="list"></div>`;
+    new TrackList($("#list"), m.tracks);
+    wireActions(main, () => m.tracks, { save: () => saveCopy(`${m.name}, ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, m.tracks) });
+  },
+
+  // Everything you've played, by day.
+  async history(main, _, alive) {
+    let page = await api("/api/history");
+    if (!alive()) return;
+    main.innerHTML = `<div class="page" style="padding-bottom:0"><h1 class="page-title">Recently played</h1></div><div id="days"></div>
+      <div class="page"><button class="ghost" id="older" hidden>Show older</button></div>`;
+    const dayName = (at) => {
+      const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+      return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}) });
+    };
+    const box = $("#days");
+    let day = null;  // the last day drawn: the next page may have more of it
+    const draw = () => {
+      store.absorb(page.tracks);
+      const byDay = [];
+      for (const t of page.tracks) {
+        const name = dayName(t.played_at);
+        if (byDay.at(-1)?.name !== name) byDay.push({ name, tracks: [] });
+        byDay.at(-1).tracks.push(t);
+      }
+      for (const d of byDay) {
+        if (day?.name === d.name) { day.list.all.push(...d.tracks); day.list.setView({ q: "", sort: "custom", desc: false }); continue; }
+        const sec = document.createElement("section");
+        sec.className = "day";
+        sec.innerHTML = `<h2 class="shelf-title">${esc(d.name)}</h2><div></div>`;
+        box.append(sec);
+        day = { name: d.name, list: new TrackList(sec.lastElementChild, d.tracks) };
+      }
+      if (!day) box.innerHTML = `<p class="empty">Songs you play show up here.</p>`;
+      $("#older").hidden = !page.next;
+    };
+    $("#older").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      const r = await attempt(() => api(`/api/history?before=${page.next}`));
+      e.target.disabled = false;
+      if (r && alive()) { page = r; draw(); }
+    });
+    draw();
+  },
+
+  // A mood or genre from the Search page.
+  async genre(main, id, alive) {
+    const [{ playlists }, { sections }] = await Promise.all([api(`/api/browse/${encodeURIComponent(id)}`), api("/api/browse")]);
+    if (!alive()) return;
+    const name = sections.flatMap((s) => s.items).find((g) => g.id === id)?.title ?? "Playlists";
+    main.innerHTML = `<div class="page"><h1 class="page-title">${esc(name)}</h1>
+      ${playlists.length ? `<div class="grid-cards">${playlists.map(cardHTML).join("")}</div>` : `<p class="empty" style="padding-left:0">Nothing here right now.</p>`}</div>`;
+    wireCards(main, [playlists]);
+  },
+
+  async search(main, _, alive) {
     main.innerHTML = `
       <div class="chips" role="group" aria-label="Search in">
         <button class="chip" data-kind="songs"><svg><use href="#i-yt"/></svg>Songs</button>
@@ -438,7 +519,9 @@ const PAGES = {
     else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
       <p class="empty" style="padding-left:0">${matchMedia("(hover: none)").matches
         ? "Search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have show first. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
-        : "Type in the search bar at the top to search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have (liked, downloaded, your files and playlists) show first. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p></div>`;
+        : "Type in the search bar at the top to search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have (liked, downloaded, your files and playlists) show first. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p>
+      <div id="recent-searches"></div><div id="genres"></div></div>`;
+    if ($("#genres")) { drawRecentSearches(); drawGenres(alive); }
     if (!matchMedia("(hover: none)").matches) $("#search-input")?.focus();
   },
 
@@ -631,10 +714,29 @@ const PAGES = {
           reload();
           if (r) undoToast(`Removed from ${p.name}`, r.undo, () => { store.refreshLibrary(); if (location.hash === `#/playlist/${id}`) reload(); });
         },
+        onRemoveMany: async (places) => {
+          const undos = [];
+          for (const i of places.sort((a, b) => b - a)) {  // from the end, so the places before stay right
+            const r = await attempt(() => post(`/api/playlists/${id}/remove`, { index: i }));
+            if (!r) break;
+            undos.unshift(r.undo);
+          }
+          const redo = () => { store.refreshLibrary(); if (location.hash === `#/playlist/${id}`) reload(); };
+          redo();
+          toast(`Removed ${plural(undos.length, "song")} from ${p.name}`, { action: "Undo", run: async () => {
+            for (const u of undos) if (!(await attempt(() => post(`/api/undo/${encodeURIComponent(u)}`)))) break;
+            redo();
+          } });
+        },
         onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
       });
       wireListTools(main, list, `playlist.${id}`, { sorts: ["custom", "title", "artist", "album", ...(cols.added ? ["added"] : []), "duration"] });
     }
+    if (!synced && p.tracks.length) suggestFor(main, id, list, alive);
+    const describe = async () => {
+      const description = await ask({ title: "Description", text: "Shown under the playlist's name.", value: p.description ?? "", placeholder: "What's this playlist for?" });
+      if (description !== null && description !== p.description) { await attempt(() => api(`/api/playlists/${id}`, { method: "PATCH", body: { description } })); reload(); }
+    };
     const rename = async () => {
       const name = await ask({ title: "Rename playlist", value: p.name });
       if (name && name !== p.name) { await attempt(() => api(`/api/playlists/${id}`, { method: "PATCH", body: { name } })); store.refreshLibrary(); reload(); }
@@ -658,6 +760,7 @@ const PAGES = {
         ...organise(),
         { sep: true },
         { text: "Rename", run: rename },
+        { text: p.description ? "Edit description" : "Add a description", run: describe },
         queueAll,
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
@@ -865,7 +968,7 @@ PAGES.settings = async function settings(main, arg, alive) {
           `<button class="chip" data-subfolders="${k}" aria-pressed="${lib.subMode() === k}">${label}</button>`).join("")}
       </div>
     </section>
-    ${playbackHTML(ctx.crossfade(), ctx.normalize())}
+    ${playbackHTML(ctx.crossfade(), ctx.normalize(), ctx.autoplay())}
     ${eqHTML()}
     <section class="block" id="alarm-block"><h2>Alarm</h2><div id="alarm-body"><p>Loading…</p></div></section>
     <section class="block" id="radio-block" hidden><h2>Kept out of radio</h2><div id="radio-body"></div></section>
@@ -943,7 +1046,7 @@ PAGES.settings = async function settings(main, arg, alive) {
       <h2>Keyboard shortcuts</h2>
       <dl class="keys">
         ${[["Space", "Play or pause"], ["Ctrl + Right / Left", "Next or previous song"], ["Shift + Right / Left", "Jump 5 seconds"],
-          ["Ctrl + Up / Down", "Volume"], ["/ or Ctrl + K", "Search"], ["L", "Like the song that's playing"], ["N / P", "Next or previous song"]]
+          ["Ctrl + Up / Down", "Volume"], ["/ or Ctrl + K", "Search"], ["L", "Like the song that's playing"], ["F", "Full screen"], ["Ctrl or Shift + Click", "Pick several songs"], ["N / P", "Next or previous song"]]
           .map(([k, what]) => `<div><dt>${k.split(" ").map((w) => (/^(\+|\/|or)$/.test(w) ? w : `<kbd>${w}</kbd>`)).join(" ")}</dt><dd>${what}</dd></div>`).join("")}
       </dl>
     </section>
@@ -1046,10 +1149,12 @@ const NORMALIZE_HELP = {
 };
 const isAppleMobile = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-function playbackHTML(cf, normalize = "normal") {
+function playbackHTML(cf, normalize = "normal", autoplay = true) {
   const on = cf > 0, secs = on ? cf : DEFAULT_CROSSFADE;
   return `<section class="block" id="playback-block">
       <h2>Playback</h2>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Autoplay.</b> When your queue runs out, keep going with similar songs. Songs you keep out of radio stay out of this too.</p>
+      <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Even out volume.</b> YouTube, SoundCloud and your own files are all mixed at different volumes. Pulsar measures each song once and turns it up or down to match the rest. One setting for every device; it works on whichever one plays, except iPhones and iPads.</p>
       <div class="chips" style="padding:0">
         ${Object.entries(LEVEL_NAMES).map(([k, label]) => `<button class="chip" data-normalize="${k}" aria-pressed="${normalize === k}">${label}</button>`).join("")}
@@ -1065,6 +1170,11 @@ function playbackHTML(cf, normalize = "normal") {
 }
 
 function wirePlayback(main) {
+  $("#set-autoplay", main)?.addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    if (await attempt(() => post("/api/player/autoplay", { on }))) toast(on ? "Autoplay on" : "Autoplay off. The music stops when the queue ends.");
+    else e.target.checked = !on;
+  });
   $$("[data-normalize]", main).forEach((b) => b.addEventListener("click", async () => {
     const level = b.dataset.normalize;
     const r = await attempt(() => post("/api/player/normalize", { level }));
@@ -1335,7 +1445,7 @@ async function renderSpotify(editable, alive) {
   }
 
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
-  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress${j.status === "reading" ? " busy" : ""}"><i style="width:${j.status === "reading" ? 30 : pct}%"></i></div>` : "";
+  const progress = s.running ? `<p>Syncing ${esc(s.phase || "")}… ${s.total ? `${s.done} of ${s.total} songs` : ""}</p><div class="progress"><i style="width:${s.total ? pct : 30}%"></i></div>` : "";
   const last = s.last_sync ? `Last synced ${when(s.last_sync)}: ${plural(s.liked, "liked song")} and ${plural(s.playlists - (s.saved_playlists || 0), "playlist")} of yours.` : "Not synced yet.";
   const missing = s.unmatched_count ? `<details style="color:var(--haze);margin-top:10px"><summary>${plural(s.unmatched_count, "song")} not found on YouTube Music</summary><ul>${s.unmatched.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
   const hiccups = s.search_errors ? `<p style="margin-top:10px">${plural(s.search_errors, "song")} couldn't be checked because YouTube Music didn't answer. They'll be tried again on the next sync.</p>` : "";
@@ -1569,7 +1679,7 @@ function showLibrary() {
   sec.innerHTML = `<div class="search-head"><h2 class="shelf-title">In your library</h2>${more
     ? `<button class="ghost small" data-lib-more>${searchState.libAll ? "Show less" : `Show all ${hits.length}`}</button>` : ""}</div><div></div>`;
   mounted = mounted.filter((m) => m.el.isConnected);
-  new TrackList(sec.lastElementChild, searchState.libAll ? hits : hits.slice(0, LIB_FIRST));
+  new TrackList(sec.lastElementChild, searchState.libAll ? hits : hits.slice(0, LIB_FIRST), { onPlay: () => rememberSearch(searchState.q) });
   $("[data-lib-more]", sec)?.addEventListener("click", () => { searchState.libAll = !searchState.libAll; showLibrary(); });
 }
 
@@ -1580,8 +1690,79 @@ function showWeb() {
   sec.innerHTML = `<h2 class="shelf-title"${searchState.lib.length ? "" : " hidden"}>On ${searchSources()}</h2><div></div>`;
   mounted = mounted.filter((m) => m.el.isConnected);
   new TrackList(sec.lastElementChild, searchState.tracks, {
+    onPlay: () => rememberSearch(searchState.q),
     empty: `Nothing on ${searchSources()} for "${esc(searchState.q)}". Try fewer words or another source.`,
   });
+}
+
+// ---------- the Search page before you type: recent searches and genres ----------
+const RECENT_KEY = "pulsar.searches";
+const recentSearches = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; } };
+const keepSearches = (list) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12))); } catch {} };
+
+/** Remember a search once it was useful: you pressed Enter or played something from it. */
+export function rememberSearch(q) {
+  if (q) keepSearches([q, ...recentSearches().filter((x) => x.toLowerCase() !== q.toLowerCase())]);
+}
+
+function drawRecentSearches() {
+  const box = $("#recent-searches"), list = recentSearches();
+  if (!box) return;
+  box.innerHTML = list.length ? `<h2 class="shelf-title">Recent searches <button class="shelf-more" data-clear>Clear</button></h2>
+    <div class="recents">${list.map((q, i) => `<span class="chip"><button data-i="${i}">${esc(q)}</button><button class="recent-x" data-x="${i}" aria-label="Forget ${esc(q)}"><svg><use href="#i-x"/></svg></button></span>`).join("")}</div>` : "";
+  box.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-clear")) keepSearches([]);
+    else if (b.dataset.x) keepSearches(list.filter((_, i) => i !== Number(b.dataset.x)));
+    else { const q = list[Number(b.dataset.i)]; $("#search-input").value = q; return search(q); }
+    drawRecentSearches();
+  };
+}
+
+async function drawGenres(alive) {
+  const r = await api("/api/browse").catch(() => null);  // offline: the page is fine without it
+  const box = $("#genres");
+  if (!r || !alive() || !box) return;
+  box.innerHTML = r.sections.map((s) => `<h2 class="shelf-title">${esc(s.title)}</h2><div class="genres">${s.items.map((g) => {
+    const hue = [...g.title].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);  // the same color every time
+    return `<a class="genre" href="#/genre/${encodeURIComponent(g.id)}" style="--hue:${hue}">${esc(g.title)}</a>`;
+  }).join("")}</div>`).join("");
+}
+
+// ---------- songs that would fit, under your own playlists ----------
+async function suggestFor(main, id, list, alive) {
+  const box = document.createElement("section");
+  box.className = "suggest";
+  main.append(box);
+  const load = async () => {
+    const r = await api(`/api/playlists/${id}/suggestions`).catch(() => null);
+    if (!alive() || !r?.tracks.length) return;
+    const left = store.absorb(r.tracks);
+    const draw = () => {
+      if (!left.length) return load();
+      box.innerHTML = `<div class="search-head"><div><h2 class="shelf-title">Recommended</h2><p class="fine">Songs that go with what's in this playlist</p></div><button class="ghost small" data-more>Refresh</button></div>
+        ${left.map((t, i) => `<div class="suggest-row" data-i="${i}">
+          <button class="suggest-song" data-play aria-label="Play ${esc(t.title)}">${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<span class="thumb blank"><svg><use href="#i-pulsar"/></svg></span>`}
+            <span class="r-main"><span class="r-title">${esc(t.title)}</span><span class="r-sub"><span>${esc(artists(t))}</span></span></span></button>
+          <button class="ghost small" data-add aria-label="Add ${esc(t.title)}">Add</button></div>`).join("")}`;
+    };
+    box.onclick = async (e) => {
+      if (e.target.closest("[data-more]")) return load();
+      const i = Number(e.target.closest(".suggest-row")?.dataset.i);
+      if (!(i >= 0)) return;
+      if (e.target.closest("[data-play]")) return ctx.play(left, i);
+      if (!e.target.closest("[data-add]")) return;
+      const t = left[i];
+      if (!(await store.addToPlaylist(id, [t])) || !alive()) return;
+      left.splice(left.indexOf(t), 1);
+      list.all.push({ ...t, added_at: Date.now() / 1000 });
+      list.setView(list.view ?? { q: "", sort: "custom", desc: false });
+      draw();
+    };
+    draw();
+  };
+  load();
 }
 
 // ---------- links & imports ----------

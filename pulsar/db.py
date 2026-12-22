@@ -399,6 +399,19 @@ class Database:
         return [Track.model_validate_json(r["track"]) for r in rows]
 
 
+    def plays(self, since: float = 0) -> list[tuple[float, Track]]:
+        """Every play since then, oldest first (what the mixes are made from)."""
+        with self.conn() as c:
+            rows = c.execute("SELECT track, played_at FROM history WHERE played_at >= ? ORDER BY played_at", (since,)).fetchall()
+        return [(r["played_at"], Track.model_validate_json(r["track"])) for r in rows]
+
+    def history(self, before: float | None = None, limit: int = 100) -> list[tuple[float, Track]]:
+        """One page of what you've played, newest first, every play listed."""
+        with self.conn() as c:
+            rows = c.execute("SELECT track, played_at FROM history WHERE played_at < ? ORDER BY played_at DESC LIMIT ?",
+                             (before if before is not None else 1e12, limit)).fetchall()
+        return [(r["played_at"], Track.model_validate_json(r["track"])) for r in rows]
+
     def listening_stats(self, since: float = 0, top: int = 25) -> dict:
         """What you played since `since` (a Unix time, 0 for always): totals, top songs, top artists.
 

@@ -17,6 +17,7 @@ from .config import Settings, load_settings
 from .db import Database
 from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs
 from .loudness import Loudness
+from .mixes import Mixes
 from .releases import Releases
 from .alarm import Alarm
 from .undo import UndoBook
@@ -28,7 +29,7 @@ from .updater import Updater
 from .spotify import Spotify
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -36,6 +37,17 @@ from .sources.youtube import YouTubeSource
 
 log = logging.getLogger("pulsar")
 WEB_DIR = Path(__file__).parent / "web"
+
+
+class WebFiles(StaticFiles):
+    """The app's own pages. Browsers may keep them, but have to ask if they're still current
+    (a quick "yes, unchanged" when they are). Without this, a window went on showing the old
+    version's pages after an update."""
+
+    def file_response(self, *args, **kwargs):
+        res = super().file_response(*args, **kwargs)
+        res.headers["Cache-Control"] = "no-cache"
+        return res
 
 
 def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, scan_on_start: bool = True) -> FastAPI:
@@ -62,6 +74,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.shuffle = bool(prefs.get("shuffle", False))  # stays on between runs
     player.crossfade = crossfade_pref(prefs)
     player.normalize = normalize_pref(prefs)
+    player.autoplay = bool(prefs.get("autoplay", True))
+    player.smart = bool(prefs.get("smart", False)) and player.shuffle
     player.resume_lookup = db.resume_point          # long tracks pick up where you left off
     player.on_resume_point = db.save_resume_point
     player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
@@ -81,6 +95,33 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             asyncio.get_running_loop().create_task(fetch())
 
     player.on_upcoming = warm_up
+    mixes = Mixes(db, yt, settings.data_dir)
+    finding: set[asyncio.Task] = set()  # keeps the look-ups below alive until they finish
+
+    def find_similar(use, tracks, count, seeds):
+        async def go():
+            try:
+                use(await mixes.similar_to(tracks, count, seeds))
+            except Exception as e:  # offline or YouTube said no: the queue just ends as it is
+                log.info("No similar songs: %s", e)
+        try:
+            task = asyncio.get_running_loop().create_task(go())
+        except RuntimeError:
+            return  # no event loop (scripts)
+        finding.add(task)
+        task.add_done_callback(finding.discard)
+
+    def autoplay(gen):
+        # Similar to the last few songs, not repeating anything already in the queue.
+        recent = player.queue[-3:]
+        find_similar(lambda found: player.extend_auto(found[:20], gen), recent, 40, 2)
+
+    def smart_shuffle(gen):
+        coming = player.queue[player.index:]
+        find_similar(lambda found: player.mix_in(found, gen), coming, min(25, max(1, len(coming) // 4)), 4)
+
+    player.on_autoplay = autoplay
+    player.on_smart = smart_shuffle
     player.is_liked = db.is_liked
 
     def warm_hint(t):
@@ -139,6 +180,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
                            "found": [{"title": r["title"], "artist": r["artist"], "kind": r["kind"], "id": r["browse_id"]} for r in found]})
     app.state.releases = Releases(db, yt, on_new=new_releases)
     app.state.alarm = Alarm(settings.data_dir, player, db)
+    app.state.mixes = mixes
     app.state.undo = UndoBook()
     app.state.syncer = Syncer(db, settings.data_dir, on_change=lambda: player._broadcast({"type": "synced"}))
 
@@ -162,6 +204,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     app.include_router(api.router)
     app.include_router(library.router)
+    app.include_router(discover.router)
     app.include_router(settings_routes.router)
     app.include_router(settings_routes.pair_router)
     app.include_router(update.router)
@@ -171,5 +214,5 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(spotify_routes.router)
     app.include_router(diagnostics_routes.router)
     app.include_router(stream.router)
-    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+    app.mount("/", WebFiles(directory=WEB_DIR, html=True), name="web")
     return app

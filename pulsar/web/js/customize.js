@@ -39,8 +39,11 @@ export async function page(main, alive, tabsHTML) {
     <h1 class="page-title">Settings</h1>
     ${tabsHTML}
     <section class="block">
-      <h2>Theme</h2>
-      <p>Pick a look for this device. Your phone and PC can each have their own. Themes you make or download show up on every device.</p>
+      <h2>Look like another app</h2>
+      <p>Changes the layout, not just the colors. Your phone and PC can each have their own. The paint button at the top right switches between them from any page.</p>
+      <div class="themes" id="app-grid"></div>
+      <h2>Color themes</h2>
+      <p>Themes you make or download show up on every device.</p>
       <div class="themes" id="theme-grid"></div>
       <div class="settings-row">
         <button class="ghost" id="edit-colors">Edit colors</button>
@@ -85,8 +88,10 @@ export async function page(main, alive, tabsHTML) {
 
 function drawGrid(main) {
   const current = look().theme;
-  const all = [...THEMES, ...savedThemes().map((t) => ({ id: `mine:${t.id}`, name: t.name, colors: t.colors, mine: t }))];
-  $("#theme-grid", main).innerHTML = all.map((t) => cardHTML(t, t.id === current, `data-id="${esc(t.id)}"`)).join("");
+  const all = [...THEMES.filter((t) => !t.app), ...savedThemes().map((t) => ({ id: `mine:${t.id}`, name: t.name, colors: t.colors, mine: t }))];
+  const draw = (list) => list.map((t) => cardHTML(t, t.id === current, `data-id="${esc(t.id)}"`)).join("");
+  $("#app-grid", main).innerHTML = draw(THEMES.filter((t) => t.app));
+  $("#theme-grid", main).innerHTML = draw(all);
   $("#share-theme", main).disabled = !themeOf().mine;
 }
 
@@ -117,14 +122,14 @@ async function saveAndUse(main, theme, { quiet = false } = {}) {
 
 function wire(main, alive) {
   // picking a theme
-  $("#theme-grid", main).addEventListener("click", (e) => {
+  $$("#app-grid, #theme-grid", main).forEach((grid) => grid.addEventListener("click", (e) => {
     const card = e.target.closest(".theme-card");
     if (!card) return;
     if (e.target.closest(".theme-more")) return themeMenu(main, card, e.target.closest(".theme-more"));
     setLook({ theme: card.dataset.id });
     closeEditor(main);
     drawGrid(main);
-  });
+  }));
   $("#edit-colors", main).addEventListener("click", () => openEditor(main));
   $("#share-theme", main).addEventListener("click", () => share(themeOf().mine));
   $("#reset-look", main).addEventListener("click", () => {

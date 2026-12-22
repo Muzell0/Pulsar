@@ -215,7 +215,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
 
 export function cardHTML(c, i) {
   // types: song, artist, album, playlist (YouTube), mine (a Pulsar playlist), folder
-  const href = { artist: `#/artist/${c.id}`, album: `#/album/${c.id}`, playlist: `#/ytplaylist/${c.id}`, mine: `#/playlist/${c.id}`, folder: `#/folder/${c.id}` }[c.type] ?? "";
+  const href = { artist: `#/artist/${c.id}`, album: `#/album/${c.id}`, playlist: `#/ytplaylist/${c.id}`, mine: `#/playlist/${c.id}`, mix: `#/mix/${c.id}`, folder: `#/folder/${c.id}` }[c.type] ?? "";
   const art = c.type === "folder" ? `<div class="cover folder"><svg><use href="#i-folder"/></svg></div>` : null;
   const play = c.type !== "artist" && c.type !== "folder" ? `<button class="big-play card-play" data-act="card-play" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : "";
   return `<div class="card" data-i="${i}"${href ? ` data-href="${esc(href)}"` : ""} tabindex="0" role="link" aria-label="${esc(c.title)}">

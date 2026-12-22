@@ -165,6 +165,41 @@ def card(item: dict, hint: str | None = None) -> dict | None:
     return None
 
 
+def genre_cards(page) -> list[dict]:
+    """Every playlist and album on a moods and genres page, in order, once each."""
+    out: dict[str, dict] = {}
+
+    def text(d) -> str:
+        return "".join(r.get("text", "") for r in (d or {}).get("runs") or [])
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+        elif isinstance(node, dict):
+            item = node.get("musicTwoRowItemRenderer")
+            if not isinstance(item, dict):
+                for x in node.values():
+                    walk(x)
+                return
+            browse = ((item.get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId") or ""
+            thumbs = (((item.get("thumbnailRenderer") or {}).get("musicThumbnailRenderer") or {}).get("thumbnail") or {}).get("thumbnails")
+            entry = {"title": text(item.get("title")), "thumbnails": thumbs}
+            if browse.startswith("VL"):
+                c = card({**entry, "playlistId": browse[2:], "description": text(item.get("subtitle"))})
+            elif browse.startswith("MPRE"):
+                c = card({**entry, "browseId": browse, "year": text(item.get("subtitle"))}, "album")
+                if c:
+                    c["year"] = None  # the subtitle says more than a year here
+            else:
+                return
+            if c and c["title"]:
+                out.setdefault(c["id"], c)
+
+    walk(page)
+    return list(out.values())
+
+
 def parse_youtube_url(url: str) -> tuple[str, str] | None:
     """('video', id) or ('playlist', id) for any YouTube / YouTube Music link."""
     from urllib.parse import parse_qs, urlparse
@@ -270,6 +305,19 @@ class YouTubeSource:
             if items:
                 out.append({"title": sec.get("title") or "", "items": items})
         return out
+
+    async def genres(self) -> list[dict]:
+        """Moods and genres, in YouTube Music's groups: [{"title", "items": [{"title", "id"}]}]."""
+        data = await self._call("Loading genres", self.ytm.get_mood_categories)
+        return [{"title": name, "items": [{"title": i["title"], "id": i["params"]} for i in items]}
+                for name, items in (data or {}).items() if items]
+
+    async def genre(self, params: str) -> list[dict]:
+        # Not ytmusicapi's get_mood_playlists: it gives up on the whole page when one item
+        # isn't a playlist (a song or an album can be on there too).
+        page = await self._call("Loading that genre", lambda: self.ytm._send_request(
+            "browse", {"browseId": "FEmusic_moods_and_genres_category", "params": params}))
+        return genre_cards(page)
 
     async def artist(self, channel_id: str) -> dict:
         a = await self._call("Loading that artist", self.ytm.get_artist, channel_id)

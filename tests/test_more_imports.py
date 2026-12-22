@@ -98,6 +98,6 @@ def test_app_designs_exist_everywhere():
     css = (ROOT / "pulsar/web/styles.css").read_text()
     js = (ROOT / "pulsar/web/js/theme.js").read_text()
     from pulsar.themes import BASES
-    for base in ("ytmusic", "soundcloud"):
+    for base in BASES:
         assert f':root[data-theme="{base}"]' in css and f'id: "{base}"' in js and base in BASES
     assert set(re.findall(r'\{ id: "(\w+)", name:', js.split("export const ACCENTS")[0])) == set(BASES)

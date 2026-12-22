@@ -12,6 +12,9 @@ import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
 import { tintOf } from "./tint.js";
+import * as nowlyrics from "./nowlyrics.js";
+import * as stage from "./stage.js";
+import "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
 if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
@@ -51,6 +54,15 @@ async function hideFromRadio(kind, key, label) {
   if (r) undoToast(`Radio won't play ${label} anymore`, r.undo);
 }
 
+// Thumbs down (the designs that have it): out of radio, and on to the next song.
+async function dislike() {
+  const t = state?.current;
+  if (!t) return;
+  await hideFromRadio("song", t.id, `${t.title} (${artists(t)})`);
+  controls.next();
+}
+$$(".dislike").forEach((b) => b.addEventListener("click", dislike));
+
 // next: right after the song playing (Play next), otherwise at the end of the queue.
 function enqueue(t, next = false) {
   if (!t) return;
@@ -66,11 +78,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
   const items = [
     { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
     { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
-    { text: "Add to playlist", icon: "i-library", sub: () => [
-      { text: "New playlist", icon: "i-plus", run: async () => { const id = await store.createPlaylist([t]); if (id) location.hash = `#/playlist/${id}`; } },
-      ...(store.summary.playlists.some((p) => p.origin !== "spotify-sync") ? [{ sep: true }] : []),
-      ...store.summary.playlists.filter((p) => p.origin !== "spotify-sync").map((p) => ({ text: p.name, run: () => store.addToPlaylist(p.id, [t]) })),
-    ] },
+    { text: "Add to playlist", icon: "i-library", sub: () => store.playlistMenu([t]) },
     { text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) },
     ...(t.source !== "local" ? [isSaved
       ? { text: "Remove download", icon: "i-down-done", run: () => store.removeDownload(t) }
@@ -97,6 +105,7 @@ views.init({
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
   crossfade: () => state?.crossfade ?? 0,
+  autoplay: () => state?.autoplay ?? true,
   normalize: () => state?.normalize ?? "normal",
   go: () => route(),
 });
@@ -107,6 +116,7 @@ function route() {
   const parts = hash.split("/");
   // Now playing (phones, narrow windows) opens over whatever page you were on; that page stays as it is.
   app.classList.toggle("now-open", parts[0] === "now");
+  if (parts[0] === "now" && state) followLyrics();
   if (parts[0] === "now") return;
   const tab = ["home", "search", "library", "settings"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
@@ -144,6 +154,7 @@ $("#top-search").addEventListener("submit", (e) => {
   clearTimeout(typeTimer);
   const q = searchInput.value.trim();
   if (/^(https?:\/\/|spotify:)/i.test(q)) return views.openLink(q);
+  views.rememberSearch(q);
   views.search(q, true);
 });
 
@@ -187,6 +198,31 @@ $("#np-close").addEventListener("click", () => {
     dy = Math.max(0, e.touches[0].clientY - startY);
     if (dy > 4) { np.classList.add("dragging-down"); np.style.transform = `translateY(${dy}px)`; }
   }, { passive: true });
+  // Swipe the cover sideways: next or previous song.
+  const orb = $("#orb");
+  let from = null, dx = 0;
+  orb.addEventListener("touchstart", (e) => { from = e.touches.length === 1 && state?.current ? [e.touches[0].clientX, e.touches[0].clientY] : null; dx = 0; }, { passive: true });
+  orb.addEventListener("touchmove", (e) => {
+    if (!from) return;
+    const x = e.touches[0].clientX - from[0], y = e.touches[0].clientY - from[1];
+    if (!dx && Math.abs(y) > Math.abs(x)) { if (Math.abs(y) > 8) from = null; return; }  // that's closing the player
+    if (Math.abs(x) < 8 && !dx) return;
+    dx = x;
+    startY = null;
+    np.classList.remove("dragging-down");
+    np.style.transform = "";
+    orb.style.transform = `translateX(${dx}px)`;
+  }, { passive: true });
+  const letGo = () => {
+    if (!from) return;
+    from = null;
+    orb.style.transform = "";
+    if (Math.abs(dx) > 70) dx < 0 ? controls.next() : post("/api/player/previous").catch(() => {});
+    dx = 0;
+  };
+  orb.addEventListener("touchend", letGo);
+  orb.addEventListener("touchcancel", letGo);
+
   const end = () => {
     if (startY === null) return;
     startY = null;
@@ -259,12 +295,14 @@ const controls = {
   play: () => setPlaying(!state?.playing),
   next: () => attempt(() => post("/api/player/next")),
   prev: () => attempt(() => post("/api/player/previous")),
+  // Off, shuffle, smart shuffle (similar songs mixed in), and off again.
   shuffle: async () => {
-    const on = !state?.shuffle;
-    if (state) { state.shuffle = on; drawShuffle(); }  // answers instantly; the server confirms
-    const r = await attempt(() => post("/api/player/shuffle", { on }));
-    if (r) toast(on ? "Shuffle on" : "Shuffle off. Back to the original order.");
-    else if (state) { state.shuffle = !on; drawShuffle(); }
+    const was = { shuffle: !!state?.shuffle, smart_shuffle: !!state?.smart_shuffle };
+    const now = !was.shuffle ? { shuffle: true, smart_shuffle: false } : { shuffle: !was.smart_shuffle, smart_shuffle: !was.smart_shuffle };
+    if (state) { Object.assign(state, now); drawShuffle(); }  // answers instantly; the server confirms
+    const r = await attempt(() => post("/api/player/shuffle", { on: now.shuffle, smart: now.smart_shuffle }));
+    if (r) toast(now.smart_shuffle ? "Smart shuffle: similar songs mixed in with yours" : now.shuffle ? "Shuffle on" : "Shuffle off. Back to the original order.");
+    else if (state) { Object.assign(state, was); drawShuffle(); }
   },
   sleep: (el) => sleepMenu(el),
   repeat: async () => {
@@ -279,6 +317,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ctl]");
   if (b && controls[b.dataset.ctl]) { e.preventDefault(); controls[b.dataset.ctl](b); }
 });
+$("#btn-stage").addEventListener("click", () => stage.toggle(() => stage.draw(state)));
 $("#btn-lyrics").addEventListener("click", (e) => {
   if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
 });
@@ -425,19 +464,22 @@ const QUEUE_BEHIND = 10, QUEUE_AHEAD = 150; // big queues only draw what's near 
 let drawnQueue = "";
 function renderQueue() {
   const s = state;
-  const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}`;
+  const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
   $("#q-clear").hidden = s.queue.length - Math.max(s.index, 0) < 2; // nothing after this song: nothing to clear
   $("#q-save").hidden = !s.queue.length;
   if (!s.queue.length) { queueEl.innerHTML = `<li class="q-empty">The queue is empty. Play something and it lands here.</li>`; return; }
-  const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>` : i === s.index + 1 ? `<li class="q-label">${s.shuffle ? "Next up, shuffled" : "Next up"}</li>` : "");
+  const why = (i) => s.suggested?.[s.queue[i]?.id];  // "auto" (autoplay) or "smart" (smart shuffle)
+  const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>`
+    : i > s.index && why(i) === "auto" && (i === s.index + 1 || why(i - 1) !== "auto") ? `<li class="q-label">Autoplay: similar songs</li>`
+    : i === s.index + 1 ? `<li class="q-label">${s.smart_shuffle ? "Next up, smart shuffle" : s.shuffle ? "Next up, shuffled" : "Next up"}</li>` : "");
   const from = Math.max(0, s.index - QUEUE_BEHIND), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
   const more = s.queue.length - to;
   queueEl.innerHTML = s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
       ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
-      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${esc(artists(t))}</div></div>
+      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${why(i) === "smart" ? '<i class="spark" title="Added by smart shuffle">✦</i>' : ""}<span>${esc(artists(t))}</span></div></div>
       <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
     </li>`).join("") + (more > 0 ? `<li class="q-empty">and ${more.toLocaleString()} more</li>` : "");
   const cur = queueEl.querySelector(".is-current");
@@ -481,6 +523,7 @@ function render(prev) {
     });
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
+    $$(".dislike").forEach((b) => (b.disabled = !t));
     $("#np-head-title").textContent = t ? (t.album || artists(t)) : "Now playing";
     document.title = t ? `${t.title} · Pulsar` : "Pulsar";
     views.highlight(t?.id);
@@ -506,14 +549,22 @@ function render(prev) {
 
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
+  stage.draw(s);
+  followLyrics();
+}
+
+// The lyrics card only looks songs up while something on screen shows it.
+function followLyrics() {
+  if (stage.isOpen() || $(".np").offsetParent !== null || app.classList.contains("now-open")) nowlyrics.load(state?.current);
 }
 
 function drawShuffle() {
-  const on = !!state?.shuffle;
+  const on = !!state?.shuffle, smart = on && !!state?.smart_shuffle;
   $$('[data-ctl="shuffle"]').forEach((b) => {
     b.setAttribute("aria-pressed", String(on));
-    b.setAttribute("aria-label", on ? "Shuffle is on. Turn it off" : "Turn on shuffle");
-    b.title = on ? "Shuffle: on" : "Shuffle: off";
+    b.classList.toggle("smart", smart);
+    b.setAttribute("aria-label", smart ? "Smart shuffle is on. Turn shuffle off" : on ? "Shuffle is on. Turn on smart shuffle" : "Turn on shuffle");
+    b.title = smart ? "Smart shuffle: on" : on ? "Shuffle: on" : "Shuffle: off";
   });
 }
 
@@ -539,6 +590,8 @@ setInterval(() => {
   for (const [input, label] of seekers) { input.value = pos; setFill(input); label.textContent = clock(pos); }
   $("#t-dur").textContent = $("#m-dur").textContent = clock(dur);
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
+  nowlyrics.tick(pos);
+  stage.tick(pos, dur);
   if (state.sleep) { drawSleep(); sleepFade(); }
 }, 250);
 
@@ -589,6 +642,8 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === " " && !e.target.closest("button, a, .row, .card")) { e.preventDefault(); controls.play(); }
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
+  else if (e.key === "f") stage.toggle(() => stage.draw(state));
+  else if (e.key === "Escape") stage.close();
   else if (e.key === "l") store.toggleLike(state?.current);
 });
 
@@ -599,10 +654,11 @@ function onEvent(msg) {
     if (msg.type === "hello") drawnQueue = "";
     if (!msg.state.queue) {
       // The server only sends the queue when it changed. If we somehow missed that, ask for it.
+      msg.state.suggested = prev?.suggested ?? {};
       if (prev && prev.queue_rev === msg.state.queue_rev) msg.state.queue = prev.queue;
       else {
         msg.state.queue = prev?.queue ?? [];
-        api("/api/player").then((full) => { if (full.queue_rev >= (state?.queue_rev ?? 0)) { state.queue = full.queue; state.queue_rev = full.queue_rev; drawnQueue = ""; renderQueue(); } }).catch(() => {});
+        api("/api/player").then((full) => { if (full.queue_rev >= (state?.queue_rev ?? 0)) { state.queue = full.queue; state.suggested = full.suggested; state.queue_rev = full.queue_rev; drawnQueue = ""; renderQueue(); } }).catch(() => {});
       }
     }
     state = msg.state;

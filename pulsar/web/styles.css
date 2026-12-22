@@ -2,7 +2,7 @@
 @font-face { font-family: "Instrument Sans"; src: url("fonts/instrument-sans.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: "Figtree"; src: url("fonts/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
 
-/* ===== Themes. Each is just colors and fonts; the layout is the same. =====
+/* ===== Themes: colors, fonts and shapes. The app designs also move things around (end of this file). =====
    --beam is the accent color (buttons, highlights). Settings > Appearance can
    swap the theme and override the accent per device. */
 :root, :root[data-theme="spotify"] {
@@ -50,12 +50,50 @@
 }
 :root[data-theme="soundcloud"] {   /* light pages, orange accent, dark header, like SoundCloud */
   --void: #f2f2f2; --night: #ffffff; --deep: #f2f2f2; --rise: #e6e6e6; --line: #e5e5e5;
-  --star: #333333; --haze: #8a8a8a; --beam: #ff5500; --on-beam: #ffffff; --heart: #ff5500;
+  --star: #333333; --haze: #757575; --beam: #ff5500; --on-beam: #ffffff; --heart: #ff5500;
   --display: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
   --body: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
   --display-weight: 700; --display-spacing: -0.015em;
   --art-radius: 0px; --beam-show: none; --hero-tint: #d9d9d9;
   --round: .35; color-scheme: light;
+}
+:root[data-theme="pandora"] {   /* deep blue, a wide Now playing */
+  --void: #081330; --night: #0d1b3e; --deep: #172a5a; --rise: #223770; --line: #223668;
+  --star: #ffffff; --haze: #a9b8dc; --beam: #00a0ee; --on-beam: #04122b; --heart: #00a0ee;
+  --display: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif; --body: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 700; --display-spacing: -0.015em;
+  --art-radius: 6px; --beam-show: none; --hero-tint: #1d4f9a;
+}
+:root[data-theme="applemusic"] {   /* light, the player along the top */
+  --void: #f5f5f7; --night: #ffffff; --deep: #f2f2f4; --rise: #e5e5e9; --line: #e2e2e6;
+  --star: #1d1d1f; --haze: #6e6e73; --beam: #fa2d48; --on-beam: #ffffff; --heart: #fa2d48;
+  --display: -apple-system, "Segoe UI", system-ui, Arial, sans-serif; --body: -apple-system, "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 700; --display-spacing: -0.02em;
+  --art-radius: 10px; --beam-show: none; --hero-tint: #d8d8de;
+  color-scheme: light;
+}
+:root[data-theme="tidal"] {   /* black, square, thin lines */
+  --void: #000000; --night: #000000; --deep: #1a1a1a; --rise: #262626; --line: #262626;
+  --star: #ffffff; --haze: #a6a6a6; --beam: #00ffff; --on-beam: #000000; --heart: #00ffff;
+  --display: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif; --body: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 700; --display-spacing: -0.02em;
+  --art-radius: 0px; --beam-show: none; --hero-tint: #2b2b2b;
+  --round: .2;
+}
+:root[data-theme="amazon"] {   /* dark, big covers, the progress line over the player */
+  --void: #000000; --night: #0b0f14; --deep: #182028; --rise: #232e38; --line: #1f2933;
+  --star: #ffffff; --haze: #a7b0b8; --beam: #25d1da; --on-beam: #00181a; --heart: #25d1da;
+  --display: "Figtree", "Segoe UI", system-ui, Arial, sans-serif; --body: "Figtree", "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 800; --display-spacing: -0.02em;
+  --art-radius: 8px; --beam-show: none; --hero-tint: #1f4450;
+}
+:root[data-theme="deezer"] {   /* near black, purple, very round */
+  --void: #0b0b0e; --night: #121216; --deep: #23232b; --rise: #2f2f3a; --line: #292932;
+  --star: #ffffff; --haze: #a9a9b8; --beam: #a238ff; --on-beam: #ffffff; --heart: #a238ff;
+  --display: "Figtree", "Segoe UI", system-ui, Arial, sans-serif; --body: "Figtree", "Segoe UI", system-ui, Arial, sans-serif;
+  --display-weight: 900; --display-spacing: -0.035em;
+  --art-radius: 22px; --beam-show: none; --hero-tint: #4a2170;
+  --round: 1.9;
 }
 :root {
   --gap: 8px;
@@ -930,3 +968,158 @@ dialog input:focus { border-color: var(--star); outline: none; }
 :root[data-theme="soundcloud"] .chip { background: #ffffff; border: 1px solid #e5e5e5; }
 :root[data-theme="soundcloud"] .chip[aria-pressed="true"], :root[data-theme="soundcloud"] .chip.on { border-color: var(--beam); color: var(--beam); background: #ffffff; }
 :root[data-theme="soundcloud"] .seek input[type="range"], :root[data-theme="soundcloud"] .bar input[type="range"] { accent-color: var(--beam); }
+
+/* What the designs move around. Phones keep the phone layout and take the colors and shapes. */
+.dislike, .as-thumb { display: none; }
+:root:is([data-theme="ytmusic"], [data-theme="pandora"]) :is(.as-thumb, .dislike) { display: grid; }
+:root:is([data-theme="ytmusic"], [data-theme="pandora"]) .as-heart { display: none; }
+:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) { --gap: 0px; }
+:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .app { padding: 0; }
+:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .panel { border-radius: 0; }
+:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) :is(.card:hover) { background: transparent; }
+
+/* Light designs: gray buttons, not the darkened white the dark ones use */
+:root[data-light] .round-btn { background: var(--deep); }
+:root[data-light] .top-search input::-webkit-search-cancel-button { filter: none; }
+
+/* Pandora: covers and stations big, thumbs up and down */
+:root[data-theme="pandora"] .card .cover { box-shadow: none; }
+:root[data-theme="pandora"] .bar { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--deep) 60%, transparent)); }
+
+/* Apple Music */
+:root[data-theme="applemusic"] .lib { background: var(--void); }
+:root[data-theme="applemusic"] .card .cover { box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
+:root[data-theme="applemusic"] .pill { background: var(--beam); color: var(--on-beam); }
+:root[data-theme="applemusic"] :is(.orb-art, .orb-blank, .hero .cover) { box-shadow: 0 8px 28px rgba(0, 0, 0, .18); }
+:root[data-theme="applemusic"] .shelf-more { color: var(--beam); }
+
+/* TIDAL */
+:root[data-theme="tidal"] .card .cover { box-shadow: none; }
+:root[data-theme="tidal"] .chip { border-radius: 2px; }
+:root[data-theme="tidal"] :is(.seg, .lib-title span) { letter-spacing: .01em; }
+
+/* Amazon Music */
+:root[data-theme="amazon"] .card .cover { box-shadow: none; }
+:root[data-theme="amazon"] .pill { background: var(--beam); color: var(--on-beam); }
+
+/* Deezer */
+:root[data-theme="deezer"] .pill { background: var(--beam); color: var(--on-beam); }
+:root[data-theme="deezer"] .card .cover { box-shadow: none; }
+
+@media (min-width: 721px) {
+  :root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .lib { border-right: 1px solid var(--line); }
+  :root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .np { border-left: 1px solid var(--line); }
+  :root:is([data-theme="tidal"], [data-theme="deezer"]) .bar { border-top: 1px solid var(--line); padding: 0 16px; background: var(--night); }
+
+  /* YouTube Music: controls at the left of the player, the song in the middle, progress along the top edge */
+  :root[data-theme="ytmusic"] .bar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  :root[data-theme="ytmusic"] .transport { order: -1; }
+  :root[data-theme="ytmusic"] .bar-track { justify-content: center; }
+  /* Amazon Music has the same line, with the song left and the buttons in the middle */
+  :root[data-theme="amazon"] .bar { background: var(--night); padding: 0 16px; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek { position: absolute; left: 0; right: 0; top: -8px; z-index: 6; width: auto; gap: 0; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span { position: absolute; top: 18px; width: auto; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span:first-child { left: 16px; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span:last-child { right: 16px; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar { --bar-gutter: 48px; padding: 0 calc(16px + var(--bar-gutter)); }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) #seek { --star: var(--beam); }
+
+  /* Amazon and Pandora: bigger covers on the shelves */
+  :root:is([data-theme="amazon"], [data-theme="pandora"]) .shelf { grid-auto-columns: minmax(190px, 230px); }
+  :root:is([data-theme="amazon"], [data-theme="pandora"]) .grid-cards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+
+  /* Apple Music: Your Library the full height of the window, the player across the top */
+  :root[data-theme="applemusic"] .app {
+    grid-template-rows: var(--bar-h) var(--top-h) minmax(0, 1fr);
+    grid-template-areas: "lib bar bar" "lib top top" "lib main np";
+  }
+  :root[data-theme="applemusic"] .app.np-off { grid-template-areas: "lib bar bar" "lib top top" "lib main main"; }
+  :root[data-theme="applemusic"] .bar { background: var(--void); border-bottom: 1px solid var(--line); grid-template-columns: auto minmax(0, 1fr) auto; padding: 0 16px; }
+  :root[data-theme="applemusic"] .transport { display: contents; }
+  :root[data-theme="applemusic"] .transport .buttons { order: -1; }
+  :root[data-theme="applemusic"] .bar-track { background: var(--night); border: 1px solid var(--line); border-radius: 6px; padding: 0 10px 0 0; height: 56px; width: 100%; max-width: 620px; justify-self: center; overflow: hidden; }
+  :root[data-theme="applemusic"] .bar-open { flex: 1; }
+  :root[data-theme="applemusic"] .bar-open img { border-radius: 0; }
+  :root[data-theme="applemusic"] .bar .seek { position: absolute; bottom: -8px; left: 0; right: 0; width: auto; z-index: 6; gap: 0; }
+  :root[data-theme="applemusic"] .bar .seek span { display: none; }
+  :root[data-theme="applemusic"] #seek { --star: var(--beam); }
+  :root[data-theme="applemusic"] .play-btn { background: none; color: var(--star); }
+  :root[data-theme="applemusic"] .play-btn svg { width: 26px; height: 26px; }
+  :root[data-theme="applemusic"] .resizer { grid-row: 3; }
+  :root[data-theme="applemusic"] .device-strip { bottom: 0; }
+  :root[data-theme="applemusic"] .toast { bottom: 24px; }
+  :root[data-theme="applemusic"] .pick-bar { bottom: 24px; }
+}
+@media (min-width: 1281px) { :root[data-theme="pandora"] .app { --np-d: 430px; } }
+@media (min-width: 721px) and (max-width: 1060px) {
+  :root[data-theme="applemusic"] .app, :root[data-theme="applemusic"] .app.np-off { grid-template-areas: "lib bar bar" "lib top top" "lib main main"; }
+  :root[data-theme="applemusic"] .app.now-open { grid-template-areas: "lib bar bar" "lib top top" "lib np np"; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar { --bar-gutter: 0px; }
+  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span { display: none; }
+}
+@media (max-width: 720px) { #bar-dislike { display: none !important; } }
+
+/* ============ smart shuffle, lyrics card, picked songs, recommendations, genres, full screen ============ */
+[data-ctl="shuffle"].smart::before { content: "\2726"; position: absolute; top: 1px; right: 3px; font-size: 10px; line-height: 1; color: var(--beam); }
+.spark { color: var(--beam); font-style: normal; flex: none; }
+.np-lyrics { display: block; padding: 14px 16px 16px; background: color-mix(in srgb, var(--song-tint, var(--hero-tint)) 45%, var(--deep)); transition: background .4s; }
+.np-lyrics h3 { font-size: 15px; margin: 0 0 8px; }
+.np-lines { min-height: 7.2em; }
+.np-lines p { margin: 0 0 4px; font-weight: 700; font-size: 18px; line-height: 1.35; color: color-mix(in srgb, var(--star) 45%, transparent); transition: color .2s; }
+.np-lines p.past { color: color-mix(in srgb, var(--star) 70%, transparent); }
+.np-lines p.now { color: var(--star); }
+
+.row.is-picked, .row.is-picked:hover { background: color-mix(in srgb, var(--beam) 22%, transparent); }
+.pick-bar { position: fixed; z-index: 15; left: 50%; bottom: calc(var(--bar-h) + 16px); translate: -50% 0; display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 18px; border-radius: 999px; background: var(--rise); color: var(--star); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); max-width: calc(96vw / var(--zoom)); }
+.pick-bar b { margin-right: 6px; white-space: nowrap; font-size: 14px; }
+
+.suggest { padding: 12px 24px 40px; }
+.suggest .shelf-title { margin: 10px 0 2px; }
+.suggest .fine { margin: 0 0 10px; }
+.suggest-row { display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin: 0 -10px; border-radius: calc(4px * var(--round)); }
+.suggest-row:hover { background: color-mix(in srgb, var(--star) 8%, transparent); }
+.suggest-song { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; }
+.suggest-song .r-main, .suggest-song .r-title { display: block; }
+
+.day .shelf-title { padding: 0 26px; margin: 18px 0 8px; }
+.recents { display: flex; flex-wrap: wrap; gap: 8px; }
+.recents .chip { padding-right: 6px; }
+.recent-x { display: grid; place-items: center; width: 22px; height: 22px; color: var(--haze); }
+.recent-x:hover { color: var(--star); }
+.recent-x svg { width: 12px; height: 12px; }
+.genres { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.genre { min-height: 92px; padding: 14px; border-radius: calc(8px * var(--round)); font: var(--display-weight) 18px/1.2 var(--display); letter-spacing: -.01em; color: #fff; background: linear-gradient(135deg, hsl(var(--hue) 60% 42%), hsl(calc(var(--hue) + 25) 62% 28%)); transition: filter .15s; }
+.genre:hover { filter: brightness(1.12); }
+
+.stage { position: fixed; inset: 0; z-index: 18; background: #000; color: #fff; --star: #fff; --void: #000; --haze: rgba(255, 255, 255, .72); display: flex; flex-direction: column; overflow: hidden; }
+.stage.idle { cursor: none; }
+.stage.idle :is(.stage-x, .buttons) { opacity: 0; }
+.stage :is(.stage-x, .buttons) { transition: opacity .4s; }
+.stage-back { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(60px) brightness(.42) saturate(1.3); }
+.stage-x { position: absolute; top: 20px; right: 20px; z-index: 1; width: 44px; height: 44px; }
+.stage-song { position: relative; flex: 1; min-height: 0; display: flex; align-items: flex-end; gap: clamp(20px, 4vw, 56px); padding: clamp(24px, 6vw, 90px) clamp(24px, 6vw, 90px) 28px; }
+.stage-art { width: min(42vh, 36vw); aspect-ratio: 1; object-fit: cover; border-radius: var(--art-radius); box-shadow: 0 20px 70px rgba(0, 0, 0, .55); flex: none; }
+.stage-text { min-width: 0; }
+.stage-text h2 { font: var(--display-weight) clamp(28px, 4.6vw, 76px)/1.08 var(--display); letter-spacing: var(--display-spacing); margin: 0 0 10px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.stage-artist { margin: 0; font-size: clamp(17px, 1.8vw, 28px); color: var(--haze); }
+.stage-line { margin: 26px 0 0; min-height: 1.4em; font-weight: 700; font-size: clamp(18px, 2vw, 32px); line-height: 1.35; }
+.stage-foot { position: relative; padding: 0 clamp(24px, 6vw, 90px) 34px; display: grid; gap: 14px; }
+.stage-foot .buttons { justify-content: center; gap: 24px; }
+.stage-foot .play-btn { width: 56px; height: 56px; background: #fff; color: #000; }
+.stage-foot .play-btn svg { width: 26px; height: 26px; }
+.stage-progress { display: flex; align-items: center; gap: 14px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--haze); }
+.stage-progress div { flex: 1; height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .28); overflow: hidden; }
+.stage-progress i { display: block; height: 100%; width: 0; background: #fff; }
+.stage-next { margin: 0; text-align: center; color: var(--haze); font-size: 14px; min-height: 1.4em; }
+@media (max-width: 720px) {
+  .pick-bar { bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .suggest { padding: 8px 14px 32px; }
+  .day .shelf-title { padding: 0 14px; }
+  .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .genre { min-height: 78px; font-size: 16px; }
+  .stage-song { flex-direction: column; align-items: flex-start; justify-content: flex-end; }
+  .stage-art { width: 78vw; }
+}
+#search-results :is(#recent-searches, #genres) .shelf-title { padding: 0; }
+.greeting-row .greeting { margin-right: auto; }
+@media (max-width: 720px) { .greeting-row .round-btn.only-phone { display: grid !important; flex: none; width: 38px; height: 38px; } }
