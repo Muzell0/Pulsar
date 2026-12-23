@@ -35,7 +35,10 @@ from typing import Callable
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
+from .circles import REACTIONS, TABLES, Circles, extras, said
 from .models import Track
+from .together import TABLES as MORE_TABLES
+from .together import Together
 
 log = logging.getLogger("pulsar.friends")
 
@@ -104,6 +107,7 @@ class FeedIn(BaseModel):
     at: float
     song: SongIn | None = None
     week: WeekIn | None = None
+    pick: dict | None = None      # their song of the day (circles.py)
 
 
 class MessageIn(BaseModel):
@@ -111,6 +115,8 @@ class MessageIn(BaseModel):
     at: float
     text: str = Field("", max_length=MAX_TEXT)
     song: SongIn | None = None
+    react: bool = False           # text is an emoji for the song
+    start: float | None = Field(None, ge=0, le=86400)  # listen from here
 
 
 def slim(t: Track | dict) -> dict:
@@ -221,11 +227,18 @@ class Friends:
         self._seen: dict[str, None] = {}            # the relay's ids of notes already read
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            self.me = {"name": str(raw["name"]), "share": raw["share"] is True, "since": float(raw.get("since") or 0),
+            self.me = {"name": str(raw["name"]), "share": raw["share"] is True, "since": float(raw.get("since") or 0), "signs": raw.get("signs") is True,
                        **{k: bytes.fromhex(raw[k]) for k in ("key", "inbox", "feed")}}
         except (OSError, ValueError, KeyError, TypeError):
             self.me = None
         self.keys = Keys(self.me["key"]) if self.me else None
+        self.circles = Circles(self)
+        self.together = Together(self)
+        if self.me and not self.me.get("signs"):  # from before groups: friends don't have our signature yet
+            self.me["signs"] = True
+            for f in self._all("friend"):
+                self._send(f["id"], self._hello())
+            self._save()
 
     # ---- you ----
     def _save(self) -> None:
@@ -246,7 +259,7 @@ class Friends:
             if not name:
                 raise FriendError("Friends need a name to see")
             try:
-                self.me = {"name": name.strip()[:40], "share": share is not False, "since": time.time(),
+                self.me = {"name": name.strip()[:40], "share": share is not False, "since": time.time(), "signs": True,
                            "key": os.urandom(32), "inbox": os.urandom(16), "feed": os.urandom(32)}
                 self.keys = Keys(self.me["key"])
             except ImportError:
@@ -268,7 +281,7 @@ class Friends:
     def turn_off(self) -> None:
         """Forget everyone and everything, and stop talking to the relay."""
         with self.db.conn() as c:
-            for table in ("friends", "messages", "outbox"):
+            for table in (*TABLES, *MORE_TABLES, "messages", "friends", "outbox"):
                 c.execute(f"DELETE FROM {table}")
         self.me = self.keys = None
         self._song = self._feed_due = None
@@ -286,7 +299,7 @@ class Friends:
             raise FriendError("Turn on friends first")
 
     def _hello(self) -> dict:
-        return {"k": "hello", "name": self.me["name"], "feed": self.me["feed"].hex()}
+        return {"k": "hello", "name": self.me["name"], "feed": self.me["feed"].hex(), "sign": self.circles.sign_public()}
 
     def _new_feed(self) -> None:
         self.me["feed"] = os.urandom(32)
@@ -358,6 +371,7 @@ class Friends:
             else:
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
         if f["state"] == "friend":
+            self.together.forget_friend(fid)
             self._send(fid, {"k": "bye"})
             self._new_feed()
             self._save()
@@ -371,34 +385,44 @@ class Friends:
             self._work.set()
 
     # ---- messages ----
-    def write(self, fid: str, text: str = "", track: Track | None = None) -> dict:
-        self._on()
+    def _checked(self, text: str, track: Track | None) -> tuple[str, dict | None]:
         text = text.strip()
-        if self._get(fid)["state"] != "friend":
-            raise FriendError("You can message them once they've said yes")
         if not text and not track:
             raise FriendError("Write something first")
         if len(text) > MAX_TEXT or len(text.encode()) > 1600:
             raise FriendError("That message is too long. Send it in two parts.")
+        return text, slim(track) if track else None
+
+    def write(self, fid: str, text: str = "", track: Track | None = None, react: bool = False, start: float | None = None) -> dict:
+        """react: `text` is an emoji for `track`. start: the second of `track` to listen from."""
+        self._on()
+        if self._get(fid)["state"] != "friend":
+            raise FriendError("You can message them once they've said yes")
+        if react and (text not in REACTIONS or not track):
+            raise FriendError("Pick one of the reactions")
+        text, song = self._checked(text, track)
+        extra = extras(react, start if track else None)
         mid, now = uuid.uuid4().hex, time.time()
-        song = slim(track) if track else None
         with self.db.conn() as c:
             c.execute("INSERT INTO messages (id, friend_id, mine, text, track, at, state) VALUES (?, ?, 1, ?, ?, ?, 'sending')",
                       (mid, fid, text, json.dumps(SongIn(**song).track()) if song else None, now))
-        self._send(fid, {"k": "msg", "id": mid, "at": now, "text": text, **({"song": song} if song else {})}, note_id=mid)
+            if extra:
+                c.execute("INSERT INTO message_extra (id, data) VALUES (?, ?)", (mid, json.dumps(extra)))
+        self._send(fid, {"k": "msg", "id": mid, "at": now, "text": text, **extra, **({"song": song} if song else {})}, note_id=mid)
         return self.messages(fid, limit=1)[0]
 
     def messages(self, fid: str, before: float | None = None, limit: int = 50) -> list[dict]:
         """Oldest first, the newest `limit` of them."""
         with self.db.conn() as c:
-            rows = c.execute("SELECT * FROM messages WHERE friend_id = ? AND at < ? ORDER BY at DESC, rowid DESC LIMIT ?",
+            rows = c.execute("SELECT m.*, x.data AS extra FROM messages m LEFT JOIN message_extra x ON x.id = m.id WHERE friend_id = ? AND at < ?"
+                             " ORDER BY at DESC, m.rowid DESC LIMIT ?",
                              (fid, before or 1e12, limit)).fetchall()
         return [self._message(r) for r in reversed(rows)]
 
     @staticmethod
     def _message(r) -> dict:
         return {"id": r["id"], "mine": bool(r["mine"]), "text": r["text"], "at": r["at"], "state": r["state"],
-                "track": json.loads(r["track"]) if r["track"] else None}
+                "track": json.loads(r["track"]) if r["track"] else None, **(json.loads(r["extra"]) if r["extra"] else {})}
 
     def read(self, fid: str) -> None:
         with self.db.conn() as c:
@@ -410,13 +434,13 @@ class Friends:
             return 0
         with self.db.conn() as c:
             return (c.execute("SELECT COUNT(*) FROM messages WHERE mine = 0 AND state = 'new'").fetchone()[0]
-                    + c.execute("SELECT COUNT(*) FROM friends WHERE state = 'wants'").fetchone()[0])
+                    + c.execute("SELECT COUNT(*) FROM friends WHERE state = 'wants'").fetchone()[0]) + self.circles.unread() + self.together.waiting()
 
     def status(self) -> dict:
         if not self.me:
             return {"on": False, "friends": [], "unread": 0}
         with self.db.conn() as c:
-            last = {r["friend_id"]: self._message(r) for r in c.execute("SELECT *, MAX(at) FROM messages GROUP BY friend_id")}
+            last = {r["friend_id"]: self._message(r) for r in c.execute("SELECT m.*, MAX(at), x.data AS extra FROM messages m LEFT JOIN message_extra x ON x.id = m.id GROUP BY friend_id")}
             new = dict(c.execute("SELECT friend_id, COUNT(*) FROM messages WHERE mine = 0 AND state = 'new' GROUP BY friend_id").fetchall())
         out, now = [], time.time()
         for f in self._all("friend", "wants", "asked"):
@@ -426,7 +450,8 @@ class Friends:
                         "live": bool(song and now < feed["at"] + min(song.get("duration") or 240, 7200)),
                         "week": feed.get("week"), "last": last.get(f["id"]), "unread": new.get(f["id"], 0)})
         return {"on": True, "name": self.me["name"], "share": self.me["share"], "connected": self.connected, "error": self.error,
-                "code": make_code(self.keys.public, self.me["inbox"], self.me["name"]), "friends": out, "unread": self.unread()}
+                "code": make_code(self.keys.public, self.me["inbox"], self.me["name"]), "friends": out, "unread": self.unread(),
+                "groups": self.circles.groups(), **self.together.status(), "reactions": REACTIONS}
 
     # ---- what you're playing ----
     def playing(self, track: Track) -> None:
@@ -442,7 +467,9 @@ class Friends:
         self._song = self._feed_due = None
 
     def _feed_note(self) -> dict:
-        note: dict = {"k": "feed", "at": self._song[1], "song": self._song[0]}
+        note: dict = {"k": "feed", "at": self._song[1], "song": self._song[0]} if self._song else {"k": "feed", "at": time.time()}
+        if pick := self.circles.my_pick():
+            note["pick"] = pick
         if time.time() - self._week_at > WEEK_EVERY:
             w = self.week()
             if w.get("minutes"):
@@ -512,19 +539,29 @@ class Friends:
                         c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
                     continue
                 where, text = topic(bytes.fromhex(f["inbox"])), self._ask_note(bytes.fromhex(f["inbox"]), fid)
+            elif fid.startswith("g:"):
+                try:
+                    secret = bytes.fromhex(self.circles.group(fid[2:])["key"])
+                except FriendError:
+                    with self.db.conn() as c:
+                        c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
+                    continue
+                where, text = topic(secret), lock(secret, note)
             else:
                 secret = self.keys.to(bytes.fromhex(fid))
                 where, text = topic(secret), lock(secret, note)
             if not await self._post(http, where, text):
                 return
             with self.db.conn() as c:
-                if note["k"] in ("bye", "ack"):  # nobody confirms these
+                if note["k"] in ("bye", "ack") or (fid.startswith("g:") and r["next_at"] > r["first_at"]):  # nobody confirms these
                     c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
                 else:
                     c.execute("UPDATE outbox SET next_at = ? WHERE id = ?", (time.time() + AGAIN_AFTER, r["id"]))
                 if note["k"] == "msg":
                     c.execute("UPDATE messages SET state = 'sent' WHERE id = ? AND state = 'sending'", (r["id"],))
-            if note["k"] == "msg":
+            if fid.startswith("g:"):
+                self.circles.sent(r["id"])
+            elif note["k"] == "msg":
                 self.tell({"type": "friends", "chat": fid})
         await self._send_feed(http)
 
@@ -533,16 +570,18 @@ class Friends:
         if self._feed_due is None or now < self._feed_due:
             return
         self._feed_days = [t for t in self._feed_days if now - t < 86400]
-        if not (self._song and self.me["share"] and self.allowed() and self._all("friend")) or len(self._feed_days) >= FEED_A_DAY:
+        if not ((self._song or self.circles.my_pick()) and self.me["share"] and self.allowed() and self._all("friend")) or len(self._feed_days) >= FEED_A_DAY:
             self._feed_due = None
             return
         note = await asyncio.to_thread(self._feed_note)
-        if self._song is None:  # went private meanwhile
+        if self._song is None and "song" in note:  # went private meanwhile
             return
         try:
             text = lock(self.me["feed"], note)
         except FriendError:  # long names: the song alone fits
             note.pop("week", None)
+            if len(json.dumps(note, ensure_ascii=False).encode()) > MAX_NOTE:
+                note.pop("pick", None)
             text = lock(self.me["feed"], note)
         if await self._post(http, topic(self.me["feed"]), text):
             self._feed_due, self._feed_at = None, now
@@ -558,12 +597,16 @@ class Friends:
             out[topic(self.keys.by(bytes.fromhex(f["id"])))] = ("notes", f["id"])
             if f["feed_key"] and f["state"] == "friend":
                 out[topic(bytes.fromhex(f["feed_key"]))] = ("feed", f["id"])
+        for key, gid in self.circles.addresses().items():
+            out[topic(key)] = ("group", gid)
         return out
 
     def receive(self, where: tuple[str, str], text: str) -> None:
         kind, fid = where
         if kind == "inbox":
             return self._asked(text)
+        if kind == "group":
+            return self.circles.receive(fid, text)
         try:
             f = self._get(fid)
         except FriendError:
@@ -582,6 +625,8 @@ class Friends:
             return
         elif k == "msg":
             self._message_from(f, note)
+        elif self.circles.note(f, note) or self.together.note(f, note):
+            pass
         elif k == "ack" and isinstance(note.get("ids"), list):
             ids = [str(i) for i in note["ids"][:50]]
             with self.db.conn() as c:
@@ -589,6 +634,7 @@ class Friends:
                 c.executemany("UPDATE messages SET state = 'delivered' WHERE id = ? AND friend_id = ? AND mine = 1", [(i, fid) for i in ids])
             self.tell({"type": "friends", "chat": fid})
         elif k == "bye":
+            self.together.forget_friend(fid)
             with self.db.conn() as c:
                 c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
@@ -640,6 +686,7 @@ class Friends:
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
             return
         changed = key != f["feed_key"]
+        self.circles.heard_hello(f["id"], note)
         self._set(f["id"], name=name, feed_key=key, state="friend", inbox=None, **({"feed": None, "feed_at": None} if changed else {}))
         if f["state"] == "asked":  # they said yes
             self._now_friends(f["id"], name)
@@ -662,8 +709,11 @@ class Friends:
         with self.db.conn() as c:
             new = c.execute("INSERT OR IGNORE INTO messages (id, friend_id, mine, text, track, at) VALUES (?, ?, 0, ?, ?, ?)",
                             (m.id, f["id"], text, json.dumps(track) if track else None, at)).rowcount
+            extra = extras(m.react and text in REACTIONS and bool(track), m.start if track else None)
+            if new and extra:
+                c.execute("INSERT OR IGNORE INTO message_extra (id, data) VALUES (?, ?)", (m.id, json.dumps(extra)))
         if new:
-            self.tell({"type": "friends", "chat": f["id"], "from": f["name"], "text": text or f"Sent {track['title']}"})
+            self.tell({"type": "friends", "chat": f["id"], "from": f["name"], "text": said(text, track, extra)})
 
     def _feed(self, f: dict, note: dict) -> None:
         try:
@@ -678,7 +728,9 @@ class Friends:
             week = {"start": d.week.start, "minutes": d.week.minutes,
                     "songs": [{**s.track(), "plays": s.plays} for s in d.week.songs],
                     "artists": [{**a.model_dump(), "cover": a.cover if a.cover and COVER.match(a.cover) else None} for a in d.week.artists]}
-        new = {"at": min(d.at, time.time()), "song": d.song.track() if d.song else None, "week": week or old.get("week")}
+        new = {"at": min(d.at, time.time()) if d.song else old.get("at"), "song": d.song.track() if d.song else old.get("song"), "week": week or old.get("week")}
+        if d.pick:
+            self.circles.picked(f, d.pick)
         self._set(f["id"], feed=json.dumps(new), feed_at=d.at)
         self.tell({"type": "friends"})
 
@@ -731,6 +783,7 @@ class Friends:
             while True:
                 try:
                     if self.me and self.allowed():
+                        await asyncio.to_thread(self.together.tick)
                         await self.send_waiting(http)
                 except Exception:
                     log.exception("Friends: sending failed")

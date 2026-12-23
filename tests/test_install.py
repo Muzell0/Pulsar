@@ -49,3 +49,22 @@ def test_update_survives_whisper_failing(tmp_path, monkeypatch):
         raise AssertionError("the main packages failing should still stop the update")
     except up.UpdateError as e:
         assert "ResolutionImpossible" in str(e)
+
+
+def test_mac_and_linux():
+    sh = (ROOT / "install.sh").read_text()
+    assert "(3, 11) <= sys.version_info[:2] <= (3, 14)" in sh and "sudo " not in sh.replace('say "', "").split("sudo apt install python3-venv")[0]
+    assert "requirements-desktop.txt" in sh and "requirements-whisper.txt" in sh and "pull --ff-only" in sh
+    assert subprocess.run(["sh", "-n", str(ROOT / "install.sh")]).returncode == 0 if sys.platform != "win32" else True
+    readme = (ROOT / "README.md").read_text()
+    assert "raw.githubusercontent.com/Muzell0/Pulsar/main/install.sh | sh" in readme
+
+
+def test_quitting_from_outside(client):
+    assert client.post("/api/pc/quit").status_code == 409  # started in a terminal
+    said = []
+    client.app.state.quit = lambda: said.append(1)
+    assert client.post("/api/pc/quit").status_code == 200
+    import time
+    time.sleep(.6)
+    assert said == [1]

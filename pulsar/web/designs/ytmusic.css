@@ -148,7 +148,7 @@
   :root[data-theme="ytmusic"] .top-left { width: auto; }
   :root[data-theme="ytmusic"] #btn-np { display: grid; }
   :root[data-theme="ytmusic"] .bar { grid-template-columns: auto minmax(0, 1fr) auto; }
-  :root[data-theme="ytmusic"] :is(#btn-stage, #btn-sleep) { display: none; }
+  :root[data-theme="ytmusic"] :is(#btn-stage, #btn-mini, #btn-sleep) { display: none; }
   :root[data-theme="ytmusic"] .np-scroll { padding: 32px 24px 0; column-gap: 24px; }
 }
 

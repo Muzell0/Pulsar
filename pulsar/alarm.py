@@ -23,7 +23,7 @@ TICK = 15                # seconds between looks at the clock
 GRACE = 10 * 60          # an alarm missed by up to this long (PC was asleep) still goes off
 START_VOLUME = 0.05
 RISE_STEPS = 24
-DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2}
+DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -45,6 +45,12 @@ def clean(raw: dict | None) -> dict:
         out["rise_minutes"] = min(30.0, max(0.0, float(a.get("rise_minutes"))))
     except (TypeError, ValueError):
         pass
+    try:
+        out["snooze_minutes"] = min(60, max(1, int(a.get("snooze_minutes"))))
+    except (TypeError, ValueError):
+        pass
+    by = a.get("by_day") if isinstance(a.get("by_day"), dict) else {}
+    out["by_day"] = {d: s for d, s in by.items() if d in "0123456" and len(d) == 1 and isinstance(s, str) and (s == "liked" or s.startswith("playlist:"))}
     if "last_fired" in a and isinstance(a["last_fired"], str):
         out["last_fired"] = a["last_fired"]
     return out
@@ -83,6 +89,8 @@ class Alarm:
         self.clock = clock
         self.settings = self.load()
         self._rise: asyncio.Task | None = None
+        self.ringing: dt.datetime | None = None        # since when
+        self.again_at: dt.datetime | None = None       # snoozed until
 
     def load(self) -> dict:
         try:
@@ -105,10 +113,37 @@ class Alarm:
     def status(self) -> dict:
         nxt = next_time(self.settings, self.clock())
         return {**{k: v for k, v in self.settings.items() if k != "last_fired"},
-                "next": nxt.isoformat(timespec="minutes") if nxt else None}
+                "next": nxt.isoformat(timespec="minutes") if nxt else None, "ringing": bool(self.ringing),
+                "again_at": self.again_at.isoformat(timespec="minutes") if self.again_at else None}
+
+    def _tell(self) -> None:
+        self.player._broadcast({"type": "alarm", "ringing": bool(self.ringing), "snooze": self.settings["snooze_minutes"],
+                                "again_at": self.again_at.isoformat(timespec="minutes") if self.again_at else None})
+
+    def snooze(self) -> bool:
+        if not self.ringing:
+            return False
+        self._hush()
+        self.player.pause()
+        self.ringing, self.again_at = None, self.clock() + dt.timedelta(minutes=self.settings["snooze_minutes"])
+        self._tell()
+        return True
+
+    def done(self) -> None:
+        """You're up: the volume goes to where it was heading and nothing goes off again today."""
+        rising = self._rise and not self._rise.done()
+        self._hush()
+        if self.ringing and rising:
+            self.player.set_volume(self.settings["volume"])
+        self.ringing = self.again_at = None
+        self._tell()
+
+    def _hush(self) -> None:
+        if self._rise and not self._rise.done():
+            self._rise.cancel()
 
     def tracks(self) -> list:
-        src = self.settings["source"]
+        src = self.settings["by_day"].get(str(self.clock().weekday())) or self.settings["source"]
         if src.startswith("playlist:"):
             p = self.db.playlist(src.split(":", 1)[1])
             return list(p["tracks"]) if p else []
@@ -120,6 +155,7 @@ class Alarm:
         if not test:
             self.settings["last_fired"] = self.clock().date().isoformat()
             self.save({})
+        self.again_at = None
         tracks = self.tracks()
         if not tracks:
             log.info("Alarm: nothing to play")
@@ -134,6 +170,8 @@ class Alarm:
         random.shuffle(tracks)
         self.player.play(tracks, start=0)
         log.info("Alarm: playing %d songs", len(tracks))
+        self.ringing = self.clock()
+        self._tell()
         if rise > 0:
             if self._rise and not self._rise.done():
                 self._rise.cancel()
@@ -152,6 +190,10 @@ class Alarm:
             try:
                 if due(self.settings, self.clock()):
                     await self.fire()
+                elif self.again_at and self.clock() >= self.again_at:
+                    await self.fire(test=True)
+                elif self.ringing and self.clock() - self.ringing > dt.timedelta(minutes=30):
+                    self.done()  # nobody's asking anymore
             except Exception as e:
                 log.warning("Alarm check failed: %s", e)
             await asyncio.sleep(TICK)

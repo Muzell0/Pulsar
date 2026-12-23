@@ -50,6 +50,7 @@ class Downloads:
         self._inflight: dict[str, asyncio.Task] = {}
         self.active: dict[str, float] = {}  # track id -> progress 0..1, for the UI
         self._small: set[str] = set()  # songs to get as smaller files (Settings > Downloads)
+        self.podcasts = lambda: None  # app.py: the profile's Podcasts
         self._growing: dict[str, str] = {}  # track id -> file being written right now (YouTube only)
 
     def path_for(self, track_id: str) -> str | None:
@@ -81,7 +82,7 @@ class Downloads:
         """Begin downloading (or join the download already running). Doesn't wait."""
         task = self._inflight.get(track.id)
         if task is None:
-            task = asyncio.create_task(asyncio.to_thread(self._download_blocking, track))
+            task = asyncio.create_task(self._episode(track) if track.id.startswith("pod:") else self._plugin(track) if track.id.startswith("plug:") else asyncio.to_thread(self._download_blocking, track))
             self._inflight[track.id] = task
 
             def done(t: asyncio.Task, tid: str = track.id) -> None:
@@ -118,6 +119,23 @@ class Downloads:
                 return self.db.pin_download(track_id, False)
         self.db.forget_download(track_id)
         return True
+
+    async def _episode(self, track: Track) -> tuple[str, int]:
+        """Podcasts come straight from the show's own site (podcasts.py)."""
+        from .podcasts import PodcastError
+        try:
+            path = await self.podcasts().download(track.id, self.folder, lambda x: self.active.__setitem__(track.id, x))
+        except PodcastError as e:
+            raise DownloadError(str(e)) from e
+        return str(path), path.stat().st_size
+
+    async def _plugin(self, track: Track) -> tuple[str, int]:
+        from .plugins import PluginError
+        try:
+            path = await self.plugins().download(track.id, self.folder)
+        except PluginError as e:
+            raise DownloadError(str(e)) from e
+        return str(path), path.stat().st_size
 
     def _download_blocking(self, track: Track) -> tuple[str, int]:
         import yt_dlp

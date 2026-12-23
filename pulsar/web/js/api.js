@@ -1,5 +1,7 @@
 // Talking to the Pulsar server: JSON calls, the live event stream, auth.
 
+import { tidyIn, tidyOut } from "./titles.js";
+
 const TOKEN_KEY = "pulsar.token";
 const CLIENT_KEY = "pulsar.client";
 const NAME_KEY = "pulsar.deviceName";
@@ -27,8 +29,12 @@ export const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
 })();
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
 
+/** ?preview: Home drawn small to show a design. It watches and never plays (dress.js). */
+export const preview = new URLSearchParams(location.search).get("preview");
+
 // One id per tab (sessionStorage survives reloads but not duplicating the tab state across tabs).
 export const clientId = (() => {
+  if (preview) return `preview-${Math.random().toString(36).slice(2)}`;  // not this tab's: that one may be the speaker
   let id = sessionStorage.getItem(CLIENT_KEY);
   if (!id) {
     id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
@@ -65,7 +71,7 @@ export async function api(path, { method = "GET", body, form } = {}) {
   const token = getToken();
   if (token) headers["X-Pulsar-Token"] = token;
   if (!form && method !== "GET") headers["Content-Type"] = "application/json";
-  const payload = form ?? (body === undefined ? undefined : JSON.stringify(body));
+  const payload = form ?? (body === undefined ? undefined : JSON.stringify(body, tidyOut));
   const res = await fetch(path, { method, headers, body: payload });
   if (res.status === 401) {
     window.dispatchEvent(new Event("pulsar:locked"));
@@ -76,7 +82,7 @@ export async function api(path, { method = "GET", body, form } = {}) {
     const detail = typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
     throw new ApiError(detail);
   }
-  return data;
+  return tidyIn(data);
 }
 
 export const post = (path, body) => api(path, { method: "POST", body });
@@ -93,8 +99,9 @@ export function connectEvents(onMessage, onStatus) {
   const params = new URLSearchParams({ client: clientId, name: deviceName });
   const t = getToken();
   if (t) params.set("token", t);
+  if (preview) params.set("watch", "1");
   const es = new EventSource(`/api/events?${params}`);
-  es.onmessage = (e) => onMessage(JSON.parse(e.data));
+  es.onmessage = (e) => onMessage(tidyIn(JSON.parse(e.data)));
   es.onopen = () => onStatus?.(true);
   es.onerror = () => onStatus?.(false);
   return es;

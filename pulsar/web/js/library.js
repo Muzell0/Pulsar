@@ -7,6 +7,9 @@ import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMen
 import * as store from "./store.js";
 import * as offline from "./offline.js";
 import * as platforms from "./platforms.js";
+import * as marks from "./marks.js";
+import * as tidy from "./tidy.js";
+import { saveRow } from "./phone.js";
 
 // ---------- shared view settings (remembered per device) ----------
 const SORTS = [
@@ -77,6 +80,9 @@ export function allItems() {
     { key: "liked", kind: "special", href: "#/liked", name: "Liked Songs", cover: coverHTML(null, { kind: "liked" }), sub: plural(s.liked ?? 0, "song"), order: -3 },
     { key: "downloads", kind: "special", href: "#/downloads", name: "Downloads", cover: coverHTML(null, { kind: "saved" }), sub: plural(s.downloads ?? 0, "song"), order: -2 },
     ...(s.local ? [{ key: "local", kind: "special", href: "#/local", name: "Local files", cover: coverHTML(null, { kind: "local" }), sub: plural(s.local, "song"), order: -1 }] : []),
+    ...["podcasts", "books"].filter((k) => s[k]).map((k) => ({ key: k, kind: "special", href: `#/${k}`, name: k === "books" ? "Audiobooks" : "Podcasts", cover: coverHTML(null, { kind: k }), sub: plural(s[k], k === "books" ? "book" : "show"), order: -1 })),
+    ...(s.marked ? [{ key: "marks", kind: "special", href: "#/tags", name: "Tags and stars", cover: coverHTML(null, { kind: "marks" }), sub: plural(s.marked, "song"), order: -1 }] : []),
+    ...(s.smart ?? []).map((x) => ({ key: `smart:${x.id}`, kind: "smart", id: x.id, href: `#/smart/${x.id}`, name: x.name, cover: coverHTML(null, { kind: "smart" }), sub: "Smart playlist", created: x.made_at })),
     ...(saved.length ? [{ key: "saved", kind: "saved", href: "#/saved", name: "Saved playlists", cover: savedCover(), sub: `${plural(saved.length, "playlist")} from other people`, order: 0 }] : []),
     ...folders.map((f) => ({
       key: `folder:${f.id}`, kind: "folder", id: f.id, href: `#/folder/${f.id}`, name: f.name, cover: folderCover(),
@@ -208,7 +214,8 @@ async function playItem(it, queue = false) {
       return;
     }
     tracks = p?.tracks ?? [];
-  } else if (it.key === "liked") tracks = (await attempt(() => api("/api/likes")))?.tracks ?? [];
+  } else if (it.kind === "smart") tracks = (await attempt(() => api(`/api/smart/${it.id}`)))?.tracks ?? [];
+  else if (it.key === "liked") tracks = (await attempt(() => api("/api/likes")))?.tracks ?? [];
   else if (it.key === "downloads") tracks = (await attempt(() => api("/api/downloads")))?.tracks ?? [];
   if (!tracks.length) return toast("Nothing to play in there yet");
   store.absorb(tracks);
@@ -230,7 +237,11 @@ const keepItem = (it) => ({
 export function itemMenu(it) {
   const pin = pinItems(it);
   if (it.kind === "special" || it.kind === "saved") {
-    return [...(it.kind === "special" && it.key !== "local" ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...pin];
+    return [...(it.kind === "special" && !["local", "marks", "podcasts", "books"].includes(it.key) ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...saveRow(it.key, it.name), ...pin];
+  }
+  if (it.kind === "smart") {
+    return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...saveRow(it.key, it.name), ...pin,
+      { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => tidy.deleteSmart(it.id, it.name) }];
   }
   if (it.kind === "artist") {
     return [
@@ -269,6 +280,7 @@ export function itemMenu(it) {
     { text: "Play", icon: "i-play", run: () => playItem(it) },
     { text: "Add to queue", run: () => playItem(it, true) },
     keepItem(it),
+    ...saveRow(it.key, it.name),
     ...pin,
     { text: "Move to folder", icon: "i-folder", sub: () => moveMenu(it) },
     ...(it.editable ? [
@@ -281,11 +293,11 @@ export function itemMenu(it) {
     ...(it.editable ? [
       { sep: true },
       { text: "Delete playlist", icon: "i-x", run: async () => {
-        if (!await confirmBox(`Delete ${it.name}?`, offline.isOn(it.key) ? "This removes the playlist from Pulsar, and the songs it kept downloaded on this PC." : "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
+        if (!await confirmBox(`Delete ${it.name}?`, offline.isOn(it.key) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded.")) return;
         if (await attempt(() => api(`/api/playlists/${it.id}`, { method: "DELETE" }))) {
           store.refreshLibrary();
           if (location.hash === it.href) location.hash = "#/library";
-          toast(`Deleted ${it.name}`);
+          marks.deleted(it.id, it.name);
         }
       } },
     ] : []),
@@ -321,7 +333,12 @@ export function createMenu(anchor, parent = null) {
       if (parent) { await api(`/api/playlists/${id}/folder`, { method: "PUT", body: { folder_id: parent } }); store.refreshLibrary(); }
       location.hash = `#/playlist/${id}`;
     } },
+    { text: "Smart playlist", icon: "i-tune", run: () => tidy.editRules() },
     { text: "Folder", icon: "i-folder", run: () => newFolder(parent) },
+    { sep: true },
+    { text: "Tags and stars", icon: "i-tag", run: () => (location.hash = "#/tags") },
+    { text: "Tidy up", icon: "i-library", run: () => (location.hash = "#/tidy") },
+    { text: "Trash", icon: "i-trash", run: () => (location.hash = "#/trash") },
   ]);
 }
 

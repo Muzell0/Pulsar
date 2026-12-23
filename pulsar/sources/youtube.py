@@ -58,6 +58,7 @@ class ResolvedStream:
     headers: dict[str, str]
     mime: str
     expires_at: float
+    format: dict = field(default_factory=dict)  # {"codec", "kbps", "hz"}, as far as YouTube says
     warnings: list[str] = field(default_factory=list)  # what yt-dlp complained about, for troubleshooting
 
 
@@ -111,6 +112,15 @@ def _seconds(item: dict) -> float | None:
             return None
         total = total * 60 + int(part)
     return float(total)
+
+
+def view_count(text) -> int | None:
+    """"1.6B views" as a number."""
+    m = re.match(r"\s*([\d.,]+)\s*([KMB]?)", str(text or ""), re.I)
+    try:
+        return int(float(m.group(1).replace(",", "")) * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m.group(2).upper()]) if m else None
+    except ValueError:
+        return None
 
 
 def to_track(item: dict, fallback_cover: list | None = None) -> Track | None:
@@ -229,6 +239,7 @@ def parse_youtube_url(url: str) -> tuple[str, str] | None:
 
 class YouTubeSource:
     def __init__(self, quality: str = "compat"):
+        self.views: dict[str, int] = {}  # song id -> how often it was played on YouTube, as radio found it
         self._videos: dict[str, str | None] = {}  # song id -> music video id (None = has none)
         self.format = FORMATS.get(quality, FORMATS["compat"])
         self._ytm = None
@@ -237,6 +248,7 @@ class YouTubeSource:
         # Set when YouTube refuses Pulsar's own audio requests: songs then go
         # through yt-dlp's downloader (into the cache) instead, for this session.
         self.download_mode = False
+        self.health = None  # told how each song went (health.py)
 
     # ---- search ----------------------------------------------------------
     @property
@@ -256,6 +268,17 @@ class YouTubeSource:
             raise SourceError(f"Search failed: {_short(e)}.") from e
         return [t for t in (to_track(i) for i in items) if t][:limit]
 
+    async def find_album(self, title: str, artist: str) -> str | None:
+        """The browse id of an album or single, by name."""
+        from ..importers import _norm
+        items = await self._call("Looking for that album", lambda: self.ytm.search(f"{title} {artist}".strip(), filter="albums", limit=10))
+        for i in items:
+            by = " ".join(_norm(a.get("name") or "") for a in i.get("artists") or [])
+            lead = _norm(artist).split(" ")[0] if artist else ""
+            if i.get("browseId") and _norm(i.get("title") or "") == _norm(title) and lead in by:
+                return i["browseId"]
+        return None
+
     async def radio(self, track_id: str, limit: int = 25) -> list[Track]:
         """Endless-radio style 'up next' list seeded from one song."""
         vid = _yt_id(track_id)
@@ -264,6 +287,9 @@ class YouTubeSource:
         except Exception as e:
             log.warning("Radio failed: %s", e)
             raise SourceError(f"Couldn't start a radio from that song: {_short(e)}.") from e
+        for i in data.get("tracks", []):  # how popular each one is, for Tune the radio
+            if (n := view_count(i.get("views"))) and i.get("videoId"):
+                self.views[f"yt:{i['videoId']}"] = n
         tracks = [t for t in (to_track(i) for i in data.get("tracks", [])) if t]
         return [t for t in tracks if t.id != track_id]
 
@@ -400,9 +426,15 @@ class YouTubeSource:
             self._inflight[track_id] = task
         try:
             stream = await task
+        except SourceError as e:
+            if self.health:
+                self.health.note("bad", str(e.__cause__ or e))
+            raise
         finally:
             self._inflight.pop(track_id, None)
         self._cache[track_id] = stream
+        if self.health:
+            self.health.heard(stream.warnings)
         return stream
 
     def prefetch(self, track_id: str) -> None:
@@ -452,4 +484,5 @@ class YouTubeSource:
             expires_at = min(expires_at, int(exp[0]) - EXPIRY_MARGIN)
 
         return ResolvedStream(url=url, headers=dict(info.get("http_headers") or {}), mime=mime,
-                              expires_at=expires_at, warnings=collect.warnings)
+                              expires_at=expires_at, warnings=collect.warnings,
+                              format={"codec": info.get("acodec"), "kbps": info.get("abr"), "hz": info.get("asr")})

@@ -1,6 +1,8 @@
 // "Playing on ...": where the music is, and controlling it from here. Every open Pulsar controls the
 // same player, so the buttons, the volume and the queue act on whichever device is making the sound.
 
+import * as around from "./around.js";
+import * as speakers from "./speakers.js";
 import { $, esc, artists, art, toast } from "./ui.js";
 
 let kit;  // { state, clientId, playOn, setVolume, canSetVolume, control } from main.js
@@ -34,19 +36,24 @@ function draw() {
     ${out && (away || kit.canSetVolume) ? `<label class="connect-vol"><svg aria-hidden="true"><use href="#i-volume"/></svg><input type="range" min="0" max="1" step="0.01" value="${s.volume}" style="--fill:${s.volume * 100}%" aria-label="Volume on ${away ? esc(away.name) : "this device"}"></label>` : ""}
     ${others.length ? `<h3>${out || away ? "Move it to" : "Play on"}</h3>${others.map((c) => `<button class="connect-row" data-device="${esc(c.id)}"><svg aria-hidden="true"><use href="#${icon(c.name)}"/></svg><span>${c.id === kit.clientId ? "This device" : esc(c.name)}</span></button>`).join("")}`
       : `<p class="fine">Open Pulsar on your phone or another PC and it shows up here.</p>`}
+    ${around.rows()}
+    ${out && !away ? speakers.rows() : ""}
     ${next.length ? `<h3>Next up <a href="#/now" data-close>Open the queue</a></h3>${next.map((q) => `<div class="connect-next"><b>${esc(q.title)}</b><small>${esc(artists(q))}</small></div>`).join("")}` : ""}`;
 }
 
+export const redraw = () => { if (box.open) draw(); };
 export function open() {
   box.dataset.style = matchMedia("(min-width: 721px)").matches ? "corner" : "sheet";
   draw();
-  if (!box.open) box.showModal();
+  if (!box.open) { box.showModal(); around.opened(redraw); }
 }
 
 export function init(k) {
   kit = k;
-  box.addEventListener("click", (e) => {
+  box.addEventListener("click", async (e) => {
     const b = e.target.closest("button");
+    if (b?.matches("[data-cast],[data-cast-look],[data-cast-add]")) { if (await around.click(b) === true) box.close(); return; }
+    if (b?.dataset.speakers !== undefined || b?.dataset.speaker !== undefined) return void speakers.click(b);
     if (b?.dataset.do) return void kit.control(b.dataset.do);
     if (b?.dataset.device) { kit.playOn(b.dataset.device); return box.close(); }
     if (e.target === box || e.target.closest("[data-close]")) box.close();

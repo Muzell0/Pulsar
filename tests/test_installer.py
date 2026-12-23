@@ -164,7 +164,8 @@ def test_installer_and_workflow_fit_together():
     wf = (ROOT / ".github" / "workflows" / "setup.yml").read_text()
     assert "installer/build.ps1 -Ci" in wf and "dist/Pulsar-Setup.exe dist/latest.json" in wf
     assert "gh release delete latest --yes --cleanup-tag" in wf and "--prerelease" in wf
-    assert "actions/upload-artifact" not in wf and "secrets." not in wf and "tags:" not in wf
+    assert "actions/upload-artifact" not in wf and "tags:" not in wf
+    assert wf.count("secrets.") == 3 and "if: env.SIGN_ACCOUNT != '' && github.ref" in wf  # signing: only with your own Azure account, only on main
     assert not (ROOT / ".github" / "workflows" / "release.yml").exists()
     ps = (ROOT / "installer" / "build.ps1").read_text()
     assert "pulsar.iss" in ps and "--latest dist\\Pulsar-Setup.exe" in ps

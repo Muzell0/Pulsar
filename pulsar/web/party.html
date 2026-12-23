@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b10">
+  <title>Party on Pulsar</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="party.css">
+  <script type="module" src="js/party.js"></script>
+</head>
+<body>
+  <div class="glow" aria-hidden="true"><img hidden alt=""></div>
+  <form id="join" hidden>
+    <h1>Pick the music</h1>
+    <p>Add songs and vote on what plays next. What should everyone call you?</p>
+    <input name="name" maxlength="24" required autocomplete="given-name" placeholder="Your name" aria-label="Your name">
+    <button class="main">Join the party</button>
+  </form>
+  <main id="room" hidden>
+    <header id="now"></header>
+    <form id="find" role="search"><input type="search" name="q" maxlength="100" autocomplete="off" enterkeyhint="search" placeholder="Search for a song" aria-label="Search for a song"></form>
+    <section id="found" aria-live="polite"></section>
+    <h2>Up next</h2>
+    <section id="next"></section>
+  </main>
+  <p id="over" hidden></p>
+  <div id="say" role="status"></div>
+</body>
+</html>

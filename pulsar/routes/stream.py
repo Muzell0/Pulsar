@@ -18,9 +18,11 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from .. import pc, webfetch
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
 from ..models import Track, source_of
+from ..plugins import PluginError
 from ..sources import local
 from ..sources.youtube import SourceError
 
@@ -46,9 +48,19 @@ async def stream(track_id: str, request: Request):
         return FileResponse(saved, media_type=cache_mime(saved))
 
     if track_id.startswith("yt:"):
-        if getattr(app.youtube, "download_mode", False):
-            return await _via_download(request, track_id)
-        return await _proxy_youtube(request, track_id)
+        other = app.tidy.standing.get(track_id)
+        if not other:
+            try:
+                return await _youtube(request, track_id)
+            except HTTPException as e:
+                if e.status_code != 502:
+                    raise
+                t = _known_track(app, track_id)
+                app.tidy.note_dead(track_id, str(e.detail))
+                other = await app.tidy.stand_in(t) if pc.load(app.settings.data_dir).get("stand_in", True) else None
+                if not other:
+                    raise
+        return await _other_copy(request, other)
     if track_id.startswith("sc:") and track_id[3:].isdigit():
         track = _known_track(app, track_id)
         try:
@@ -56,7 +68,69 @@ async def stream(track_id: str, request: Request):
         except DownloadError as e:
             raise HTTPException(502, str(e))
         return FileResponse(path, media_type=cache_mime(path))
+    if track_id.startswith("pod:"):
+        return await _episode(request, track_id)
+    if track_id.startswith("plug:"):
+        try:
+            got = await app.plugins.where(track_id)
+        except PluginError as e:
+            raise HTTPException(502, str(e))
+        if not isinstance(got, str):
+            return FileResponse(got, media_type=local.mime_for(got))
+        return await _elsewhere(request, got)
     raise HTTPException(400, "Unknown track source")
+
+
+async def _episode(request: Request, track_id: str):
+    """A podcast episode, from the address its show's feed gave."""
+    app = request.app.state
+    url = app.podcasts.audio(track_id)
+    if not url:
+        raise HTTPException(404, "That episode isn't in its show's feed anymore")
+    return await _elsewhere(request, url)
+
+
+async def _elsewhere(request: Request, url: str):
+    """Audio from an address outside Pulsar (a show's feed, a plugin): only ever public ones."""
+    app = request.app.state
+    wanted = _clamp_range(request.headers.get("range"))
+    try:
+        r = await webfetch.get(app.http, url, {"Accept-Encoding": "identity", **({"Range": wanted} if wanted else {})})
+    except (httpx.HTTPError, webfetch.NotPublic):
+        raise HTTPException(502, "The site it comes from isn't answering right now")
+    if r.status_code >= 400:
+        await r.aclose()
+        raise HTTPException(502, f"The site it comes from answered {r.status_code}")
+    kind = (r.headers.get("content-type") or "").split(";")[0]
+    headers = {"Cache-Control": "no-store", **({"Accept-Ranges": "bytes"} if r.status_code == 206 or r.headers.get("accept-ranges") == "bytes" else {})}
+    for h in ("Content-Length", "Content-Range"):
+        if h.lower() in r.headers:
+            headers[h] = r.headers[h.lower()]
+    return StreamingResponse(r.aiter_raw(), status_code=r.status_code, media_type=kind if kind.startswith("audio/") else "audio/mpeg",
+                             headers=headers, background=BackgroundTask(r.aclose))
+
+
+async def _youtube(request: Request, track_id: str):
+    if getattr(request.app.state.youtube, "download_mode", False):
+        return await _via_download(request, track_id)
+    return await _proxy_youtube(request, track_id)
+
+
+async def _other_copy(request: Request, t: Track):
+    """The same song from somewhere else, under the name of the one that wouldn't start (tidy.py)."""
+    app = request.app.state
+    if t.id.startswith("local:"):
+        path = app.db.local_path(t.id)
+        if not path:
+            raise HTTPException(502, "That file isn't there anymore")
+        return FileResponse(path, media_type=local.mime_for(path))
+    if t.id.startswith("yt:"):
+        return await _youtube(request, t.id)
+    try:
+        path = await app.downloads.ensure(t)
+    except DownloadError as e:
+        raise HTTPException(502, str(e))
+    return FileResponse(path, media_type=cache_mime(path))
 
 
 async def _via_download(request: Request, track_id: str):
@@ -67,8 +141,11 @@ async def _via_download(request: Request, track_id: str):
     async def register():  # files it under downloads (temporary) once it's complete
         try:
             await app.downloads.ensure(track)
-        except DownloadError:
-            pass
+            how, words = "ok", ""
+        except DownloadError as e:
+            how, words = "bad", str(e)
+        if track.source == "youtube":
+            app.health.note(how, words)
     asyncio.get_running_loop().create_task(register())
 
     path, task = await app.downloads.growing(track)

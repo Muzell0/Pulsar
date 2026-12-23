@@ -124,19 +124,25 @@ class WhisperMaker:
 def group_words(words: list[tuple[float, float, str]]) -> list[dict]:
     """Turn timed words into lyric lines: break on pauses, punctuation and length."""
     lines, current, start, last_end = [], [], None, None
+    sung: list = []  # when each word starts, for karaoke
+
+    def done():
+        lines.append({"t": round(start, 2), "text": " ".join(current), **({"words": [[round(t, 2), f"{w} "] for t, w in sung]} if len(sung) > 1 else {})})
+        current.clear()
+        sung.clear()
+
     for w_start, w_end, word in words:
         if current and (w_start - last_end > GAP or len(current) >= MAX_WORDS):
-            lines.append({"t": round(start, 2), "text": " ".join(current)})
-            current = []
+            done()
         if not current:
             start = w_start
         current.append(word)
+        sung.append((w_start, word))
         last_end = w_end
         if re.search(r"[.!?]$", word) and len(current) >= 3:
-            lines.append({"t": round(start, 2), "text": " ".join(current)})
-            current = []
+            done()
     if current:
-        lines.append({"t": round(start, 2), "text": " ".join(current)})
+        done()
     return [line for line in lines if not JUNK.match(line["text"].strip())]
 
 

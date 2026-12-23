@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from . import books, keep, places, podcasts, sound, together, translate
 from .models import Track
 
 SCHEMA = """
@@ -177,6 +178,25 @@ CREATE TABLE IF NOT EXISTS waveforms (
     made_at   REAL NOT NULL
 );
 
+-- What you added to a song yourself (songs.py): where it starts and ends, stars, a note, its tidy title.
+CREATE TABLE IF NOT EXISTS song_extras (
+    track_id   TEXT PRIMARY KEY,
+    track      TEXT NOT NULL,       -- JSON Track
+    start_at   REAL,
+    end_at     REAL,
+    stars      REAL,                -- 0.5 to 5
+    note       TEXT,
+    noted_at   REAL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS song_tags (
+    tag      TEXT NOT NULL COLLATE NOCASE,
+    track_id TEXT NOT NULL,
+    track    TEXT NOT NULL,         -- JSON Track
+    added_at REAL NOT NULL,
+    PRIMARY KEY (tag, track_id)
+);
+
 CREATE TABLE IF NOT EXISTS radio_hidden (
     kind     TEXT NOT NULL,   -- 'song' or 'artist'
     key      TEXT NOT NULL,   -- track id, or the artist's folded name
@@ -241,7 +261,7 @@ CREATE TABLE IF NOT EXISTS history (
 
 
 # These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
-SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms")
+SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations", *books.SHARED)
 
 
 class Database:
@@ -253,11 +273,23 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA)
             self._migrate(c)
             if shared:  # without its own, a table's name means the one in the attached database
                 for table in SHARED:
                     c.execute(f"DROP TABLE IF EXISTS {table}")
         self.shared = shared
+
+    def refresh(self) -> None:
+        """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
+        with self.conn() as c:
+            c.executescript(SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA)
+            self._migrate(c)
+            if self.shared:
+                for table in SHARED:
+                    c.execute(f"DROP TABLE IF EXISTS main.{table}")
+        self._liked_cache = None
 
     def _migrate(self, c: sqlite3.Connection) -> None:
         version = c.execute("PRAGMA user_version").fetchone()[0]
@@ -337,6 +369,18 @@ class Database:
                 pass
             c.execute("CREATE TABLE IF NOT EXISTS import_seen (url TEXT PRIMARY KEY, ids TEXT NOT NULL)")
             c.execute("PRAGMA user_version = 8")
+        if version < 9:
+            # 0.18: where the sound of a song starts and stops (Skip silence).
+            for col in ("sound_from", "sound_to"):
+                try:
+                    c.execute(f"ALTER TABLE waveforms ADD COLUMN {col} REAL")
+                except sqlite3.OperationalError:
+                    pass
+            try:
+                c.execute("ALTER TABLE playlists ADD COLUMN cover TEXT")  # one you picked: beats the app's own
+            except sqlite3.OperationalError:
+                pass
+            c.execute("PRAGMA user_version = 9")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -382,15 +426,16 @@ class Database:
 
     def local_track(self, track_id: str) -> Track | None:
         with self.conn() as c:
-            r = c.execute("SELECT * FROM local_tracks WHERE id = ?", (track_id,)).fetchone()
+            r = c.execute(f"SELECT *, {books.IS_BOOK} AS book FROM local_tracks WHERE id = ?", (track_id,)).fetchone()
             return _row_to_track(r) if r else None
 
     def local_tracks(self, query: str = "", limit: int = 500, offset: int = 0) -> list[Track]:
-        sql = "SELECT * FROM local_tracks"
+        """Your own songs. Audiobooks are separate (books.py)."""
+        sql = f"SELECT *, 0 AS book FROM local_tracks WHERE NOT {books.IS_BOOK}"
         args: list = []
         if query:
             like = f"%{query}%"
-            sql += " WHERE title LIKE ? OR artists LIKE ? OR album LIKE ?"
+            sql += " AND (title LIKE ? OR artists LIKE ? OR album LIKE ?)"
             args += [like, like, like]
         sql += " ORDER BY artists COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE LIMIT ? OFFSET ?"
         args += [limit, offset]
@@ -399,7 +444,7 @@ class Database:
 
     def local_count(self) -> int:
         with self.conn() as c:
-            return c.execute("SELECT COUNT(*) FROM local_tracks").fetchone()[0]
+            return c.execute(f"SELECT COUNT(*) FROM local_tracks WHERE NOT {books.IS_BOOK}").fetchone()[0]
 
     # ---- likes -----------------------------------------------------------
     def like(self, track: Track, liked_at: float | None = None) -> None:
@@ -515,12 +560,12 @@ class Database:
             return {r["id"] for r in c.execute("SELECT id FROM likes")}
 
     # ---- history -----------------------------------------------------------
-    def add_history(self, track: Track, source: dict | None = None) -> None:
-        """source: the playlist, album... it was played from ({"href", "title", "kind"})."""
+    def add_history(self, track: Track, source: dict | None = None, at: float | None = None) -> None:
+        """source: the playlist, album... it was played from ({"href", "title", "kind"}). at: when, if not now."""
         with self.conn() as c:
             c.execute(
                 "INSERT INTO history (id, track, played_at, source) VALUES (?, ?, ?, ?)",
-                (track.id, track.model_dump_json(), time.time(), json.dumps(source) if source else None),
+                (track.id, track.model_dump_json(), at or time.time(), json.dumps(source) if source else None),
             )
 
     def recent(self, limit: int = 50) -> list[Track]:
@@ -682,6 +727,7 @@ class Database:
 
     def delete_playlist(self, pid: str) -> bool:
         with self.conn() as c:
+            keep.bin_playlist(c, pid)
             c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{pid}",))
             gone = c.execute("DELETE FROM playlists WHERE id = ?", (pid,)).rowcount > 0
             if gone:
@@ -830,6 +876,7 @@ class Database:
         with self.conn() as c:
             if not c.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
                 raise KeyError("Playlist not found")
+            keep.remember(c, pid)
             start = c.execute("SELECT COALESCE(MAX(pos) + 1, 0) FROM playlist_items WHERE playlist_id = ?", (pid,)).fetchone()[0]
             now = time.time()
             c.executemany(
@@ -846,6 +893,7 @@ class Database:
         now = time.time()
         added = added or [(None, None)] * len(tracks)
         with self.conn() as c:
+            keep.remember(c, pid)
             before = {r["track_id"]: r["added_at"] for r in c.execute("SELECT track_id, added_at FROM playlist_items WHERE playlist_id = ?", (pid,))}
             c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
             c.executemany(
@@ -951,6 +999,7 @@ class Database:
             c.execute("DELETE FROM spotify_likes")
 
     def _rewrite_items(self, c: sqlite3.Connection, pid: str, rows: list) -> None:
+        keep.remember(c, pid)
         c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
         c.executemany(
             "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1024,7 +1073,7 @@ class Database:
             cond_l, args_l = matching(
                 local_text, folded="pulsar_fold(title || ' ' || pulsar_names(artists) || ' ' || coalesce(album, ''))",
                 needs_fold=f"{local_text} GLOB '*[^ -~]*' OR instr(artists, '\\u') > 0")
-            for r in c.execute(f"SELECT * FROM local_tracks WHERE {cond_l} LIMIT ?", (*args_l, cap)):
+            for r in c.execute(f"SELECT *, {books.IS_BOOK} AS book FROM local_tracks WHERE {cond_l} LIMIT ?", (*args_l, cap)):
                 found.append((_row_to_track(r), "Local files", 1))
             for r in c.execute(f"SELECT track FROM downloads WHERE pinned = 1 AND {cond} ORDER BY used_at DESC LIMIT ?", (*args, cap)):
                 found.append((Track.model_validate_json(r["track"]), "Downloads", 2))
@@ -1263,8 +1312,9 @@ class Database:
 
     def waveform(self, track_id: str) -> dict | None:
         with self.conn() as c:
-            r = c.execute("SELECT peaks, made_at FROM waveforms WHERE track_id = ?", (track_id,)).fetchone()
-        return {"peaks": list(r["peaks"]) if r["peaks"] else None, "made_at": r["made_at"]} if r else None
+            r = c.execute("SELECT peaks, made_at, sound_from, sound_to FROM waveforms WHERE track_id = ?", (track_id,)).fetchone()
+        return {"peaks": list(r["peaks"]) if r["peaks"] else None, "made_at": r["made_at"],
+                "edges": None if r["sound_from"] is None else (r["sound_from"], r["sound_to"])} if r else None
 
     def waveforms(self, track_ids: list[str]) -> dict[str, list[int]]:
         if not track_ids:
@@ -1274,10 +1324,10 @@ class Database:
             rows = c.execute(f"SELECT track_id, peaks FROM waveforms WHERE peaks IS NOT NULL AND track_id IN ({marks})", track_ids)
             return {r["track_id"]: list(r["peaks"]) for r in rows}
 
-    def save_waveform(self, track_id: str, peaks: list[int] | None) -> None:
+    def save_waveform(self, track_id: str, peaks: list[int] | None, edges: tuple[float, float] | None = None) -> None:
         with self.conn() as c:
-            c.execute("INSERT OR REPLACE INTO waveforms (track_id, peaks, made_at) VALUES (?, ?, ?)",
-                      (track_id, bytes(peaks) if peaks else None, time.time()))
+            c.execute("INSERT OR REPLACE INTO waveforms (track_id, peaks, made_at, sound_from, sound_to) VALUES (?, ?, ?, ?, ?)",
+                      (track_id, bytes(peaks) if peaks else None, time.time(), *(edges or (None, None))))
 
     def loudness_count(self) -> int:
         with self.conn() as c:
@@ -1442,7 +1492,7 @@ def _playlist_row(r: sqlite3.Row) -> dict:
         "id": r["id"], "name": r["name"], "description": r["description"],
         "origin": r["origin"], "origin_url": r["origin_url"],
         "created_at": r["created_at"], "updated_at": r["updated_at"], "made_at": r["made_at"],
-        "image": r["image"], "owner": r["owner"], "folder_id": r["folder_id"], "lib_pos": r["lib_pos"],
+        "image": r["cover"] or r["image"], "cover": r["cover"], "owner": r["owner"], "folder_id": r["folder_id"], "lib_pos": r["lib_pos"],
         "collaborative": bool(r["collaborative"]), "folder_manual": bool(r["folder_manual"]),
     }
 
@@ -1456,4 +1506,5 @@ def _row_to_track(r: sqlite3.Row) -> Track:
         album=r["album"],
         duration=r["duration"],
         cover=f"/api/cover/{r['id']}" if r["has_cover"] else None,
+        spoken=True if r["book"] else None,
     )

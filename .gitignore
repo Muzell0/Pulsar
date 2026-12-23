@@ -9,3 +9,4 @@ data/
 pulsar.toml
 tests/.tmp/
 pulsar/history.json
+.signing/

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import tidal
 from .importers import Listed, Wanted, acceptable, score
 from .models import Track
 
@@ -30,7 +31,8 @@ log = logging.getLogger("pulsar.platforms")
 NAMES = {"spotify": "Spotify", "youtube": "YouTube Music", "soundcloud": "SoundCloud", "applemusic": "Apple Music",
          "amazon": "Amazon Music", "tidal": "TIDAL", "deezer": "Deezer", "pandora": "Pandora", "pulsar": "Pulsar"}
 EVERY = 6 * 3600
-COPY_TO = ("spotify", "youtube")
+COPY_TO = ("spotify", "youtube", "tidal")
+COPY_URL = {"spotify": "https://open.spotify.com/playlist/", "youtube": "https://music.youtube.com/playlist?list=", "tidal": "https://tidal.com/playlist/"}
 
 
 class PlatformError(Exception):
@@ -132,10 +134,11 @@ class CopyJob:
 
 
 class Platforms:
-    def __init__(self, db, folder: Path, importer, spotify, soundcloud, http, signin, ytm_factory=None):
+    def __init__(self, db, folder: Path, importer, spotify, soundcloud, http, signin, ytm_factory=None, settings=None):
         """signin: () -> the saved YouTube sign-in, or ''."""
         self.db, self.importer, self.spotify, self.soundcloud = db, importer, spotify, soundcloud
         self.deezer, self._signin, self._ytm = Deezer(http), signin, ytm_factory
+        self.tidal = tidal.Tidal(settings, http, folder)
         self.path = Path(folder) / "platforms.json"
         try:
             data = json.loads(self.path.read_text("utf-8"))
@@ -158,7 +161,7 @@ class Platforms:
     def status(self) -> dict:
         return {"follow": {k: {"who": v.get("who"), "at": v.get("at")} for k, v in self.data["follow"].items()},
                 "youtube_signed_in": bool(self._signin()), "spotify": self.spotify.status.connected,
-                "spotify_can_copy": self.spotify.can_make_playlists}
+                "spotify_can_copy": self.spotify.can_make_playlists, "tidal": self.tidal.status()}
 
     def follow(self, platform: str, who: str) -> None:
         self.data["follow"][platform] = {"who": who, "at": time.time()}
@@ -176,6 +179,8 @@ class Platforms:
             return self.deezer.user(who)
         if platform == "youtube":
             return self._read_youtube()
+        if platform == "tidal":
+            return self.tidal.library(self.copy_ids("tidal"))
         raise PlatformError("Pulsar can't read that app by itself")
 
     async def _read_youtube(self):
@@ -188,8 +193,8 @@ class Platforms:
         return liked, [(name, f"https://music.youtube.com/playlist?list={pid}", tracks) for name, pid, tracks in playlists if pid not in mine]
 
     def bring_in(self, platform: str, who: str, merge: bool = False):
-        label = {"youtube": "Your YouTube Music library"}.get(platform, f"{NAMES[platform]}: {who}")
-        if platform == "deezer":
+        label = {"youtube": "Your YouTube Music library", "tidal": "Your TIDAL library"}.get(platform, f"{NAMES[platform]}: {who}")
+        if platform in ("deezer", "tidal"):  # known by name: looked up on YouTube Music
             return self.importer.start(label, [], origin=platform, read=self.read(platform, who), merge=merge)
         return self.importer.start_direct(label, [], [], origin=platform, read=self.read(platform, who), merge=merge)
 
@@ -216,8 +221,7 @@ class Platforms:
         out = {}
         for to, info in self.data["copies"].get(pid, {}).items():
             if info.get("id"):
-                base = "https://open.spotify.com/playlist/" if to == "spotify" else "https://music.youtube.com/playlist?list="
-                out[to] = {"url": base + info["id"], "at": info.get("at")}
+                out[to] = {"url": COPY_URL[to] + info["id"], "at": info.get("at")}
         return out
 
     def stop_copy(self, pid: str, to: str) -> None:
@@ -236,8 +240,11 @@ class Platforms:
         elif to == "youtube":
             if not self._signin():
                 raise PlatformError("Sign in to YouTube first (Settings > YouTube sign-in).")
+        elif to == "tidal":
+            if not self.tidal.connected:
+                raise PlatformError("Connect TIDAL first (Import music > TIDAL).")
         else:
-            raise PlatformError("Pulsar can only make playlists in Spotify and YouTube Music. For other apps, save the playlist as a file.")
+            raise PlatformError("Pulsar can only make playlists in Spotify, YouTube Music and TIDAL. For other apps, save the playlist as a file.")
 
     def _job(self, pid: str, to: str) -> CopyJob:
         job = self.jobs[pid, to] = CopyJob(pid, to)
@@ -263,7 +270,7 @@ class Platforms:
                 job.total = len(p["tracks"])
                 info = self.data["copies"].get(job.pid, {}).get(job.to, {})
                 made = lambda new_id: self._remember(job, new_id, 0)  # noqa: E731  before any songs: a stop halfway never makes a second one
-                await (self._to_spotify if job.to == "spotify" else self._to_youtube)(job, p, info.get("id"), made)
+                await {"spotify": self._to_spotify, "youtube": self._to_youtube, "tidal": self._to_tidal}[job.to](job, p, info.get("id"), made)
                 self.data["copies"][job.pid][job.to]["at"] = started
                 self._save()
             job.status = "done"
@@ -312,6 +319,34 @@ class Platforms:
         if best and not self.db.spotify_match(best[1])[0]:
             self.db.save_spotify_match(best[1], t)  # next time it's known
         return best[1] if best else None
+
+    async def _to_tidal(self, job: CopyJob, p: dict, there: str | None, made) -> None:
+        known = self.data.setdefault("tidal_ids", {})
+        ids = []
+        for t in p["tracks"]:
+            tid = known.get(t.id)
+            if not tid:
+                want = Wanted(t.title, t.artists, t.album, t.duration)
+                fits = [(score(want, c), i) for i, c in ((i, Track(id="yt:x", source="youtube", title=w.title, artists=w.artists, album=w.album, duration=w.duration))
+                                                         for i, w in await self.tidal.find(f"{t.title} {' '.join(t.artists[:1])}")) if acceptable(want, c)]
+                tid = max(fits)[1] if fits else None
+            job.done += 1
+            if tid:
+                known[t.id] = tid
+                ids.append(tid)
+            else:
+                job.missed.append(f"{t.title} by {t.artist_line}")
+        self._save()
+        have: set[str] = set()
+        if there:
+            have = {i for i, _ in await self.tidal.items(f"/playlists/{there}/relationships/items")}
+        else:
+            there = await self.tidal.make(p["name"])
+            made(there)
+        new = [i for i in dict.fromkeys(ids) if i not in have]
+        for i in range(0, len(new), 20):
+            await self.tidal.add(there, new[i:i + 20])
+            job.added += len(new[i:i + 20])
 
     async def _to_youtube(self, job: CopyJob, p: dict, there: str | None, made) -> None:
         from . import ytm_library

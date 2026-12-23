@@ -30,12 +30,15 @@ def _st(request: Request):
 
 def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     st = _st(request)
-    saved = st.db.downloaded_ids()
+    saved, marks, sounds = st.db.downloaded_ids(), st.songs.all(), st.ear.all()
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
+        d.update(marks.get(d["id"], {}))
+        if heard := sounds.get(d["id"]):
+            d["sound"] = heard
         if why := st.people.blocked(d):
             d["blocked"] = why
         out.append(d)
@@ -107,7 +110,13 @@ def summary(request: Request):
         "downloads": len(db.downloaded_ids()),
         "offline": _st(request).offline.status(),
         "local": db.local_count(),
+        "podcasts": _st(request).podcasts.count(),
+        "books": _st(request).books.count(),
+        "tidal": _st(request).platforms.tidal.connected,
         "artists": db.followed_artists(),
+        "tags": _st(request).songs.tags(),
+        "smart": _st(request).smart.all(),
+        "marked": len(_st(request).songs.all()),
     }
 
 
@@ -127,11 +136,11 @@ class PlaylistFolderIn(BaseModel):
     folder_id: str | None = None
 
 
-PIN_ITEM = re.compile(r"(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+)")
+PIN_ITEM = re.compile(r"(liked|downloads|local|saved|marks|smart:[\w-]+|playlist:[\w-]+|folder:[\w-]+)")
 
 
 class LibraryItemIn(BaseModel):
-    item: str = Field(pattern=r"^(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
+    item: str = Field(pattern=r"^(liked|downloads|local|saved|marks|smart:[\w-]+|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
     pinned: bool = True
 
 
@@ -224,6 +233,11 @@ def get_playlist(pid: str, request: Request):
         t["added_at"], t["added_by"] = added_at or None, added_by
     p["since"], p["since_kind"] = since(p)
     p["platform"] = platform_of(p["origin"])
+    if shared := _st(request).friends.together.of(pid):
+        who = shared.pop("who")
+        p["shared"], p["me"] = shared, "You"
+        for t in p["tracks"]:
+            t["added_by"] = who.get(t["id"], "You")
     p["copies"] = _st(request).platforms.copies(pid)
     if p["origin"] == "spotify-sync":
         st = _st(request)

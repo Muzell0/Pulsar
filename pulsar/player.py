@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import math
 import time
 from pathlib import Path
 from typing import Callable, Literal
@@ -33,6 +34,10 @@ LONG_TRACK = 20 * 60       # seconds
 RESUME_MIN = 30            # less than this in: just start over
 RESUME_TAIL = 60           # within this of the end: it's finished, start over
 RESUME_SAVE_EVERY = 10     # seconds between saving where you are
+SLEEP_BACK = 30            # seconds the sleep timer goes back in podcasts and audiobooks
+SPEED_MIN, SPEED_MAX = 0.5, 2.0
+PITCH_MAX = 12.0  # semitones: an octave either way
+LOOP_MIN = 1.0             # the shortest section that can loop, in seconds
 
 
 class Client:
@@ -68,11 +73,27 @@ class Player:
         # each other gaplessly). The speaker does the fading; this is just the setting.
         self.crossfade: float = 0.0
         self.normalize: str = "normal"
+        # Playback speed, with the pitch kept. Long tracks (podcasts, mixes) have their own, remembered.
+        self.speed_song: float = 1.0
+        self.speed_long: float = 1.0
+        # How much higher or lower songs play, in semitones. pitch_follows: like a record, faster is higher.
+        self.pitch: float = 0.0
+        self.pitch_follows: bool = False
+        # Smart crossfade picks each fade from how the two songs end and start. blend(a, b) says how
+        # one song goes into the next: {"fade": seconds} or {"mix": {...}} (beats lined up), or None.
+        self.smart_fade: bool = False
+        self.blend: Callable[[Track, Track], dict | None] | None = None
+        self.other: dict | None = None  # a second queue, waiting where you left it (put_away's shape)
+        self._loop: tuple[str, float, float] | None = None  # (track id, start, end): one section on repeat
+        self.skip_silence: bool = False
+        self.marks: Callable[[str], tuple[float | None, float | None] | None] | None = None    # your own start and end for a song
+        self.silence: Callable[[str], tuple[float | None, float | None] | None] | None = None  # where the sound starts and stops
         # Songs Pulsar put in the queue by itself: autoplay (similar songs once the queue runs
         # out) and smart shuffle (one in with every few of yours). Track ids -> which of the two.
         self.autoplay: bool = True
         self.smart: bool = False
         self._suggested: dict[str, str] = {}
+        self.watchers: dict[str, Client] = {}
         self._auto_asked: tuple | None = None   # the queue end autoplay was last asked about
         self.on_autoplay: Callable[[int], None] | None = None  # find songs, then extend_auto(...)
         self.on_smart: Callable[[int], None] | None = None     # find songs, then mix_in(...)
@@ -99,6 +120,7 @@ class Player:
         # Where you left off in long tracks: looked up when one starts, saved as it plays.
         self.resume_lookup: Callable[[str], float | None] | None = None
         self.on_resume_point: Callable[[str, float | None], None] | None = None
+        self.on_spoken: Callable[[Track, float, bool], None] | None = None  # a podcast or audiobook got this far (or ended)
         self._resume_saved: tuple[str, float] | None = None  # (track id, when it was last saved)
 
     # ---- read side ---------------------------------------------------------
@@ -108,8 +130,39 @@ class Player:
 
     def live_position(self) -> float:
         if self.playing:
-            return self.position + (time.time() - self.position_at)
+            at = self.position + (time.time() - self.position_at) * (1 if self.external() else self.speed)
+            loop = self.loop
+            if loop and self.position < loop["end"] <= at:  # it went back to the start of the section
+                at = loop["start"] + (at - loop["end"]) % (loop["end"] - loop["start"])
+            return at
         return self.position
+
+    @property
+    def speed(self) -> float:
+        return self.speed_long if self._is_long(self.current) else self.speed_song
+
+    @property
+    def loop(self) -> dict | None:
+        if not self._loop or not self.current or self._loop[0] != self.current.id:
+            return None
+        return {"start": self._loop[1], "end": self._loop[2]}
+
+    def trim(self, t: Track | None) -> dict | None:
+        """Where a song should start and end, when that isn't the whole song: what you set for it,
+        and otherwise (Skip silence) where the sound starts and stops."""
+        if not t:
+            return None
+        start = end = None
+        for look in (self.marks, self.silence if self.skip_silence and not self._is_long(t) else None):
+            try:
+                got = look(t.id) if look else None
+            except Exception:
+                got = None
+            if got:
+                start, end = start if start is not None else got[0], end if end is not None else got[1]
+        if end is not None and end - (start or 0) < LOOP_MIN:
+            end = None
+        return {"start": start or 0, "end": end} if start or end else None
 
     def snapshot(self, with_queue: bool = True) -> dict:
         out = self.clients.get(self.output) if self.output else None
@@ -125,9 +178,19 @@ class Player:
             "shuffle": self.shuffle,
             "sleep": self.sleep_state(),
             "crossfade": self.crossfade,
+            "smart_fade": self.smart_fade,
             "normalize": self.normalize,
             "autoplay": self.autoplay,
             "private": self.private,
+            "speed": self.speed,
+            "speeds": [self.speed_song, self.speed_long],
+            "pitch": 0.0 if self._is_long(self.current) else self.pitch,
+            "pitch_follows": self.pitch_follows and not self._is_long(self.current),
+            "other_queue": self._words_for(self.other),
+            "loop": self.loop,
+            "trim": self.trim(self.current),
+            "skip_silence": self.skip_silence,
+            "source": self.played_from(self.current) if self.current else None,
             "smart_shuffle": self.smart and self.shuffle,
             "auto_next": self.auto_next(),
             "output": {"id": out.id, "name": out.name} if out else None,
@@ -160,7 +223,14 @@ class Player:
                 ext = self.router(t)
             except Exception:
                 ext = None
-        return {"index": i, "id": t.id, "external": bool(ext)}
+        nxt = {"index": i, "id": t.id, "external": bool(ext)}
+        if self.blend and not ext:
+            try:
+                nxt.update(self.blend(self.current, t) or {})
+            except Exception:
+                pass
+        trim = self.trim(t)
+        return {**nxt, "trim": trim} if trim else nxt
 
     def external(self) -> str | None:
         """Where the current song plays when it isn't Pulsar's own player (None = Pulsar)."""
@@ -172,6 +242,12 @@ class Player:
             return None
 
     # ---- clients -----------------------------------------------------------
+    def watch(self, client_id: str) -> Client:
+        """A small window that shows what's playing (mini player, lyrics on the desktop). It's not a
+        device: it never plays anything and isn't in the list."""
+        c = self.watchers[client_id] = Client(client_id, "")
+        return c
+
     def connect(self, client_id: str, name: str) -> Client:
         old = self.clients.get(client_id)
         if old:  # same tab reconnecting: tell the old stream to close
@@ -182,6 +258,9 @@ class Player:
         return c
 
     def disconnect(self, client: Client) -> None:
+        if self.watchers.get(client.id) is client:
+            del self.watchers[client.id]
+            return
         if self.clients.get(client.id) is not client:
             return  # already replaced by a reconnect
         del self.clients[client.id]
@@ -210,11 +289,12 @@ class Player:
 
     # ---- queue commands ----------------------------------------------------
     def play(self, tracks: list[Track], start: int | None = 0, requester: str | None = None,
-             shuffle: bool | None = None, source: dict | None = None) -> None:
+             shuffle: bool | None = None, source: dict | None = None, at: float | None = None) -> None:
         """Replace the queue with `tracks` and start at `start`.
 
         start=None means "from the top", which with shuffle on is a random song.
         shuffle=True/False also turns shuffle on or off (the Shuffle play button).
+        at= starts that song at a spot. Episodes and books keep their order.
         With shuffle on, the chosen song plays first and the rest follow in a shuffled order.
         """
         if not tracks:
@@ -222,12 +302,12 @@ class Player:
         tracks, start = self._playable(tracks, start)
         if shuffle is not None:
             self._set_shuffle_flag(bool(shuffle))
-        n = len(tracks)
+        n, mixed = len(tracks), self.shuffle and not all(t.spoken for t in tracks)
         if start is None:
-            start = random.randrange(n) if self.shuffle else 0
+            start = random.randrange(n) if mixed else 0
         start = max(0, min(int(start), n - 1))
         order = list(range(n))
-        if self.shuffle:
+        if mixed:
             rest = order[:start] + order[start + 1 :]
             random.shuffle(rest)
             order, start = [start] + rest, 0
@@ -237,7 +317,7 @@ class Player:
         self._suggested = {}
         self._source = (source, frozenset(t.id for t in tracks)) if source else None
         self._ensure_output(requester)
-        self._start(start)
+        self._start(start, at=at)
         self._ask_smart()
 
     def _playable(self, tracks: list[Track], start: int | None = None) -> tuple[list[Track], int | None]:
@@ -267,17 +347,48 @@ class Player:
         """Empties the player and returns what was in it, for bring_back()."""
         self._save_resume()
         kept = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index, "source": self._source,
-                "suggested": dict(self._suggested), "position": self.live_position(), "private": self.private}
+                "suggested": dict(self._suggested), "position": self.live_position(), "private": self.private,
+                "other": self.other}
         self.bring_back(None)
         return kept
 
     def bring_back(self, kept: dict | None) -> None:
         kept = kept or {"queue": [], "keys": [], "index": -1, "source": None, "suggested": {}, "position": 0.0, "private": False}
+        self.other = kept.get("other")
         self.queue, self._keys, self.index = kept["queue"], kept["keys"], kept["index"]
         self._source, self._suggested, self.private = kept["source"], kept["suggested"], kept["private"]
         self._play_gen += 1
         self.position, self.position_at, self.playing = kept["position"], time.time(), False
         self._changed()
+
+    # ---- two queues ----
+    def swap_queues(self, requester: str | None = None) -> None:
+        """Put this queue aside, at this exact spot, and carry on with the other one (or a new, empty one)."""
+        if not self.queue and not self.other:
+            raise ValueError("There's no queue to put aside yet. Play something first.")
+        was, private, waiting = self.playing, self.private, self.other
+        self.other = None
+        mine = self.put_away()
+        self.bring_back({**waiting, "private": private, "other": None} if waiting else None)
+        self.private, self.other = private, mine if mine["queue"] else None
+        if self.current and was:
+            self._ensure_output(requester)
+            self.playing = self.output is not None
+        self.position_at = time.time()
+        self._changed()
+        self._announce_upcoming()
+
+    def drop_other(self) -> None:
+        self.other = None
+        self._changed()
+
+    @staticmethod
+    def _words_for(kept: dict | None) -> dict | None:
+        if not kept or not kept["queue"]:
+            return None
+        t = kept["queue"][max(0, min(kept["index"], len(kept["queue"]) - 1))]
+        src = kept["source"][0] if kept["source"] else None
+        return {"count": len(kept["queue"]) - max(kept["index"], 0), "song": t.title, "cover": t.cover, "from": (src or {}).get("title")}
 
     def replace_snapshot(self, new_tracks: list[Track]) -> dict | None:
         """Before play() replaces the queue: what's needed to put it back, when that's worth
@@ -392,6 +503,18 @@ class Player:
             self.index -= 1
         elif dst <= self.index < src:
             self.index += 1
+        self._changed()
+        self._announce_upcoming()
+
+    def lead(self, first: list[str], last: list[str] = ()) -> None:
+        """What's coming: these songs next, in this order, those at the end, and the rest as it was (the party, guests.py)."""
+        coming = self.queue[self.index + 1:]
+        rank = {tid: i for i, tid in enumerate(first)} | {tid: len(first) + 1 + i for i, tid in enumerate(last)}
+        order = sorted(range(len(coming)), key=lambda i: rank.get(coming[i].id, len(first)))
+        if order == list(range(len(coming))):
+            return
+        self.queue[self.index + 1:] = [coming[i] for i in order]
+        self._keys[self.index + 1:] = sorted(self._keys[self.index + 1:])
         self._changed()
         self._announce_upcoming()
 
@@ -608,8 +731,9 @@ class Player:
     def previous(self) -> None:
         if self.current is None:
             return
-        if self.live_position() > RESTART_THRESHOLD or self.index == 0:
-            return self.seek(0)
+        start = (self.trim(self.current) or {}).get("start", 0)
+        if self.live_position() > start + RESTART_THRESHOLD or self.index == 0:
+            return self.seek(start)
         self._start(self.index - 1)
 
     def ended(self, client_id: str) -> None:
@@ -620,7 +744,7 @@ class Player:
         if self.sleep_after_song:
             return self._stop_after_song()
         if self.repeat == "one":
-            self.seek(0)
+            self.seek((self.trim(self.current) or {}).get("start", 0))
             self.resume(client_id)
         else:
             self.next()
@@ -677,7 +801,7 @@ class Player:
         if self.sleep_after_song:
             left = None
             if self.current and self.current.duration:
-                left = round(max(0.0, self.current.duration - self.live_position()), 1)
+                left = round(max(0.0, self.current.duration - self.live_position()) / self.speed, 1)
             return {"end_of_song": True, "remaining": left}
         if self.sleep_at is not None:
             return {"end_of_song": False, "remaining": round(max(0.0, self.sleep_at - time.time()), 1)}
@@ -693,9 +817,13 @@ class Player:
             return False
         self._cancel_sleep_handle()
         self.sleep_at = None
+        extra = {"slept": True}
         if self.playing:
             self._freeze(playing=False)
-        self._changed(extra={"slept": True})
+            if self.current and self.current.spoken:  # you were falling asleep: it goes back a little
+                self.position = extra["seek"] = round(max(0.0, self.position - SLEEP_BACK), 1)
+                self._save_resume()
+        self._changed(extra=extra)
         return True
 
     def _stop_after_song(self) -> None:
@@ -727,6 +855,60 @@ class Player:
             self._sleep_handle.cancel()
             self._sleep_handle = None
 
+    # ---- speed, looping a section, skipping silence -------------------------------------
+    def set_speed(self, speed: float) -> None:
+        """For songs until Pulsar restarts; for long tracks it's remembered."""
+        speed = float(speed)
+        if not SPEED_MIN <= speed <= SPEED_MAX:
+            raise ValueError(f"The speed can be from {SPEED_MIN:g}x to {SPEED_MAX:g}x")
+        self._freeze(self.playing)
+        if self._is_long(self.current):
+            self.speed_long = round(speed, 2)
+            self._pref({"speed_long": self.speed_long})
+        else:
+            self.speed_song = round(speed, 2)
+        self._changed()
+
+    def set_pitch(self, semitones: float = 0.0, follows: bool = False) -> None:
+        semitones = float(semitones)
+        if not -PITCH_MAX <= semitones <= PITCH_MAX:
+            raise ValueError(f"The pitch can move up to {PITCH_MAX:g} notes either way")
+        self.pitch, self.pitch_follows = 0.0 if follows else round(semitones, 1), bool(follows)
+        self._changed()
+
+    def set_loop(self, start: float | None = None, end: float | None = None) -> None:
+        """Play one section of this song over and over. No arguments: the whole song again."""
+        if start is None or end is None:
+            self._freeze(self.playing)
+            self._loop = None
+            return self._changed()
+        if not self.current:
+            raise ValueError("Play a song first")
+        start, end = max(0.0, float(start)), float(end)
+        if self.current.duration:
+            end = min(end, self.current.duration)
+        if end - start < LOOP_MIN:
+            raise ValueError("Pick a section of at least a second")
+        self._freeze(self.playing)
+        self._loop = (self.current.id, round(start, 2), round(end, 2))
+        if not start <= self.position < end:
+            return self.seek(start)
+        self._changed()
+
+    def set_skip_silence(self, on: bool) -> None:
+        if bool(on) != self.skip_silence:
+            self.skip_silence = bool(on)
+            self._pref({"skip_silence": self.skip_silence})
+            self._changed()
+
+    def near(self) -> set[str]:
+        """The song playing and the ones right after it."""
+        return {t.id for t in self.queue[max(self.index, 0):self.index + 3]}
+
+    def trims_changed(self) -> None:
+        """A song's start, end or silence is known now: the speaker should hear about it."""
+        self._changed()
+
     # ---- crossfade -------------------------------------------------------------------
     def set_crossfade(self, seconds: float) -> None:
         """0 turns crossfade off (songs then follow each other with no gap)."""
@@ -742,6 +924,11 @@ class Player:
                 self.on_prefs({"crossfade": seconds})
             except Exception:
                 pass
+        self._changed()
+
+    def set_smart_fade(self, on: bool) -> None:
+        self.smart_fade = bool(on)
+        self._pref({"smart_fade": self.smart_fade})
         self._changed()
 
     def set_normalize(self, level: str) -> None:
@@ -803,12 +990,15 @@ class Player:
             self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
 
     # ---- internals -----------------------------------------------------------
-    def _start(self, i: int, autoplay: bool = True) -> None:
+    def _start(self, i: int, autoplay: bool = True, at: float | None = None) -> None:
         self._save_resume()  # leaving a long track: remember where
         self.index = i
-        self.position, self.position_at = 0.0, time.time()
+        self._loop = None
+        self.position, self.position_at = (self.trim(self.current) or {}).get("start", 0.0), time.time()
         self.playing = autoplay and self.output is not None
-        resumed = self._resume_position()
+        resumed = self._resume_position() if at is None else None
+        if at is not None:
+            self.position = max(0.0, at)
         if resumed:
             self.position = resumed
         self._changed({"resumed": resumed} if resumed else None)
@@ -818,7 +1008,12 @@ class Player:
 
     # ---- picking up long tracks where you left off --------------------------------
     def _is_long(self, t: Track | None) -> bool:
-        return bool(t and t.duration and t.duration >= LONG_TRACK)
+        return bool(t and (t.spoken or t.duration and t.duration >= LONG_TRACK))
+
+    @staticmethod
+    def _nearly(t: Track) -> float:
+        """From here on it counts as finished. A book's files follow each other, so only the very end does."""
+        return (t.duration or math.inf) - (5 if t.spoken and t.source == "local" else RESUME_TAIL)
 
     def _resume_position(self) -> float | None:
         t = self.current
@@ -828,7 +1023,7 @@ class Player:
             pos = self.resume_lookup(t.id)
         except Exception:
             return None
-        if pos is None or pos < RESUME_MIN or pos > t.duration - RESUME_TAIL:
+        if pos is None or pos < RESUME_MIN or pos > self._nearly(t):
             return None
         return round(float(pos), 1)
 
@@ -841,8 +1036,10 @@ class Player:
         if every and self._resume_saved and self._resume_saved[0] == t.id and now - self._resume_saved[1] < every:
             return
         pos = self.live_position()
-        done = finished or pos > t.duration - RESUME_TAIL
+        done = finished or pos > self._nearly(t)
         try:
+            if t.spoken and self.on_spoken and (done or pos >= 1):
+                self.on_spoken(t, round(pos, 1), done)
             self.on_resume_point(t.id, None if done else (round(pos, 1) if pos >= RESUME_MIN else None))
         except Exception:
             pass
@@ -880,7 +1077,7 @@ class Player:
                 pass
 
     def _broadcast(self, msg: dict) -> None:
-        for c in list(self.clients.values()):
+        for c in [*self.clients.values(), *self.watchers.values()]:
             self._send(c, msg)
 
     @staticmethod
@@ -917,6 +1114,11 @@ def volume_pref(prefs: dict) -> float:
     """The volume you left it at, or 80% the first time."""
     v = prefs.get("volume")
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 else 0.8
+
+
+def speed_pref(prefs: dict) -> float:
+    v = prefs.get("speed_long")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and SPEED_MIN <= v <= SPEED_MAX else 1.0
 
 
 def normalize_pref(prefs: dict) -> str:

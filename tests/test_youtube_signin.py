@@ -90,7 +90,9 @@ def test_settings_page_and_player_stop_on_bot_check():
 def test_dpi_fix_is_harmless_off_windows():
     desktop._dpi_aware()  # no-op here; on Windows it asks for per-monitor v2 before pywebview starts
     src = open("pulsar/desktop.py", encoding="utf-8").read()
-    assert src.index("_dpi_aware()\n    import webview") > 0
+    main = src[src.index("def main()"):]
+    assert 0 < main.index("    _dpi_aware()\n") < main.index("import webview")
+    assert "import webview" not in src[:src.index("def main()")].replace("from webview.platforms.cocoa import", "")
 
 
 # ---- Pulsar's own sign-in: the Sign in here window and cookies files --------------------

@@ -40,6 +40,8 @@ concurrency:
 jobs:
   setup:
     runs-on: windows-latest
+    env:
+      SIGN_ACCOUNT: ${{ vars.SIGN_ACCOUNT }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,8 +56,27 @@ jobs:
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
 
+      # Signing, for when there's an Azure Artifact Signing account (README > Signing the installer).
+      # Without one these steps do nothing, and Windows asks people to confirm the first time.
+      - name: What signing needs
+        if: env.SIGN_ACCOUNT != '' && github.ref == 'refs/heads/main'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Turn on signing
+        if: env.SIGN_ACCOUNT != '' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: echo "PULSAR_SIGN=1" >> $env:GITHUB_ENV
+
       - name: Build Pulsar-Setup.exe
         shell: pwsh
+        env:
+          SIGN_ENDPOINT: ${{ vars.SIGN_ENDPOINT }}
+          SIGN_PROFILE: ${{ vars.SIGN_PROFILE }}
+          AZURE_TENANT_ID: ${{ github.ref == 'refs/heads/main' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ github.ref == 'refs/heads/main' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ github.ref == 'refs/heads/main' && secrets.AZURE_CLIENT_SECRET || '' }}
         run: |
           ./installer/build.ps1 -Ci
           "Setup: {0:N1} MB" -f ((Get-Item dist/Pulsar-Setup.exe).Length / 1MB)

@@ -15,7 +15,7 @@ PAGE = """
   const saved = {};
   globalThis.localStorage = { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; }, removeItem: (k) => { delete saved[k]; } };
   let reduce = false;
-  globalThis.matchMedia = (q) => ({ matches: /reduced-motion/.test(q) ? reduce : true });
+  globalThis.matchMedia = (q) => ({ matches: /reduced-motion/.test(q) ? reduce : !/prefers-contrast/.test(q) });
   const dataset = {}, vars = {};
   globalThis.document = { documentElement: { dataset, style: { setProperty(k, v) { vars[k] = v; }, removeProperty(k) { delete vars[k]; } } }, querySelector: () => null };
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });

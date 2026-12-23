@@ -1,9 +1,10 @@
 // Keeps the app shell available so Pulsar opens instantly from the home screen.
 // Music and API calls always go to the network (the server is the source of truth).
-const SHELL = "pulsar-shell-v28";
+const SHELL = "pulsar-shell-v29";
+const SONGS = "pulsar-songs";  // songs saved on this phone (js/pocket.js): never thrown away here
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg",
-  "js/main.js", "js/api.js", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/customize.js", "js/syncui.js", "js/shelves.js", "js/swipe.js", "js/listview.js", "js/nowlyrics.js", "js/stage.js", "js/shell.js", "js/nowpage.js", "js/wave.js", "js/offline.js", "js/account.js", "js/you.js", "js/people.js", "js/window.js", "js/platforms.js", "js/connect.js", "designs/spotify.css", "designs/pandora.css", "designs/applemusic.css", "designs/tidal.css", "designs/amazon.css", "designs/deezer.css", "designs/ytmusic.css", "designs/soundcloud.css", "js/designs.js", "js/select.js", "js/tint.js", "js/motion.js", "polish.css", "js/loudness.js", "js/eq.js", "js/crossfade.js", "fonts/figtree.woff2",
+  "js/main.js", "js/api.js", "js/answer.js", "js/around.js", "js/phone.js", "js/assist.js", "js/plugins.js", "panel.html", "panel.css", "js/fingerprint.js", "js/pocket.js", "js/pocketpage.js", "pocket.html", "pocket.css", "js/tv.js", "tv.html", "tv.css", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/customize.js", "js/syncui.js", "js/shelves.js", "js/swipe.js", "js/touch.js", "js/tune.js", "js/marks.js", "js/titles.js", "js/past.js", "js/find.js", "js/tidy.js", "js/equalizer.js", "js/mood.js", "js/karaoke.js", "js/timing.js", "js/scenes.js", "js/gadgets.js", "js/float.js", "js/speakers.js", "js/layout.js", "js/access.js", "js/origins.js", "js/guess.js", "js/guests.js", "js/together.js", "js/spoken.js", "js/party.js", "party.html", "party.css", "js/places.js", "js/scrobble.js", "js/floats.js", "float.html", "float.css", "js/vinyl.js", "gadgets.css", "js/story.js", "js/pc.js", "js/command.js", "js/car.js", "js/tour.js", "js/mini.js", "mini.html", "mini.css", "js/sound.js", "js/listview.js", "js/nowlyrics.js", "js/stage.js", "js/shell.js", "js/nowpage.js", "js/wave.js", "js/offline.js", "js/account.js", "js/you.js", "js/people.js", "js/circles.js", "js/words.js", "js/credits.js", "js/dress.js", "js/wall.js", "wall.html", "wall.css", "js/window.js", "js/platforms.js", "js/connect.js", "designs/spotify.css", "designs/pandora.css", "designs/applemusic.css", "designs/tidal.css", "designs/amazon.css", "designs/deezer.css", "designs/ytmusic.css", "designs/soundcloud.css", "js/designs.js", "js/select.js", "js/tint.js", "js/motion.js", "polish.css", "extras.css", "js/loudness.js", "js/eq.js", "js/crossfade.js", "fonts/figtree.woff2",
   "fonts/unbounded.woff2", "fonts/instrument-sans.woff2", "icons/icon-192.png",
 ];
 
@@ -13,7 +14,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
-    const old = (await caches.keys()).filter((k) => k !== SHELL);
+    const old = (await caches.keys()).filter((k) => k !== SHELL && k !== SONGS);
     await Promise.all(old.map((k) => caches.delete(k)));
     await self.clients.claim();
     if (!old.length) return;  // first time here: nothing out of date on screen
@@ -33,15 +34,33 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
   // Network first so updates show up right away; fall back to the cached shell.
-  e.respondWith(
-    fetch(e.request, url.origin === location.origin && e.request.mode !== "navigate" ? { cache: "no-cache" } : undefined)
-      .then((res) => {
-        if (res.ok && url.origin === location.origin) {
-          const copy = res.clone();
-          caches.open(SHELL).then((c) => c.put(e.request, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(e.request).then((hit) => hit || caches.match("index.html")))
-  );
+  const network = fetch(e.request, url.origin === location.origin && e.request.mode !== "navigate" ? { cache: "no-cache" } : undefined)
+    .then((res) => {
+      if (res.ok && url.origin === location.origin) {
+        const copy = res.clone();
+        caches.open(SHELL).then((c) => c.put(e.request, copy));
+      }
+      return res;
+    });
+  const kept = () => caches.match(e.request).then((hit) => hit || (e.request.mode === "navigate" ? caches.match(url.pathname, { ignoreSearch: true }).then((h) => h || caches.match("index.html")) : undefined));
+  // Out of reach can also mean no answer at all: after a few seconds the kept one will do.
+  const patience = new Promise((ok) => setTimeout(ok, 4000)).then(kept).then((hit) => hit ?? network);
+  e.respondWith(Promise.race([network.catch(async () => (await kept()) ?? Response.error()), patience]));
+});
+
+// ---------- notifications (pulsar/push.py) ----------
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(d.title || "Pulsar", { body: d.body || "", tag: d.tag, icon: "icons/icon-192.png", data: { url: d.url || "#/home" } }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const go = String(e.notification.data?.url || "#/home");
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: "window" })).find((c) => new URL(c.url).pathname.match(/\/(index\.html)?$/));
+    if (!open) return self.clients.openWindow(`./${go.startsWith("#") ? go : "#/home"}`);
+    open.postMessage({ go });
+    return open.focus();
+  })());
 });

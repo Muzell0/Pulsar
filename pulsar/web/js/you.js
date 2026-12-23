@@ -2,8 +2,9 @@
 // Settings list. Laid out like Spotify's phone app; computers get the same pages, wider.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML } from "./ui.js";
+import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML, openMenu } from "./ui.js";
 import * as store from "./store.js";
+import * as past from "./past.js";
 
 let kit;  // { ctx, TrackList, topPage }: what these pages need from views.js
 export const init = (k) => { kit = k; };
@@ -29,7 +30,7 @@ export function weekName(start, end) {
 const whenWords = (back) => (back === 0 ? "this week" : back === 1 ? "last week" : "that week");
 const RANGES = [["", "By week"], ["month", "Last 4 weeks"], ["half", "Last 6 months"], ["all", "All time"]];
 export const rangeChips = (on) => `<div class="chips stats-chips" role="group" aria-label="Time range">${RANGES.map(([k, label]) =>
-  `<a class="chip" href="#/stats${k && `/${k}`}" aria-pressed="${k === on}">${label}</a>`).join("")}</div>`;
+  `<a class="chip" href="#/stats${k && `/${k}`}" ${k === on ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</div>`;
 
 const fan = (covers, round) => `<div class="stat-fan${round ? " round" : ""}">${covers.slice(0, 3).map((c) => coverHTML(c, { round })).join("")}</div>`;
 
@@ -51,6 +52,7 @@ export async function week(main, arg, alive) {
     ${subHead("Listening stats", d.plays ? `<button class="round-btn" data-share aria-label="Share"><svg><use href="#i-share"/></svg></button>` : "")}
     <h1 class="page-title">Listening stats</h1>
     ${rangeChips("")}
+    <a class="stat-card look-link" href="#/look"><span class="stat-name">Look back<svg aria-hidden="true"><use href="#i-chev-right"/></svg></span><small>On this day, your calendar, streaks, milestones and the time machine</small></a>
     <div class="week-head"><div><h2>${back === 0 ? "This week" : back === 1 ? "Last week" : name}</h2>${back < 2 ? `<p>${name}</p>` : ""}</div>
       ${d.plays ? `<button class="ghost small only-desktop" data-share>Share</button>` : ""}
       <a class="round-btn" href="#/stats/week/${back + 1}" aria-label="The week before"><svg><use href="#i-chev-left"/></svg></a>
@@ -64,9 +66,10 @@ export async function week(main, arg, alive) {
       </div></div>`
     : `<p class="empty" style="padding-left:0">Nothing played ${when}${back ? "" : " yet"}. Songs you play on any of your devices count here.</p>`}
   </div>`;
-  $$("[data-share]", main).forEach((b) => b.addEventListener("click", () => share([
+  const picture = () => past.picture({ title: `My week, ${name}`, big: d.minutes.toLocaleString(), unit: "minutes of music", songs: d.top_tracks, names: d.top_artists.map((a) => a.name) });
+  $$("[data-share]", main).forEach((b) => b.addEventListener("click", () => openMenu(b, [{ text: "As a picture", icon: "i-image", run: picture }, { text: "As text", icon: "i-link", run: () => share([
     `My week in music, ${name}`, `${plural(d.minutes, "minute")} listened`,
-    song && `Top song: ${song.title} by ${artists(song)}`, artist && `Top artist: ${artist.name}`].filter(Boolean).join("\n"))));
+    song && `Top song: ${song.title} by ${artists(song)}`, artist && `Top artist: ${artist.name}`].filter(Boolean).join("\n")) }])));
 }
 
 /** The phone's own share sheet, or the clipboard where there isn't one. */
@@ -198,11 +201,11 @@ export async function recents(main, _, alive) {
 export const PARTS = [
   ["people", "i-people", "Profiles and friends", "Profiles • Parental controls • Friends • Concerts", ["#people-block"]],
   ["display", "i-note", "Content and display", "Design • Colors • Folders", ["#appearance-block"]],
-  ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm", ["#playback-block", "#alarm-block", "#radio-block"]],
-  ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#quality-block", "#whisper-block"]],
-  ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#sync-block"]],
+  ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm • Shortcuts", ["#playback-block", "#touch-block", "#alarm-block", "#tuner-block", "#radio-block", "#calls-block", "#hotkeys-block"]],
+  ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#sound-block", "#quality-block", "#whisper-block"]],
+  ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • TV • Lights • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#secure-block", "#phone-block", "#claude-block", "#panel-block", "#plugins-block", "#tv-block", "#lights-block", "#siri-block", "#scrobble-block", "#discord-block", "#sync-block"]],
   ["offline", "i-down", "Downloads and files", "Downloads • Music folders", ["#downloads-block", "#folders-block"]],
-  ["about", "i-info", "Updates and help", "Version • Troubleshooting", ["#updates-block", "#trouble-block", "#helpers-block"]],
+  ["about", "i-info", "Updates and help", "Version • Backups • Troubleshooting", ["#updates-block", "#backup-block", "#trouble-block", "#helpers-block"]],
 ];
 
 export function settingsList(main, arg) {

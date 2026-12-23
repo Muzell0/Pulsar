@@ -368,7 +368,7 @@ def _explain(msg: str) -> str:
 
 def relaunch(module: str) -> None:
     """Start a fresh Pulsar that waits for this one to let go of the port."""
-    env = {**os.environ, "PULSAR_RESTARTED": "1"}
+    env = {**os.environ, "PULSAR_RESTARTED": "1", "PULSAR_RELAUNCHED": "1"}
     flags = (0x00000008 | 0x00000200) if os.name == "nt" else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
     subprocess.Popen([sys.executable, "-m", module, *sys.argv[1:]], cwd=PROJECT_ROOT, env=env,
                      creationflags=flags, close_fds=True)

@@ -12,6 +12,26 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
           "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 isn't installed. Get it with: winget install JRSoftware.InnoSetup" }
 
+# Signs a file with Azure Artifact Signing, when the workflow turned it on (PULSAR_SIGN). Otherwise does nothing.
+function Sign($file) {
+  if (-not $env:PULSAR_SIGN) { return }
+  $home_ = Join-Path $root ".signing"
+  $dlib = Join-Path $home_ "bin\x64\Azure.CodeSigning.Dlib.dll"
+  if (-not (Test-Path $dlib)) {
+    New-Item -ItemType Directory -Force $home_ | Out-Null
+    $zip = Join-Path $home_ "client.zip"
+    Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/1.0.151/microsoft.artifactsigning.client.1.0.151.nupkg" -OutFile $zip
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "35375A4BC4E1102DA729FC3D8D9925F774C3BAAE6B8B7FF6398D948CA9AB0D8A") { throw "Microsoft's signing client isn't the file it should be" }
+    Expand-Archive $zip $home_ -Force
+    @{ Endpoint = $env:SIGN_ENDPOINT; CodeSigningAccountName = $env:SIGN_ACCOUNT; CertificateProfileName = $env:SIGN_PROFILE } |
+      ConvertTo-Json | Set-Content (Join-Path $home_ "metadata.json") -Encoding utf8NoBOM
+  }
+  $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+  if (-not $tool) { throw "SignTool isn't here (Windows SDK)" }
+  & $tool.FullName sign /v /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib $dlib /dmdf (Join-Path $home_ "metadata.json") $file; Check "Signing $file"
+  & $tool.FullName verify /pa $file; Check "Checking the signature on $file"
+}
+
 function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed ($LASTEXITCODE)" } }
 
 if ($Ci) {
@@ -38,9 +58,13 @@ if ($LASTEXITCODE -ne 0) { "Whisper lyrics didn't install; building without them
 & $py installer\make_history.py; Check "Version history"
 & $py -m PyInstaller pulsar.spec --noconfirm --clean --log-level WARN; Check "PyInstaller"
 
+Sign "dist\Pulsar\Pulsar.exe"
+
 $ver = (& $py -c "import pulsar; print(pulsar.__version__)").Trim()
 "Building Pulsar-Setup.exe ($ver)..."
 & $iscc "/Qp" "/DAppVer=$ver" (Join-Path $here "pulsar.iss"); Check "Inno Setup"
+
+Sign "dist\Pulsar-Setup.exe"  # before latest.json, which holds its fingerprint
 
 # latest.json: what Pulsar's updater reads from the "Latest build" release (version, fingerprint, notes).
 & $py installer\make_history.py --latest dist\Pulsar-Setup.exe; Check "latest.json"

@@ -1,10 +1,35 @@
 // Swipe a song to queue it, on touch screens (like Spotify mobile):
-// swipe right to add it to the end of the queue, swipe left to play it next.
+// swipe right to add it to the end of the queue, swipe left to like it (or what you picked in
+// Settings > Playback > Touch).
 // Only touch does this; a mouse never swipes. Up-and-down still scrolls the page.
+
+// ---- what this device's fingers do (Settings > Playback > Touch) ----
+const KEY = "pulsar.touch";
+export const SWIPE_CHOICES = ["queue", "next", "like", "off"];
+export const HOLD = { preview: "Plays a bit of it", off: "Moves it, or opens its menu" };
+
+export function loadTouch() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch {}
+  const side = (v, or) => (SWIPE_CHOICES.includes(v) ? v : or);
+  return { right: side(s.right, "queue"), left: side(s.left, "like"), buzz: s.buzz !== false, hold: s.hold in HOLD ? s.hold : "preview" };
+}
+export function saveTouch(changes) {
+  const s = { ...loadTouch(), ...changes };
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {}
+  return s;
+}
+
+/** A tap you can feel. Android only: iPhones don't let web apps vibrate. */
+export function buzz(ms = 8) {
+  if (loadTouch().buzz) try { navigator.vibrate?.(ms); } catch {}
+}
 
 export const SWIPES = {
   queue: { label: "Add to queue", icon: "i-plus" },
   next: { label: "Play next", icon: "i-next" },
+  like: { label: "Like", icon: "i-heart" },
+  off: { label: "", icon: "i-x" },
 };
 const ARM_SHARE = 0.28;  // how far across the row (a share of its width) counts as a swipe
 const ARM_MIN_PX = 72;
@@ -15,9 +40,8 @@ const EDGE_PX = 18;      // touches this close to the screen's edge belong to th
 // Which action a finished swipe of dx pixels does (null: not far enough).
 export function swipeAction(dx, width) {
   const need = Math.max(ARM_MIN_PX, (Number(width) || 0) * ARM_SHARE);
-  if (dx >= need) return "queue";
-  if (dx <= -need) return "next";
-  return null;
+  const sides = loadTouch(), act = dx >= need ? sides.right : dx <= -need ? sides.left : null;
+  return act === "off" ? null : act;
 }
 
 // How far the row moves for a finger that moved dx pixels.
@@ -33,7 +57,7 @@ export function decideAxis(dx, dy) {
   return Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
 }
 
-// Makes the rows of `list` swipeable. onSwipe(row, "queue" | "next") runs when a swipe lands.
+// Makes the rows of `list` swipeable. onSwipe(row, "queue" | "next" | "like") runs when a swipe lands.
 export function enableSwipe(list, { rows = ".row", onSwipe }) {
   let g = null;          // the swipe in progress
   let swallowUntil = 0;  // a swipe isn't also a tap on the song
@@ -69,7 +93,7 @@ export function enableSwipe(list, { rows = ".row", onSwipe }) {
     if (!g.axis) {
       g.axis = decideAxis(dx, dy);
       if (!g.axis) return;
-      if (g.axis === "y") { g = null; return; } // it's a scroll: leave it alone
+      if (g.axis === "y" || loadTouch()[dx > 0 ? "right" : "left"] === "off") { g = null; return; } // it's a scroll: leave it alone
       g.row.classList.add("swiping");
       g.hint = hintFor(list);
     }
@@ -109,7 +133,7 @@ function draw(g) {
   const { row, hint, dx, width } = g;
   const off = dragOffset(dx, width);
   row.style.transform = `translateX(${off}px)`;
-  const kind = dx >= 0 ? "queue" : "next";
+  const kind = loadTouch()[dx >= 0 ? "right" : "left"];
   const armed = swipeAction(dx, width);
   hint.dataset.side = dx >= 0 ? "left" : "right";
   hint.classList.toggle("armed", !!armed);
@@ -119,6 +143,6 @@ function draw(g) {
   hint.style.width = `${Math.abs(off)}px`;
   hint.querySelector("use").setAttribute("href", `#${SWIPES[kind].icon}`);
   hint.querySelector("span").textContent = SWIPES[kind].label;
-  if (armed && armed !== g.armed) navigator.vibrate?.(8); // a small tick where phones allow it
+  if (armed && armed !== g.armed) buzz(); // a small tick where phones allow it
   g.armed = armed;
 }

@@ -15,6 +15,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..plugins import PluginError
 from ..models import Track
 from ..sources import local
 from ..sources.soundcloud import SoundCloudError
@@ -35,20 +36,27 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=200),
     try:
         if kind == "soundcloud":
             tracks = await st.soundcloud.search(q)
+        elif kind.startswith("plug:"):
+            tracks = await st.plugins.find(kind[5:], q)
         else:
             tracks = await st.youtube.search(q, kind=kind)
-    except (SourceError, SoundCloudError) as e:
+    except (SourceError, SoundCloudError, PluginError) as e:
         raise HTTPException(502, str(e))
     return {"tracks": _with_likes(request, tracks)}
 
 
 @router.get("/radio/{track_id}")
-async def radio(track_id: str, request: Request):
+async def radio(track_id: str, request: Request, title: str = "", artist: str = ""):
     try:
-        tracks = await _state(request).youtube.radio(track_id)
+        ear = _state(request).ear
+        seed = Track(id=track_id, source="youtube", title=title, artists=[artist] if artist else [])
+        tracks = await _state(request).youtube.radio(track_id, limit=60 if ear.tuned() else 25)
+        if title:  # so Why this song? can say where they came from
+            _state(request).mixes.note(seed, tracks)
     except SourceError as e:
         raise HTTPException(502, str(e))
-    return {"tracks": _with_likes(request, _state(request).db.radio_filter(tracks))}
+    tracks = _state(request).db.radio_filter(tracks)
+    return {"tracks": _with_likes(request, ear.tune(tracks, 30, [seed]) if ear.tuned() else tracks)}
 
 
 # ---- songs and artists you don't want in radio -------------------------------------
@@ -97,7 +105,7 @@ async def library_search(request: Request, q: str = Query(min_length=1, max_leng
 @router.post("/library/rescan")
 async def rescan(request: Request):
     st = _state(request)
-    report = await asyncio.to_thread(local.scan, st.db, st.settings.music_dirs)
+    report = await asyncio.to_thread(local.scan, st.db, local.folders(st.settings))
     return report
 
 
@@ -155,9 +163,11 @@ async def recent(request: Request, limit: int = Query(50, le=500)):
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
     db, blocked = _state(request).db, _state(request).people.blocked
-    saved = db.downloaded_ids()
-    out = [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved} for t in tracks]
+    saved, marks, sounds = db.downloaded_ids(), _state(request).songs.all(), _state(request).ear.all()
+    out = [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved, **marks.get(t.id, {})} for t in tracks]
     for d in out:
+        if heard := sounds.get(d["id"]):
+            d["sound"] = heard
         if why := blocked(d):
             d["blocked"] = why
     return out
@@ -176,6 +186,7 @@ class PlayBody(BaseModel):
     start: int | None = 0  # None: from the top (a random song when shuffle is on)
     shuffle: bool | None = None  # True/False also turns shuffle on/off (Shuffle play)
     source: PlayedFrom | None = None
+    at: float | None = Field(None, ge=0)  # start the first one at this spot
 
 
 class TracksBody(BaseModel):
@@ -251,7 +262,7 @@ async def play(body: PlayBody, request: Request, client: str | None = Client):
     st = _state(request)
     before = st.player.replace_snapshot(body.tracks)  # so a Play that wiped your queue can be undone
     _run(st.player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle,
-         source=body.source.model_dump() if body.source else None)
+         source=body.source.model_dump() if body.source else None, at=body.at)
     return {**_ack(request), "undo": st.undo.add(lambda: st.player.unreplace(before)) if before else None}
 
 
@@ -355,6 +366,41 @@ async def private(body: OnBody, request: Request):
     return {**_ack(request), "private": p.private}
 
 
+class SpeedBody(BaseModel):
+    speed: float
+
+
+@router.post("/player/speed")
+async def speed(body: SpeedBody, request: Request):
+    """0.5 to 2, with the pitch kept. Long tracks (podcasts, mixes) keep their own speed."""
+    p = _state(request).player
+    _run(p.set_speed, body.speed)
+    return {**_ack(request), "speed": p.speed}
+
+
+class LoopBody(BaseModel):
+    start: float | None = None
+    end: float | None = None
+
+
+@router.post("/player/loop")
+async def loop(body: LoopBody, request: Request):
+    """Play one section over and over: {"start": 30, "end": 45}. {} stops looping."""
+    p = _state(request).player
+    _run(p.set_loop, body.start, body.end)
+    return {**_ack(request), "loop": p.loop}
+
+
+@router.post("/player/skip-silence")
+async def skip_silence(body: OnBody, request: Request):
+    """Settings > Playback > Skip silence at the start and end of songs."""
+    p = _state(request).player
+    p.set_skip_silence(body.on)
+    if body.on and p.current:
+        _state(request).loudness.request(p.current.id, wave=True)
+    return {**_ack(request), "skip_silence": p.skip_silence}
+
+
 @router.post("/player/normalize")
 async def normalize(body: NormalizeBody, request: Request):
     """Settings > Playback > Even out volume. One setting for every device."""
@@ -398,6 +444,8 @@ class AlarmBody(BaseModel):
     source: str | None = Field(default=None, max_length=200)  # "liked" or "playlist:<id>"
     volume: float | None = Field(default=None, ge=0.05, le=1)
     rise_minutes: float | None = Field(default=None, ge=0, le=30)
+    by_day: dict[str, str] | None = Field(default=None, max_length=7)  # {"0": "playlist:<id>"}: Monday's own music
+    snooze_minutes: int | None = Field(default=None, ge=1, le=60)
 
 
 @router.get("/alarm")
@@ -409,10 +457,27 @@ async def alarm(request: Request):
 async def set_alarm(body: AlarmBody, request: Request):
     st = _state(request)
     changes = body.model_dump(exclude_none=True)
-    src = changes.get("source")
-    if src and src != "liked" and not (src.startswith("playlist:") and st.db.playlist(src.split(":", 1)[1])):
-        raise HTTPException(400, "Pick Liked Songs or one of your playlists")
+    for src in (changes.get("source"), *(changes.get("by_day") or {}).values()):
+        if src and src != "liked" and not (src.startswith("playlist:") and st.db.playlist(src.split(":", 1)[1])):
+            raise HTTPException(400, "Pick Liked Songs or one of your playlists")
     return st.alarm.save(changes)
+
+
+@router.post("/alarm/snooze")
+async def snooze_alarm(request: Request):
+    """Quiet for a few minutes, then again."""
+    a = _state(request).alarm
+    if not a.snooze():
+        raise HTTPException(409, "The alarm isn't going off")
+    return a.status()
+
+
+@router.post("/alarm/up")
+async def alarm_up(request: Request):
+    """I'm up: the alarm is done for today and the music keeps playing."""
+    a = _state(request).alarm
+    a.done()
+    return a.status()
 
 
 @router.post("/alarm/try")
@@ -576,10 +641,10 @@ def _say(t: Track, mode: str, has_output: bool) -> str:
 
 # ---- live events (Server-Sent Events) -----------------------------------------
 @router.get("/events")
-async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60)):
+async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60), watch: bool = False):
     player = _state(request).player
     client = client[:64] or uuid.uuid4().hex
-    c = player.connect(client, name)
+    c = player.watch(client) if watch else player.connect(client, name)
 
     async def gen():
         try:

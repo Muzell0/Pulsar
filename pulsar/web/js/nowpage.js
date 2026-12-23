@@ -4,7 +4,9 @@
 
 import { api, post } from "./api.js";
 import { $, $$, esc, art, artists } from "./ui.js";
+import { spell } from "./words.js";
 import * as nowlyrics from "./nowlyrics.js";
+import * as karaoke from "./karaoke.js";
 import * as store from "./store.js";
 import * as wave from "./wave.js";
 import { shell } from "./shell.js";
@@ -20,8 +22,11 @@ let heldUntil = 0;   // you scrolled the lyrics yourself: don't pull them back f
 
 export const isPage = () => app.dataset.player === "page";
 export const isOpen = () => isPage() && app.classList.contains("now-open");
+// Tablets: the panel designs show the whole lyrics beside the queue (extras.css, "tablets").
+const TABLET = matchMedia("(min-width: 721px) and (max-width: 1060px), (min-width: 721px) and (pointer: coarse)");
+export const both = () => !isPage() && TABLET.matches && app.classList.contains("now-open");
 /** On screen: the full page, or the panel some designs open from the player bar. */
-const showing = () => isPage() && (isOpen() || app.classList.contains("queue-open"));
+const showing = () => both() || (isPage() && (isOpen() || app.classList.contains("queue-open")));
 
 export function init(context) {
   ctx = context;
@@ -48,7 +53,8 @@ export function init(context) {
     e.target.closest("[data-add]") ? ctx.enqueue(t) : ctx.play(similar.tracks, similar.tracks.indexOf(t));
   });
   for (const ev of ["wheel", "touchmove"]) box.addEventListener(ev, () => { heldUntil = performance.now() + 3500; }, { passive: true });
-  nowlyrics.onLoad(() => { if (tab === "lyrics") draw(true); });
+  nowlyrics.onLoad(() => { if (tab === "lyrics" || both()) draw(true); });
+  TABLET.addEventListener?.("change", () => follow(song));
   window.addEventListener("resize", () => drawWave());
   window.addEventListener("pulsar:shell", () => { drawnFor = ""; show(); });
   show();
@@ -71,6 +77,7 @@ export const current = () => tab;
 export function follow(t) {
   song = t ?? null;
   drawWave();
+  if (both()) return draw();
   if (!isPage()) return;
   draw();
   if (shell().waves && song) {
@@ -80,13 +87,14 @@ export function follow(t) {
 }
 
 function draw(force = false) {
-  if (!ctx || !isPage() || tab === "queue") return;
-  const key = `${tab}:${song?.id}`;
+  const words = both();
+  if (!ctx || (!words && (!isPage() || tab === "queue"))) return;
+  const key = `${words ? "lyrics" : tab}:${song?.id}`;
   if (!force && key === drawnFor) return;
   drawnFor = key;
   line = null;
   box.scrollTop = 0;
-  tab === "lyrics" ? drawLyrics() : drawSimilar();
+  words || tab === "lyrics" ? drawLyrics() : drawSimilar();
 }
 
 const note = (text) => `<p class="empty">${text}</p>`;
@@ -96,9 +104,11 @@ function drawLyrics() {
   if (!d) { box.innerHTML = note("Finding lyrics…"); if (showing()) nowlyrics.load(song); return; }
   if (d.status === "synced") {
     box.innerHTML = `<div class="np-words">${d.lines.map((l) => `<p class="lyric${l.text ? "" : " gap"}" data-t="${l.t}">${esc(l.text)}</p>`).join("")}</div>`;
+    spell(song.id, [...box.querySelectorAll(".lyric")], d.lines.map((l) => l.text));
     tick(ctx.position());
   } else if (d.status === "plain") {
     box.innerHTML = `<div class="np-words plain">${(d.plain || "").split("\n").map((l) => `<p class="lyric">${esc(l) || "&nbsp;"}</p>`).join("")}</div>`;
+    spell(song.id, [...box.querySelectorAll(".lyric")], (d.plain || "").split("\n"));
   } else if (d.status === "instrumental") box.innerHTML = note("It's an instrumental. No words in this one.");
   else box.innerHTML = note(`No lyrics for this one yet. <a class="ghost small" href="#/lyrics">Ways to get them</a>`);
 }
@@ -133,13 +143,15 @@ export function tick(pos, dur = song?.duration ?? 0) {
   if (!showing()) return;
   done = dur ? Math.min(1, pos / dur) : 0;
   drawWave();
-  if (tab !== "lyrics" || !song) return;
+  if ((tab !== "lyrics" && !both()) || !song) return;
   const lines = nowlyrics.current(song.id)?.lines;
   if (!lines?.length) return;
   const i = nowlyrics.lineAt(lines, pos);
-  if (i === line) return;
-  line = i;
   const rows = $$(".lyric", box);
+  if (karaoke.on() && i >= 0 && rows[i]) karaoke.sing(rows[i], lines[i], lines[i + 1], pos + 0.1);
+  if (i === line) return;
+  if (line >= 0 && rows[line]) karaoke.stop(rows[line]);
+  line = i;
   rows.forEach((r, k) => { r.classList.toggle("now", k === i); r.classList.toggle("past", k < i); });
   if (i >= 0 && performance.now() > heldUntil && box.scrollHeight > box.clientHeight) {
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;

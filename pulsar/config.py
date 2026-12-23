@@ -40,6 +40,7 @@ class Settings:
     whisper_model: str = "small"
     # Your own Spotify developer app's Client ID (Settings > Spotify). No secret needed.
     spotify_client_id: str = ""
+    tidal_client_id: str = ""
     # Install waiting updates automatically when Pulsar quits.
     auto_update: bool = False
     # Play songs that came from Spotify in the Spotify app (Pulsar becomes the remote).
@@ -112,6 +113,8 @@ def load_settings(path: Path | None = None) -> Settings:
         s.whisper_model = w
     if "spotify_client_id" in raw:
         s.spotify_client_id = str(raw["spotify_client_id"]).strip()
+    if "tidal_client_id" in raw:
+        s.tidal_client_id = str(raw["tidal_client_id"]).strip()
     if "auto_update" in raw:
         s.auto_update = bool(raw["auto_update"])
     if "spotify_playback" in raw:
@@ -143,6 +146,7 @@ def save_settings(s: Settings) -> Path:
         f"audio_quality = {q(s.audio_quality)}",
         f"whisper_model = {q(s.whisper_model)}",
         f"spotify_client_id = {q(s.spotify_client_id)}",
+        *([f"tidal_client_id = {q(s.tidal_client_id)}"] if s.tidal_client_id else []),
         f"auto_update = {'true' if s.auto_update else 'false'}",
         f"spotify_playback = {'true' if s.spotify_playback else 'false'}",
         f"youtube_cookies = {q(s.youtube_cookies)}",

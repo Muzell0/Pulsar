@@ -42,6 +42,7 @@ const L = {
   messages: { href: "#/messages", tab: "messages", icon: "i-chat", text: "Messages" },
   concerts: { href: "#/concerts", tab: "concerts", icon: "i-ticket", text: "Concerts" },
   timeline: { href: "#/timeline", tab: "timeline", icon: "i-calendar", text: "Your timeline" },
+  podcasts: { href: "#/podcasts", tab: "podcasts", icon: "i-mic", text: "Podcasts and audiobooks" },
   import: { href: "#/import", tab: "import", icon: "i-import", text: "Import music" },
 };
 const named = (link, text) => ({ ...link, text });
@@ -51,14 +52,14 @@ const STANDARD = {
   words: { library: "Your Library", search: "What do you want to play?" },
 };
 const LIB = named(L.library, "Library");
-const ACCOUNT = { style: "sheet", links: [[L.fresh, named(L.history, "History"), L.stats, L.timeline, L.concerts], [L.downloads, L.import], ["design", L.settings]] };
+const ACCOUNT = { style: "sheet", links: [[L.fresh, named(L.history, "History"), L.stats, L.timeline, L.concerts, L.podcasts], [L.downloads, L.import], ["design", L.settings]] };
 STANDARD.account = ACCOUNT;
 export const SHELLS = {
   spotify: {
     tabs: [L.home, L.search, L.library, L.create],
     words: { library: "Your Library", search: "What do you want to play?" },
     chips: [named(L.home, "All"), named(L.fresh, "New releases"), named(L.history, "Recents"), named(L.stats, "Your stats")],
-    account: { style: "drawer", links: [[named(L.stats, "Listening stats"), L.history, L.timeline, named(L.fresh, "Your Updates"), L.concerts, L.downloads, "design", named(L.settings, "Settings and privacy")]] },
+    account: { style: "drawer", links: [[named(L.stats, "Listening stats"), L.history, L.timeline, named(L.fresh, "Your Updates"), L.concerts, L.podcasts, L.downloads, "design", named(L.settings, "Settings and privacy")]] },
   },
   ytmusic: {
     side: [L.home, L.explore, LIB], tabs: [L.home, L.explore, LIB],

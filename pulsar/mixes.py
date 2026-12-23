@@ -5,7 +5,8 @@
 - This time of day: what you usually play around now ("Tuesday evening").
 - Daily mixes: up to four, each around some of your top artists: songs you know plus
   similar ones from YouTube Music radio. New every day.
-- Fresh finds: songs from artists you've never played or liked. New every week.
+- Weekly discovery: songs you've never played, from artists you've never played or liked. New every
+  Monday, and the old weeks stay (id "fresh-finds", and "fresh-finds@2026-51" for an older one).
 
 The first three come from your own history and work offline. The others are built once a
 day (or week) and kept in mixes.json, so opening Home doesn't ask YouTube again.
@@ -30,6 +31,8 @@ DAY = 86400
 MIN_SONGS = 5         # a mix with fewer songs than this isn't worth showing
 MIX_SIZE = 40
 MAX_DAILY = 4
+KEEP_WEEKS = 52        # how many weeks of discoveries you can go back to
+KEEP_WHY = 2000       # how many suggested songs it remembers the reason for
 RETRY_AFTER = 15 * 60  # after YouTube didn't answer, leave it alone this long
 
 
@@ -41,6 +44,10 @@ def _dayparts(hour: int) -> tuple[str, set[int]]:
     if 17 <= hour < 22:
         return "evening", set(range(17, 22))
     return "late night", {22, 23, 0, 1, 2, 3, 4}
+
+
+_week = lambda w: tuple(int(x) for x in w.split("-"))  # noqa: E731
+_monday = lambda w: dt.date.fromisocalendar(*_week(w), 1)  # noqa: E731
 
 
 def _lead(t: Track) -> str:
@@ -62,8 +69,23 @@ class Mixes:
         self.db = db
         self.youtube = youtube
         self.path = Path(data_dir) / "mixes.json"
+        self.ear = None  # ear.py, for Tune the radio
         self._lock = asyncio.Lock()
         self._failed_at = 0.0
+        self.why: dict[str, dict] = self._load().get("why", {})  # song id -> the song of yours it came from
+
+    async def _near(self, seed: Track, limit: int = 25) -> list[Track]:
+        """Songs like this one, remembering which song each came from (Why this song?)."""
+        found = await self.youtube.radio(seed.id, limit=limit)
+        self.note(seed, found)
+        return found
+
+    def note(self, seed: Track, found: list[Track]) -> None:
+        for t in found:
+            self.why.pop(t.id, None)
+            self.why[t.id] = {"title": seed.title, "artists": seed.artists[:2]}
+        while len(self.why) > KEEP_WHY:
+            self.why.pop(next(iter(self.why)))
 
     # ---- from your own history -------------------------------------------------------
     def local(self, now: float | None = None) -> list[dict]:
@@ -99,7 +121,18 @@ class Mixes:
         return [m for m in local if m["id"] == "right-now"] + made + [m for m in local if m["id"] != "right-now"]
 
     async def get(self, mid: str) -> dict | None:
+        if mid.startswith("fresh-finds@"):
+            week = mid.partition("@")[2]
+            tracks = self._load().get("weeks", {}).get(week)
+            return {"id": mid, "name": "Weekly discovery", "description": f"What was new to you the week of {_monday(week):%B} {_monday(week).day}",
+                    "tracks": [Track.model_validate(t) for t in tracks]} if tracks else None
         return next((m for m in await self.all() if m["id"] == mid), None)
+
+    def weeks(self) -> list[dict]:
+        """The weeks of discoveries there are, newest first, this week's too."""
+        d = self._load()
+        now = [{"id": "fresh-finds", "monday": _monday(d["week"]).isoformat()}] if d.get("fresh") and d.get("week") else []
+        return now + [{"id": f"fresh-finds@{w}", "monday": _monday(w).isoformat()} for w in sorted(d.get("weeks", {}), key=_week, reverse=True)]
 
     async def _made(self) -> list[dict]:
         today = dt.date.today()
@@ -114,8 +147,10 @@ class Mixes:
                 if saved.get("week") != week:
                     fresh = await self._build_fresh()
                     if fresh:
-                        saved.update(week=week, fresh=fresh)
-                self._save(saved)
+                        old = {saved["week"]: saved["fresh"]["tracks"]} if saved.get("fresh") and saved.get("week") else {}
+                        weeks = {**saved.get("weeks", {}), **old}
+                        saved.update(week=week, fresh=fresh, weeks={k: weeks[k] for k in sorted(weeks, key=_week)[-KEEP_WEEKS:]})
+                self._save({**saved, "why": self.why})
             except SourceError as e:
                 self._failed_at = time.time()  # offline or blocked: yesterday's mixes still play
                 log.info("Mixes not built: %s", e)
@@ -146,7 +181,7 @@ class Mixes:
         while left and len(mixes) < MAX_DAILY:
             first = left.pop(0)
             seed = random.choice(by_artist[first][:3])
-            similar = await self.youtube.radio(seed.id, limit=MIX_SIZE)
+            similar = await self._near(seed, MIX_SIZE)
             # your other artists that YouTube Music plays next to this one go in the same mix
             near = {_fold(a) for t in similar for a in t.artists}
             group = [first, *[a for a in left if a in near][:4]]
@@ -174,7 +209,7 @@ class Mixes:
         found: dict[str, Track] = {}
         per_artist: dict[str, int] = {}
         for seed in random.sample(seeds[:30], min(5, len(seeds[:30]))):
-            for t in await self.youtube.radio(seed.id, limit=50):
+            for t in await self._near(seed, 50):
                 a = _lead(t)
                 if t.id in known_ids or t.id in found or any(_fold(x) in known for x in t.artists) or per_artist.get(a, 0) >= 2:
                     continue
@@ -184,7 +219,7 @@ class Mixes:
         random.shuffle(tracks)
         if len(tracks) < MIN_SONGS:
             return None
-        return {"id": "fresh-finds", "name": "Fresh finds", "description": "Artists you haven't played yet. New every week",
+        return {"id": "fresh-finds", "name": "Weekly discovery", "description": "30 songs by artists you haven't played yet. New every Monday",
                 "tracks": [t.model_dump() for t in spread(tracks[:30])]}
 
     async def similar_to(self, tracks: list[Track], count: int = 10, seeds: int = 3) -> list[Track]:
@@ -196,7 +231,7 @@ class Mixes:
             t = random.choice(tracks)
             picks = (await self.youtube.search(f"{t.title} {' '.join(t.artists[:1])}".strip(), limit=1))[:1]
         have = {t.id for t in tracks} | {(_fold(t.title), _lead(t)) for t in tracks}
-        lists = await asyncio.gather(*(self.youtube.radio(t.id) for t in picks), return_exceptions=True)
+        lists = await asyncio.gather(*(self._near(t, 50 if self.ear and self.ear.tuned() else 25) for t in picks), return_exceptions=True)
         good = [x for x in lists if not isinstance(x, BaseException)]
         if lists and not good:
             raise lists[0]
@@ -206,7 +241,11 @@ class Mixes:
                 if i < len(x) and x[i].id not in have and (_fold(x[i].title), _lead(x[i])) not in have:
                     have |= {x[i].id, (_fold(x[i].title), _lead(x[i]))}
                     out.append(x[i])
-        return self.db.radio_filter(out)[:count]
+        out = self.db.radio_filter(out)
+        if not self.ear or not self.ear.tuned():
+            return out[:count]
+        ids = {t.id for t in tracks}
+        return [t for t in self.ear.tune(out, count + 5, tracks) if t.id not in ids][:count]
 
     # ---- the saved file ----------------------------------------------------------------
     def _load(self) -> dict:

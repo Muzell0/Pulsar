@@ -1,13 +1,13 @@
 // Pulsar app shell: live player state, the bar, now playing + queue, menus,
 // routing, keyboard and media keys.
 
-import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
+import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiError } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
-import { look, rememberThemes } from "./theme.js";
+import { look, rememberThemes, playingFrom } from "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
@@ -15,15 +15,43 @@ import { tintOf } from "./tint.js";
 import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
+import * as gadgets from "./gadgets.js";
+import * as wave from "./wave.js";
+import * as vinyl from "./vinyl.js";
+import * as speakers from "./speakers.js";
+import * as access from "./access.js";
+import "./layout.js";
+import * as origins from "./origins.js";
+import * as guess from "./guess.js";
+import * as guests from "./guests.js";
+import * as places from "./places.js";
 import "./designs.js";
 import { shell, markTab } from "./shell.js";
 import * as nowpage from "./nowpage.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
 import * as people from "./people.js";
+import { credits } from "./credits.js";
+import "./dress.js";
 import * as connect from "./connect.js";
 import "./window.js";
+import * as around from "./around.js";
+import * as phone from "./phone.js";
+import * as assist from "./assist.js";
+import * as plugins from "./plugins.js";
 import * as platforms from "./platforms.js";
+import * as touch from "./touch.js";
+import * as tune from "./tune.js";
+import * as spoken from "./spoken.js";
+import * as marks from "./marks.js";
+import * as find from "./find.js";
+import * as tidy from "./tidy.js";
+import * as mood from "./mood.js";
+import * as timing from "./timing.js";
+import * as pc from "./pc.js";
+import * as command from "./command.js";
+import * as car from "./car.js";
+import * as tour from "./tour.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -44,7 +72,7 @@ const isOutput = () => state?.output?.id === clientId;
 // opts.shuffle: true/false also turns shuffle on or off (the Shuffle play button).
 // When this replaced a queue you'd built up, a message offers to bring it back (message: what to say).
 // What the page on screen is, so Recents can say which playlist or album songs were played from.
-const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder"];
+const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder", "podcast", "book"];
 function pageSource() {
   const title = PLAYED_FROM.includes(shownPage?.split("/")[0]) && $("#main .hero h1")?.textContent.trim();
   return title ? { href: `#/${shownPage}`, title, kind: $("#main .hero-kind")?.textContent.trim() ?? "" } : null;
@@ -54,6 +82,12 @@ async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
   if (start !== null && tracks[start]?.blocked) return toast(tracks[start].blocked);
   opts = { source: pageSource(), ...opts };
+  if (tracks.some((t) => t.lookup)) {  // some are only names from another app's history
+    const first = tracks[start ?? 0];
+    if (!(await store.real(first))) return;
+    tracks = tracks.filter((t) => !t.lookup);
+    start = start === null ? null : tracks.indexOf(first);
+  }
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
   else if (r && message) toast(message);
@@ -62,7 +96,7 @@ async function play(tracks, start = 0, opts = {}, message = "") {
 
 async function radio(t) {
   if (t.source !== "youtube") return toast("Radio works for YouTube songs");
-  const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}`));
+  const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}?title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent((t.artists ?? [])[0] ?? "")}`));
   if (!data) return;
   await play([t, ...store.absorb(data.tracks)], 0, { source: null }, `Radio started from ${t.title}`);
 }
@@ -83,7 +117,8 @@ async function dislike() {
 $$(".dislike").forEach((b) => b.addEventListener("click", dislike));
 
 // next: right after the song playing (Play next), otherwise at the end of the queue.
-function enqueue(t, next = false) {
+async function enqueue(t, next = false) {
+  t = await store.real(t);
   if (!t) return;
   return attempt(async () => {
     await post(next ? "/api/player/next-up" : "/api/player/add", { tracks: [store.clean(t)] });
@@ -98,20 +133,30 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
     { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
     { text: "Add to playlist", icon: "i-library", sub: () => store.playlistMenu([t]) },
-    { text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) },
+    ...(t.spoken ? [] : [{ text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) }]),
     ...(t.source !== "local" ? [isSaved
       ? { text: "Remove download", icon: "i-down-done", run: () => store.removeDownload(t) }
       : { text: "Download", icon: "i-down", run: () => store.download([t]) }] : []),
     { sep: true },
     ...(t.source === "youtube" ? [{ text: "Start radio", icon: "i-radio", run: () => radio(t) },
-      { text: "Keep out of radio", icon: "i-x", sub: () => [
+      { text: "Radio options", icon: "i-tune", sub: () => [
+        { text: "Tune the radio", icon: "i-tune", run: mood.tuneRadio }, { sep: true }, { label: "Keep out of radio" },
         { text: `This song: ${t.title}`, run: () => hideFromRadio("song", t.id, `${t.title} (${artists(t)})`) },
         ...(t.artists ?? []).slice(0, 3).map((a) => ({ text: `Everything by ${a}`, run: () => hideFromRadio("artist", a, a) })),
       ] }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
-    { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
-    ...(people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
+    ...(t.spoken ? spoken.trackRows(t) : [{ text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
+    { text: "About this song", icon: "i-info", sub: () => [
+      { text: "Credits", icon: "i-people", run: () => credits(t) },
+      { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
+      { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
+      ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
+      { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
+      { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
+      { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
+    ] }, ...spoken.bookRow(t)]),
+    ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
@@ -128,6 +173,8 @@ views.init({
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
   crossfade: () => state?.crossfade ?? 0,
+  smartFade: () => !!state?.smart_fade,
+  skipSilence: () => !!state?.skip_silence,
   autoplay: () => state?.autoplay ?? true,
   normalize: () => state?.normalize ?? "normal",
   go: () => route(),
@@ -156,7 +203,7 @@ function route() {
     if (!shownPage) { shownPage = "home"; views.render(["home"]); }  // opened straight on the player: Home goes under it
     return;
   }
-  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local", "friends", "messages", "concerts"].includes(parts[0]) ? parts[0] : "page";
+  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local", "friends", "messages", "concerts", "podcasts", "books"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   markTab(tab);
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
@@ -169,7 +216,7 @@ function route() {
   cameFromNow = false;
   shownPage = hash;
   motion.pageStart(parts);
-  views.render(parts);
+  access.pageChanged(views.render(parts));
 }
 let shownPage = null;      // the page drawn in the main panel
 let cameFromNow = false;   // the last thing on screen was Now playing
@@ -253,7 +300,7 @@ function closeNow() {
 }
 $("#np-close").addEventListener("click", () => {
   if (app.classList.contains("queue-open")) return app.classList.remove("queue-open");
-  if (nowpage.isPage()) return closeNow();
+  if (nowpage.isPage() || nowpage.both()) return closeNow();
   if (matchMedia("(max-width: 1060px)").matches) return closeNow();
   setNp(true);
 });
@@ -380,7 +427,7 @@ async function songFailed() {
     failuresInARow = 0;
     return;
   }
-  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.");
+  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => tidy.copies(t)]] : []);
   setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
 }
 
@@ -397,8 +444,8 @@ function setPlaying(want) {
 
 const controls = {
   play: () => setPlaying(!state?.playing),
-  next: () => attempt(() => post("/api/player/next")),
-  prev: () => attempt(() => post("/api/player/previous")),
+  next: () => (state?.current?.spoken && !state.external ? spoken.skip(spoken.FORWARD) : attempt(() => post("/api/player/next"))),
+  prev: () => (state?.current?.spoken && !state.external ? spoken.skip(-spoken.BACK) : attempt(() => post("/api/player/previous"))),
   // Off, shuffle, smart shuffle (similar songs mixed in), and off again.
   shuffle: async () => {
     const was = { shuffle: !!state?.shuffle, smart_shuffle: !!state?.smart_shuffle };
@@ -409,6 +456,7 @@ const controls = {
     else if (state) { Object.assign(state, was); drawShuffle(); }
   },
   sleep: (el) => sleepMenu(el),
+  tune: (el) => tune.menu(el),
   repeat: async () => {
     const mode = { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"];
     if (await attempt(() => post("/api/player/repeat", { mode }))) {
@@ -431,6 +479,21 @@ $("#btn-lyrics").addEventListener("click", (e) => {
     return openPlayer();
   }
   if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
+});
+let drawnOther = "";
+function drawOther(o) {
+  const key = JSON.stringify(o ?? null), el = $("#other-queue");
+  if (key === drawnOther) return;
+  drawnOther = key;
+  el.hidden = !o;
+  el.innerHTML = o ? `${coverHTML(o.cover)}<span><b>${esc(o.from || "Your other queue")}</b><small>${esc(o.song)}${o.count > 1 ? `, then ${o.count - 1} more` : ""}</small></span>
+    <button class="ghost small" data-swap>Swap</button><button class="icon-btn" data-drop aria-label="Throw the other queue away"><svg><use href="#i-x"/></svg></button>` : "";
+}
+$("#other-queue").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-swap]")) return tune.swapQueues();
+  if (!e.target.closest("[data-drop]")) return;
+  const r = await attempt(() => api("/api/player/queues/other", { method: "DELETE" }));
+  if (r) undoToast("The other queue is gone", r.undo);
 });
 $("#q-clear").addEventListener("click", async () => {
   const r = await attempt(() => post("/api/player/clear"));
@@ -487,6 +550,40 @@ connect.init({
   control: (what) => (what === "play" ? setPlaying(!state?.playing) : attempt(() => post(`/api/player/${what === "next" ? "next" : "previous"}`))),
 });
 
+mood.init({ play });
+stage.init(() => {
+  const t = state?.current, pos = currentPosition(), dur = t?.duration || 1, peaks = t && wave.peaksOf(t.id);
+  return {
+    bins: engine.spectrum(), pos, playing: !!state?.playing, bpm: t?.sound?.bpm ?? 118,
+    loud: peaks ? (peaks[Math.min(peaks.length - 1, Math.floor((pos / dur) * peaks.length))] ?? 50) / 100 : 0.55,
+    hue: Number(/hsl\((\d+)/.exec(app.style.getPropertyValue("--song-tint"))?.[1] ?? 210),
+  };
+});
+vinyl.init({ play });
+origins.init({ play, current: () => state?.current });
+guess.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
+places.init({ play, speaker: () => !!state?.playing && isOutput() });
+gadgets.init({
+  volume: () => state?.volume ?? 1, setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
+  seek: (x) => attempt(() => post("/api/player/seek", { value: x * (state?.current?.duration ?? 0) })),
+  lists: () => (store.summary.playlists ?? []).filter((p) => p.count),
+  playList: async (id) => {
+    const r = await attempt(() => api(id === "liked" ? "/api/likes" : `/api/playlists/${encodeURIComponent(id)}`));
+    if (r?.tracks?.length) play(store.absorb(r.tracks), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
+  },
+  jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
+});
+addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
+timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
+spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
+tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
+  focus: { words: pc.focusWords, stop: pc.focusStop } });
+$("#btn-mini").addEventListener("click", pc.mini);
+// Holding a song to hear it: what's playing on this device goes quiet meanwhile.
+assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.22 : 1)); } });
+touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.12 : 1)); } });
+touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
+
 // ---------- sleep timer ----------
 // The timer lives on the server, so every device shows it and it works whichever one plays.
 let sleepEnds = null;  // performance.now() when a timed sleep ends (null: no timed sleep)
@@ -495,7 +592,7 @@ function sleepLeft() {
   if (!sl) return null;
   if (sl.end_of_song) {
     const dur = state.current?.duration;
-    return dur ? Math.max(0, dur - currentPosition()) : null;
+    return dur ? Math.max(0, dur - currentPosition()) / (state.speed || 1) : null;
   }
   return sleepEnds === null ? null : Math.max(0, (sleepEnds - performance.now()) / 1000);
 }
@@ -513,6 +610,7 @@ function drawSleep() {
   const short = sleepWords(true), long = sleepWords();
   $$('[data-ctl="sleep"]').forEach((b) => {
     b.classList.toggle("on", on);
+    b.classList.toggle("at-end", !!state?.sleep?.end_of_song);
     b.setAttribute("aria-label", on ? `Sleep timer: ${long}` : "Sleep timer");
     b.title = on ? `Sleep timer: ${long}` : "Sleep timer";
     const label = $(".sleep-left", b);
@@ -528,8 +626,11 @@ function sleepMenu(el) {
   openMenu(el, [
     { label: sl ? `Sleep timer: ${sleepWords().toLowerCase()}` : "Stop the music in" },
     ...mins.map(([m, text]) => ({ text, run: () => setSleep({ minutes: m }, `Sleep timer set. The music stops in ${text}.`) })),
-    { text: "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
-    ...(sl ? [{ sep: true }, { text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
+    ...(state?.current?.spoken && spoken.chapterLeft() ? [{ text: "End of this chapter", run: () => setSleep({ minutes: spoken.chapterLeft() / 60 }, "Sleep timer set. It stops at the end of this chapter.") }] : []),
+    { text: state?.current?.spoken ? "When this one ends" : "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
+    { sep: true },
+    pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
+    ...(sl ? [{ text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
   ]);
 }
 // The last seconds of a timed sleep fade out on the speaker instead of cutting off.
@@ -543,8 +644,10 @@ function sleepFade() {
 // ---------- queue ----------
 const queueEl = $("#queue");
 queueEl.addEventListener("click", (e) => {
+  if (e.target.closest("[data-past]")) return showPast();
   const li = e.target.closest(".q-item");
   if (!li) return;
+  if (li.dataset.old) return attempt(() => post("/api/player/next-up", { tracks: [store.clean(before[li.dataset.old])] })).then((r) => r && controls.next());
   const i = Number(li.dataset.i);
   if (e.target.closest("[data-act=remove]")) {
     const t = state.queue[i];
@@ -556,7 +659,7 @@ queueEl.addEventListener("contextmenu", (e) => {
   const li = e.target.closest(".q-item");
   if (!li) return;
   e.preventDefault();
-  trackMenu(li, state.queue[Number(li.dataset.i)], { at: { x: e.clientX, y: e.clientY } });
+  trackMenu(li, li.dataset.old ? before[li.dataset.old] : state.queue[Number(li.dataset.i)], { at: { x: e.clientX, y: e.clientY } });
 });
 let dragFrom = null;
 queueEl.addEventListener("dragstart", (e) => { dragFrom = Number(e.target.closest(".q-item")?.dataset.i); });
@@ -579,9 +682,26 @@ queueEl.addEventListener("drop", (e) => {
 });
 
 const QUEUE_BEHIND = 10, QUEUE_AHEAD = 150; // big queues only draw what's near the current song
+let behind = 0;       // songs before this one on show ("Already played")
+let before = null;    // what played before this queue, once you asked for it
+async function showPast() {
+  if (behind < state.index) behind += behind ? 50 : QUEUE_BEHIND;
+  else {
+    const r = await attempt(() => api("/api/history?limit=60"));
+    if (!r) return;
+    const inQueue = new Set(state.queue.map((t) => t.id)), seen = new Set();
+    before = store.absorb(r.tracks).filter((t) => !inQueue.has(t.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, 30).reverse();
+    if (!before.length) toast("Nothing played before this queue");
+  }
+  drawnQueue = "";
+  const from = queueEl.scrollHeight - queueEl.scrollTop;
+  renderQueue(true);
+  queueEl.scrollTop = queueEl.scrollHeight - from;  // what you were looking at stays put
+}
 let drawnQueue = "";
-function renderQueue() {
+function renderQueue(stay = false) {
   const s = state;
+  drawOther(s.other_queue);
   const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
@@ -592,16 +712,22 @@ function renderQueue() {
   const label = (i) => (i === s.index ? `<li class="q-label">Now playing</li>`
     : i > s.index && why(i) === "auto" && (i === s.index + 1 || why(i - 1) !== "auto") ? `<li class="q-label">Autoplay: similar songs</li>`
     : i === s.index + 1 ? `<li class="q-label">${s.smart_shuffle ? "Next up, smart shuffle" : s.shuffle ? "Next up, shuffled" : "Next up"}</li>` : "");
-  const from = Math.max(0, s.index - QUEUE_BEHIND), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
+  if (s.index < behind - 50) behind = 0;
+  const from = Math.max(0, s.index - behind), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
   const more = s.queue.length - to;
-  queueEl.innerHTML = s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
+  queueEl.classList.toggle("show-past", behind > 0);
+  const past = before ? `<li class="q-label">Before this queue</li>${before.map((t, i) => `<li class="q-item q-old" data-old="${i}">
+      ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
+      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub"><span>${esc(artists(t))}</span></div></div></li>`).join("")}`
+    : `<li><button class="q-more" data-past>${from ? `Show what played before (${from.toLocaleString()})` : "Show what played before this queue"}</button></li>`;
+  queueEl.innerHTML = past + s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
       ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
       <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${why(i) === "smart" ? '<i class="spark" title="Added by smart shuffle">✦</i>' : ""}<span>${esc(artists(t))}</span></div></div>
       <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
     </li>`).join("") + (more > 0 ? `<li class="q-empty">and ${more.toLocaleString()} more</li>` : "");
   const cur = queueEl.querySelector(".is-current");
-  if (cur) { // keep the playing song in view without moving anything else
+  if (cur && !stay) { // keep the playing song in view without moving anything else
     const top = cur.offsetTop; // .queue is position: relative
     if (top < queueEl.scrollTop || top + cur.offsetHeight > queueEl.scrollTop + queueEl.clientHeight) queueEl.scrollTop = top - 8;
   }
@@ -640,6 +766,7 @@ function render(prev) {
       motion.songColor(app, c, t?.cover ? art(t.cover) : null);
     });
     motion.newSong(!prev);
+    spoken.draw(s.external ? null : t);
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $$(".dislike").forEach((b) => (b.disabled = !t));
@@ -656,6 +783,7 @@ function render(prev) {
   $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = s.repeat; b.setAttribute("aria-label", `Repeat: ${s.repeat}`); });
   drawShuffle();
   drawSleep();
+  tune.draw(s);
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
   showPhoneVolume();
   you.drawTiles();
@@ -670,6 +798,7 @@ function render(prev) {
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
   stage.draw(s);
+  car.draw(s);
   followLyrics();
 }
 
@@ -700,7 +829,10 @@ video.setClock(() => currentPosition());
 function currentPosition() {
   if (!state?.current) return 0;
   if (isOutput() && !state.external && engine.hasSource) return engine.position;
-  return state.position + (state.playing ? (performance.now() - stateAt) / 1000 : 0);
+  let at = state.position + (state.playing ? ((performance.now() - stateAt) / 1000) * (state.external ? 1 : state.speed || 1) : 0);
+  const l = state.loop;
+  if (l && state.position < l.end && at >= l.end) at = l.start + ((at - l.end) % (l.end - l.start));
+  return at;
 }
 
 setInterval(() => {
@@ -711,6 +843,7 @@ setInterval(() => {
   $("#t-dur").textContent = $("#m-dur").textContent = $("#w-dur").textContent = clock(dur);
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
   nowlyrics.tick(pos);
+  spoken.tick();
   nowpage.tick(pos, dur);
   views.tick(pos, dur);
   stage.tick(pos, dur);
@@ -731,6 +864,7 @@ if ("mediaSession" in navigator) {
   ms.setActionHandler("pause", () => setPlaying(false));
   ms.setActionHandler("nexttrack", () => post("/api/player/next").catch(() => {}));
   ms.setActionHandler("previoustrack", () => post("/api/player/previous").catch(() => {}));
+  for (const [k, by] of [["seekbackward", -spoken.BACK], ["seekforward", spoken.FORWARD]]) try { ms.setActionHandler(k, () => spoken.skip(by)); } catch {}
   try { ms.setActionHandler("seekto", (d) => post("/api/player/seek", { value: d.seekTime }).catch(() => {})); } catch {}
 }
 
@@ -750,7 +884,8 @@ function nudgeSeek(by) {
 document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && !e.shiftKey && (e.key === "k" || e.key === "l")) { e.preventDefault(); return focusSearch(); }
+  if (mod && !e.shiftKey && e.key === "k") { e.preventDefault(); return command.open(); }
+  if (mod && !e.shiftKey && e.key === "l") { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing) return;
   if (mod && !e.shiftKey) {
@@ -765,6 +900,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
   else if (e.key === "f") stage.toggle(() => stage.draw(state));
+  else if (e.key === "v" && stage.isOpen()) stage.nextScene();
   else if (e.key === "Escape") { if (stage.isOpen()) stage.close(); else if (app.classList.contains("queue-open")) app.classList.remove("queue-open"); else if (nowpage.isOpen()) closeNow(); }
   else if (e.key === "l") store.toggleLike(state?.current);
 });
@@ -784,6 +920,7 @@ function onEvent(msg) {
       }
     }
     state = msg.state;
+    playingFrom(state.source?.href?.match(/^#\/playlist\/([^/?]+)$/)?.[1] ?? null);  // a playlist can have its own design
     sleepEnds = state.sleep && !state.sleep.end_of_song ? performance.now() + state.sleep.remaining * 1000 : null;
     if (msg.slept) toast("Sleep timer stopped the music. Sleep well.");
     if (msg.resumed) toast(`Picking up where you left off, at ${clock(msg.resumed)}`);
@@ -791,7 +928,15 @@ function onEvent(msg) {
     stateAt = performance.now();
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
+    access.songChanged(state.current, state.playing);
+    assist.onState(state);
     video.follow(state);
+  } else if (msg.type === "incoming") {
+    platforms.onIncoming(msg);
+  } else if (msg.type === "speaker") {
+    around.onSpeaker(msg);
+  } else if (msg.type === "podcasts") {
+    spoken.onEvent(msg);
   } else if (msg.type === "releases") {
     // New albums or singles from artists you follow (or someone looked at What's new).
     views.setNewDot(msg.unseen);
@@ -800,8 +945,18 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
+  } else if (["health", "alarm", "focus"].includes(msg.type)) {
+    pc.onEvent(msg);
+    if (msg.type === "call") speakers.onCall(msg);
+    if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
+  } else if (msg.type === "guests") {
+    guests.onEvent(msg);
+  } else if (msg.type === "stand-in") {
+    toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
+  } else if (msg.type === "milestone") {
+    toast(`${msg.title}: your ${msg.plays.toLocaleString()}th play`, { action: "Look back", run: () => (location.hash = "#/look") });
   } else if (msg.type === "signin") { // the Sign in here window finished
     toast(msg.message);
     if (location.hash.startsWith("#/settings")) route();
@@ -880,18 +1035,34 @@ $("#btn-dots").addEventListener("click", (e) => openMenu(e.currentTarget, [
   { text: "Change the design", icon: "i-paint", run: () => designMenu($("#btn-dots")) },
   { text: "Import music", icon: "i-import", run: () => (location.hash = "#/import") },
   { text: "Full screen", icon: "i-full", run: () => stage.toggle(() => stage.draw(state)) },
+  { text: "Mini player", icon: "i-mini", run: pc.mini },
+  { text: "Type a command (Ctrl + K)", icon: "i-search", run: command.open },
   { sep: true },
   ...(upBtn.hidden ? [] : [{ text: update?.behind ? "Update Pulsar" : "Check for updates", icon: "i-update", run: () => upBtn.click() }]),
   { text: "Settings", icon: "i-gear", run: () => (location.hash = "#/settings") },
 ]));
 
+setInterval(() => { if (state && pc.focusOn()) tune.draw(state); }, 20000);  // the minutes left
+
 let wasDown = false;
 async function start() {
-  const info = await api("/api/info").catch(() => null);
+  let gone = false;
+  const slow = setTimeout(() => phone.away(), 9000);  // out of reach can also mean no answer at all
+  const info = await api("/api/info").catch((e) => { gone = !(e instanceof ApiError); return null; });
+  clearTimeout(slow);
+  if (gone && await phone.away()) return;
   if (!info) return; // locked: the token prompt is up
   await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
   route();
   people.load();
+  pc.init();
+  plugins.init({ play });
+  phone.init({ play, tokenQuery: () => (getToken() ? `?token=${encodeURIComponent(getToken())}` : "") });
+  speakers.init({ engine, state: () => state, mine: () => isOutput() && !state?.external, redraw: connect.redraw });
+  tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });
+  api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});
+  api("/api/alarm").then((a) => a.ringing && pc.onAlarm({ ringing: true, snooze: a.snooze_minutes })).catch(() => {});
+  tour.maybe(!info.used && !store.summary.liked && !store.summary.playlists?.length);
   if (info.can_update) {
     upBtn.hidden = false;
     update = { behind: info.update_available ? 1 : 0, incoming: [] };

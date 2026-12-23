@@ -1,0 +1,65 @@
+# Pulsar on a Mac and on Linux: installs it the way people do (install.sh), opens the window, plays a song in
+# it to the end, and quits. The tests run there too. It never publishes anything.
+name: Mac and Linux
+
+on:
+  push:
+    branches: [main]
+    paths: ["pulsar/**", "requirements*.txt", "install.sh", "tests/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["pulsar/**", "requirements*.txt", "install.sh", "tests/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: "3.13"
+
+      - name: What a window needs on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-venv python3-gi gir1.2-webkit2-4.1 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav xvfb dbus-x11 pulseaudio
+
+      - name: Install Pulsar
+        run: PULSAR_REPO="$GITHUB_WORKSPACE" sh install.sh
+
+      - name: Open it, play a song, quit it
+        run: |
+          mkdir -p "$HOME/Music"
+          case "$RUNNER_OS" in
+            macOS) PY="$HOME/Library/Application Support/Pulsar/app/.venv/bin/python" ;;
+            *) PY="$HOME/.local/share/pulsar/app/.venv/bin/python" ;;
+          esac
+          "$("$PY" -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" -v error -y -f lavfi -i "sine=frequency=440:duration=8" -metadata title="Smoke test" -metadata artist=Pulsar "$HOME/Music/smoke.mp3"
+          if [ "$RUNNER_OS" = macOS ]; then
+            python tests/smoke_desktop.py "$HOME/Applications/Pulsar.app/Contents/MacOS/Pulsar"
+          else
+            pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink
+            WEBKIT_DISABLE_COMPOSITING_MODE=1 dbus-run-session -- xvfb-run -a python3 tests/smoke_desktop.py "$HOME/.local/bin/pulsar"
+          fi
+
+      - name: Tests (the ones that need a browser are skipped)
+        run: |
+          git config --global user.name test && git config --global user.email test@example.com  # some make commits
+          python3 -m venv .testenv
+          .testenv/bin/pip install --quiet -r requirements-test.txt
+          .testenv/bin/python -m pytest -q --ignore=tests/test_visual.py

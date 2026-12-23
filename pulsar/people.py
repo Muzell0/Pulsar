@@ -16,6 +16,7 @@ from .alarm import Alarm
 from .concerts import Concerts
 from .db import Database
 from .friends import Friends
+from .podcasts import Podcasts
 from .importers import Importer
 from .platforms import Platforms
 from .mixes import Mixes
@@ -28,7 +29,7 @@ from .undo import UndoBook
 log = logging.getLogger("pulsar.people")
 
 # What app.state.<name> points at the active profile's
-PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms")
+PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms", "podcasts")
 
 
 class Person:
@@ -55,7 +56,9 @@ class People:
         return self.all[self.profiles.active_id]
 
     def _tell(self, person: Person, make: Callable[[], dict]) -> None:
-        """A message for the open pages, when it's for the profile that's on them."""
+        """A message for the open pages, when it's for the profile that's on them, and for phones that want it."""
+        if push := getattr(self.state, "push", None):
+            push.event(person.id, make)
         if self.all.get(self.profiles.active_id) is person:
             self.state.player._broadcast(make())
 
@@ -74,9 +77,10 @@ class People:
         me.undo = UndoBook()
         me.spotify = Spotify(db, st.settings, st.youtube, http, folder)
         me.mixes = Mixes(db, st.youtube, folder)
+        me.mixes.ear = st.ear
         me.releases = Releases(db, st.youtube, on_new=new_releases)
         me.importer = Importer(db, st.youtube)
-        me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir))
+        me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir), settings=st.settings)
         me.alarm = Alarm(folder, st.player, db)
         me.offline = Offline(db, st.downloads, lambda: st.settings.audio_quality, self._prefs.get("offline"), self._save_prefs,
                              lambda: st.player.current.id if st.player.current else None)
@@ -87,6 +91,9 @@ class People:
             "type": "concerts", "unseen": db.unseen_concerts(), "found": found[:5], "count": len(found)}))
         me.friends = Friends(db, folder, st.settings.friends_relay, tell=lambda msg: self._tell(me, lambda: {**msg, "unread": me.friends.unread()}),
                              week=lambda: self._week(db), allowed=lambda: self.limits(pid)["friends"])
+        me.podcasts = Podcasts(db, http, on_new=lambda found: self._tell(me, lambda: {
+            "type": "podcasts", "count": len(found), "title": found[0]["title"], "show": found[0]["show"], "id": found[0]["podcast_id"]}))
+        me.friends.together.changed = me.offline.wake
         return me
 
     @staticmethod
@@ -118,7 +125,7 @@ class People:
         if self._running and not p.tasks:
             loop = asyncio.get_running_loop()
             p.tasks = [loop.create_task(part.background()) for part in
-                       (p.spotify, p.releases, p.alarm, p.offline, p.concerts, p.friends, p.platforms)]
+                       (p.spotify, p.releases, p.alarm, p.offline, p.concerts, p.friends, p.platforms, p.podcasts)]
 
     def stop(self) -> None:
         self._running = False
@@ -179,7 +186,8 @@ class People:
 
 # What a kid profile can't do. Everything else that changes something is their own library or the player.
 _KEPT_FROM_KIDS = ("/api/settings", "/api/update", "/api/profiles", "/api/sync/peer", "/api/sync/remote", "/api/spotify/",
-                   "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms")
+                   "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms", "/api/tidal", "/api/incoming",
+                   "/api/backups", "/api/helpers", "/api/scrobble", "/api/restart", "/api/secure", "/api/claude", "/api/plugins", "/api/pc/hotkeys", "/api/pc/discord")
 _FINE_FOR_KIDS = ("/api/profiles/switch", "/api/spotify/load/", "/api/spotify/sync")
 
 
@@ -188,6 +196,6 @@ def kept_from_kids(method: str, path: str) -> bool:
         return True
     if method in ("GET", "HEAD") or path.startswith(_FINE_FOR_KIDS):
         return False
-    if path.startswith("/api/friends/") and path.endswith(("/messages", "/read")):
+    if path.startswith("/api/friends/") and path.endswith(("/messages", "/read", "/taste")):
         return False  # friends themselves are a switch in the limits; who they are is up to a parent
     return path.startswith(_KEPT_FROM_KIDS)

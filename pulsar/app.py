@@ -9,23 +9,54 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import Settings, load_settings
 from .db import Database
-from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, volume_pref
+from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, speed_pref, volume_pref
 from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
 from .cache import Downloads
+from .calls import Calls
+from .labels import Labels
+from .musicbrainz import MusicBrainz
+from .backup import Backups
+from .discord import Discord
+from .focus import Focus
+from .health import Health
+from .books import Books
+from .guests import Party
+from .incoming import Incoming
+from .lights import Lights
+from .helpers import Helpers
+from .gigs import Gigs
+from .claude import Claude
+from .dj import DJ
+from .plugins import Plugins
+from .push import Push
+from .securelink import FrontDoor, SecureLink
+from .speakers import Speakers
+from .spelling import Spelling
+from .words import Words
+from .past import Past
+from . import pc
+from .places import Places
+from .scrobble import Scrobbler
+from .setlists import Setlists
+from .smart import Smart
+from .ear import Ear
+from .headphones import Headphones
+from .songs import Songs
+from .tidy import Tidy
 from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -61,9 +92,16 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     loudness_box: list = []  # filled in below, once the app (and its web client) exists
 
     def track_started(t):
+        if t.spoken:  # podcasts and audiobooks aren't music: not in your history, stats or what friends see
+            return
         if not player.private:
             app.state.db.add_history(t, player.played_from(t))
+            app.state.places.started()
+            app.state.scrobble.started(t)
+            app.state.plugins.song_started(t)
             app.state.friends.playing(t)
+            if n := app.state.past.reached(t):
+                player._broadcast({"type": "milestone", "plays": n, "title": t.title})
         if loudness_box:
             loudness_box[0].request(t.id)
 
@@ -73,10 +111,24 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.crossfade = crossfade_pref(prefs)
     player.volume = volume_pref(prefs)
     player.normalize = normalize_pref(prefs)
+    player.speed_long = speed_pref(prefs)
+    player.smart_fade = bool(prefs.get("smart_fade", False))
+    player.blend = lambda a, b: app.state.ear.blend(a, b)
+    player.skip_silence = bool(prefs.get("skip_silence", False))
+    player.marks = lambda tid: app.state.songs.marks(tid)
+    player.silence = lambda tid: app.state.songs.silence(tid)
     player.autoplay = bool(prefs.get("autoplay", True))
     player.smart = bool(prefs.get("smart", False)) and player.shuffle
     player.resume_lookup = lambda tid: app.state.db.resume_point(tid)          # long tracks pick up where you left off
     player.on_resume_point = lambda tid, at: app.state.db.save_resume_point(tid, at)
+
+    def spoken(t, at, done):
+        if t.source == "podcast":
+            if done:
+                app.state.podcasts.set_heard(t.id)
+        else:
+            app.state.books.reached(t, at, done)
+    player.on_spoken = spoken
     player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
 
     def warm_up(t):
@@ -111,6 +163,13 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     def autoplay(gen):
         # Similar to the last few songs, not repeating anything already in the queue.
+        if app.state.dj.on:
+            async def more():
+                player.extend_auto(await app.state.dj.make(2), gen)
+            task = asyncio.get_running_loop().create_task(more())
+            finding.add(task)
+            task.add_done_callback(finding.discard)
+            return
         recent = player.queue[-3:]
         find_similar(lambda found: player.extend_auto(found[:20], gen), recent, 40, 2)
 
@@ -137,19 +196,30 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.loop = asyncio.get_running_loop()
         app.state.http = httpx.AsyncClient(
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
         )
+        app.state.plugins.start()
         background = []
         if scan_on_start:
-            asyncio.get_running_loop().run_in_executor(None, local.scan, db, settings.music_dirs)
+            asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.incoming, app.state.lights)]
+            if settings.shared:
+                asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
+            d = pc.load(settings.data_dir).get("discord") or {}
+            app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
+        await app.state.speakers.close()
         app.state.people.stop()
+        app.state.focus.stop(tell=False)
+        app.state.discord.set(False, "")
         for task in background:
             task.cancel()
+        await app.state.lights.put_back()
         await app.state.http.aclose()
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
@@ -157,11 +227,51 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.warm_hint = warm_hint
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
+    app.state.songs = Songs(lambda: app.state.db)
+    app.state.past = Past(lambda: app.state.db)
+    app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
+    app.state.calls = Calls(player._broadcast)
+    app.state.party = Party(player, player._broadcast)
+    app.state.calls.set(pc.load(settings.data_dir).get("calls"))
+    app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
+    app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
+    app.state.places = Places(lambda: app.state.db, app.state.past)
+    app.state.gigs = Gigs(lambda: app.state.db, settings.data_dir / "gigs")
+    app.state.spelling = Spelling(settings.data_dir)
+    app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
+    app.state.tidy = Tidy(lambda: app.state.db, yt, sc, lambda: app.state.http, app.state.past, changed=lambda what: player._broadcast(what))
+    app.state.incoming = Incoming(settings.data_dir, lambda: app.state.db, on_new=lambda tracks, name: app.state.loop.call_soon_threadsafe(
+        player._broadcast, {"type": "incoming", "count": len(tracks), "title": tracks[0].title, "artist": tracks[0].artist_line, "album": tracks[0].album}))
+    app.state.speakers = Speakers(app.state)
+    app.state.secure = SecureLink(lambda: settings.port)
+    app.state.app = app
+    app.state.claude = Claude(app.state, app.state.secure)
+    app.state.dj = DJ(app.state)
+    app.state.plugins = Plugins(app.state, settings.data_dir)
+    downloads.plugins = lambda: app.state.plugins
+    app.state.push = Push(settings.data_dir, lambda: app.state.http, lambda: getattr(app.state, "loop", None))
+    app.state.lights = Lights(app.state)
+    app.state.books = Books(lambda: app.state.db)
+    downloads.podcasts = lambda: app.state.podcasts
+    app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
+    app.state.headphones = Headphones(settings.data_dir, lambda: app.state.http)
+    app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
     app.state.updater = Updater()
+    app.state.focus = Focus(player, lambda: app.state.db, yt)
+    app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()})
+    app.state.health = Health(on_change=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.helpers = Helpers(settings.data_dir, on_ready=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.health.waiting = lambda: app.state.helpers.waiting
+    app.state.health.fallback = lambda: bool(getattr(yt, "download_mode", False))
+    yt.health = app.state.health
+    app.state.quit = None  # and this: closes Pulsar
+    app.state.desktop = None  # desktop.py fills this in: what the app's own window can do
+    app.state.discord = Discord(lambda: {**player.snapshot(with_queue=False)})
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
+    app.state.words = Words(lambda: app.state.db, app.state.lyrics)
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
     app.state.player = player
@@ -170,6 +280,14 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, app.state.db, settings)
     app.state.loudness = Loudness(db, downloads, yt, lambda: app.state.http, settings.data_dir)
     loudness_box.append(app.state.loudness)
+    app.state.loudness.want_edges = lambda: player.skip_silence
+
+    def heard(tid):
+        app.state.ear.heard(tid)
+        if tid in player.near() and (player.smart_fade or app.state.ear.party()):
+            player._changed()  # how the next song comes in may be known now
+    app.state.loudness.on_sound = heard
+    app.state.loudness.on_edges = lambda tid: player.trims_changed() if player.skip_silence and tid in player.near() else None
 
     app.state.syncer = Syncer(db, settings.data_dir, on_change=lambda: player._broadcast({"type": "synced"}))
 
@@ -177,17 +295,26 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     async def require_token(request: Request, call_next):
         from_this_pc = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
         # /api/pair checks its own 6-digit code instead of the token.
-        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair":
+        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair" and not request.url.path.startswith(("/api/guest/", "/api/speaker/")):  # guests.py checks its own code
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
+        if not settings.token and (request.client.host if request.client else "") == "0.0.0.0" and request.url.path.startswith("/api"):
+            return JSONResponse({"detail": "Pulsar isn't open to other devices"}, status_code=403)  # the secure link is still on, sharing isn't
         if app.state.people.profiles.active["kid"] and kept_from_kids(request.method, request.url.path):
             return JSONResponse({"detail": "A kid profile can't change this. Switch to a parent's profile first."}, status_code=403)
         res = await call_next(request)
         # Your likes or playlists may have changed: the downloaded ones follow along.
         if request.method not in ("GET", "HEAD") and request.url.path.startswith(("/api/likes", "/api/playlists", "/api/undo")):
             app.state.offline.wake()
+            app.state.friends._work.set()  # a shared playlist may have changed
         return res
+
+    app.add_middleware(FrontDoor)  # last added, so it's the first one a visit meets
+
+    @app.get("/tv")
+    def tv():
+        return RedirectResponse("tv.html")  # short enough to type with a remote
 
     @app.get("/api/info")
     def info(request: Request):
@@ -195,10 +322,26 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         here = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
         return {"name": "Pulsar", "version": __version__, "commit": up.commit, "auth": bool(settings.token),
                 "tools": tools.status(), "update_available": up.behind > 0,
+                "used": not here or bool(app.state.db.recent(limit=1) or app.state.db.local_count()),  # the first-run tour
                 "can_update": here and up.mode in ("git", "exe")}  # updates install only on this computer
 
+    app.include_router(sound_routes.router)  # first: api.py ends with a catch-all for /player/…
     app.include_router(api.router)
     app.include_router(library.router)
+    app.include_router(songs_routes.router)
+    app.include_router(past_routes.router)
+    app.include_router(find.router)
+    app.include_router(tidy_routes.router)
+    app.include_router(credits_routes.router)
+    app.include_router(pc_routes.router)
+    app.include_router(keep_routes.router)
+    app.include_router(extras_routes.router)
+    app.include_router(guests_routes.router)
+    app.include_router(spoken_routes.router)
+    app.include_router(around_routes.router)
+    app.include_router(phone_routes.router)
+    app.include_router(helper_routes.router)
+    app.include_router(plugin_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

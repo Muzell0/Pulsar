@@ -504,8 +504,8 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; padding: 16px 24px 14px; position: sticky; top: 0; z-index: 2; background: var(--night); }
 .chip { padding: 6px 14px; border-radius: calc(999px * var(--round)); background: color-mix(in srgb, var(--star) 10%, transparent); font-weight: 500; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .chip:hover { background: color-mix(in srgb, var(--star) 18%, transparent); }
-.chip[aria-pressed="true"] { background: var(--star); color: var(--void); }
-.block .chip:not([aria-pressed="true"]) { background: var(--night); }
+.chip:is([aria-pressed="true"], [aria-current="page"]) { background: var(--star); color: var(--void); }
+.block .chip:not([aria-pressed="true"], [aria-current="page"]) { background: var(--night); }
 .block .chips { position: static; background: none; flex-wrap: wrap; overflow: visible; }
 .pill { padding: 10px 22px; border-radius: calc(999px * var(--round)); background: var(--star); color: var(--void); font-weight: 700; display: inline-block; }
 .pill:hover { transform: scale(1.03); }
@@ -1312,7 +1312,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .settings-page .block.in-part { display: block; background: none; padding: 0 2px 22px; margin-bottom: 22px; border-bottom: 1px solid var(--line); border-radius: 0; }
   .settings-page .block.in-part:last-of-type { border: 0; }
   #playback-block h2 { display: none; }  /* the page is called Playback already */
-  .settings-page .block .chip:not([aria-pressed="true"]) { background: var(--deep); }
+  .settings-page .block .chip:not([aria-pressed="true"], [aria-current="page"]) { background: var(--deep); }
   .settings-tiles.only-phone { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
   .settings-tiles button { display: grid; justify-items: center; gap: 3px; padding: 14px 8px; border-radius: calc(10px * var(--round)); background: var(--deep); font-size: 14px; }
   .settings-tiles svg { width: 24px; height: 24px; margin-bottom: 4px; }
@@ -1468,7 +1468,8 @@ a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
 .win-top { display: none; } :root[data-frameless]:not([data-maximized]) .win-top { display: block; position: fixed; inset: 0 0 auto; height: 4px; z-index: 26; cursor: ns-resize; app-region: no-drag; }
 @media (max-width: 720px) {  /* a narrow window has no top bar: the buttons get a line of their own */
   :root[data-frameless] .app { box-sizing: border-box; padding-top: 38px; }
-  .win-strip { position: fixed; inset: 0 0 auto; height: 38px; z-index: 20; }
+  .win-strip { display: none; }  /* only for the desktop window: on a phone it would catch taps */
+  :root[data-frameless] .win-strip { display: block; position: fixed; inset: 0 0 auto; height: 38px; z-index: 20; }
 }
 @media (min-width: 721px) { .win-strip { display: none; } }
 

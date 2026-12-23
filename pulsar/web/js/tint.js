@@ -49,6 +49,9 @@ const proxied = (url) => {
   return `/api/art?u=${encodeURIComponent(url)}${t ? `&token=${encodeURIComponent(t)}` : ""}`;
 };
 
+/** A cover's address the page may read the pixels of. */
+export const readable = (url) => (!url ? null : url.startsWith("https://") ? proxied(url) : url);
+
 export function tintOf(url) {
   if (!url) return Promise.resolve(null);
   if (cache.has(url)) return cache.get(url);
