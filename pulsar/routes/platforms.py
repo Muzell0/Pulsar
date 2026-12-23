@@ -3,20 +3,30 @@ from __future__ import annotations
 
 import json
 import re
+import webbrowser
 from collections import Counter
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
+from ..config import save_settings
 from ..platforms import NAMES, PlatformError, parse_deezer, platform_of, to_csv
+from ..tidal import TidalError
+from .settings import _is_local
+from .spotify import _page
 
 router = APIRouter(prefix="/api")
 
 
 def _st(request: Request):
     return request.app.state
+
+
+def _local_only(request: Request) -> None:
+    if not _is_local(request):
+        raise HTTPException(403, "Connect TIDAL from the computer running Pulsar.")
 
 
 @router.get("/platforms")
@@ -48,6 +58,10 @@ async def follow(platform: str, body: FollowIn, request: Request):
         who = ""
         if not st.platforms.status()["youtube_signed_in"]:
             raise HTTPException(400, "Sign in to YouTube first (Settings > YouTube sign-in), then Pulsar can read your library.")
+    elif platform == "tidal":
+        who = ""
+        if not st.platforms.tidal.connected:
+            raise HTTPException(400, "Connect TIDAL first.")
     else:
         raise HTTPException(400, "Pulsar can't read that app by itself. Use a file for it.")
     job = st.platforms.bring_in(platform, who)
@@ -60,6 +74,73 @@ async def follow(platform: str, body: FollowIn, request: Request):
 def unfollow(platform: str, request: Request):
     _st(request).platforms.unfollow(platform)
     return {"ok": True}
+
+
+# ---- TIDAL's login, and music you download yourself ----
+class ClientIn(BaseModel):
+    client_id: str = Field(max_length=100)
+
+
+@router.put("/tidal/client")
+def tidal_client(body: ClientIn, request: Request):
+    _local_only(request)
+    cid = body.client_id.strip()
+    if cid and not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", cid):
+        raise HTTPException(400, "That doesn't look like a Client ID. Copy it from your app on developer.tidal.com.")
+    st = _st(request)
+    st.settings.tidal_client_id = cid
+    save_settings(st.settings)
+    return st.platforms.tidal.status()
+
+
+@router.post("/tidal/connect")
+def tidal_connect(request: Request):
+    _local_only(request)
+    try:
+        url = _st(request).platforms.tidal.login_url()
+    except TidalError as e:
+        raise HTTPException(400, str(e))
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+    return {"url": url}
+
+
+@router.get("/tidal/callback", response_class=HTMLResponse)
+async def tidal_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    pl = _st(request).platforms
+    if error:
+        return _page("Not connected", "You said no on TIDAL's page, so nothing was connected." if error == "access_denied" else f"TIDAL said: {error}")
+    try:
+        user = await pl.tidal.finish(code, state)
+    except TidalError as e:
+        return _page("Not connected", str(e))
+    pl.bring_in("tidal", "")
+    pl.follow("tidal", "")
+    return _page(f"Connected as {user}", "Pulsar is copying your TIDAL library now. You can close this tab and go back to Pulsar.")
+
+
+@router.post("/tidal/disconnect")
+def tidal_disconnect(request: Request):
+    pl = _st(request).platforms
+    pl.tidal.disconnect()
+    pl.unfollow("tidal")
+    return {"ok": True}
+
+
+class IncomingIn(BaseModel):
+    on: bool
+
+
+@router.get("/incoming")
+def incoming(request: Request):
+    return _st(request).incoming.settings()
+
+
+@router.put("/incoming")
+def set_incoming(body: IncomingIn, request: Request):
+    return _st(request).incoming.turn(body.on)
 
 
 # ---- a playlist in another app ----

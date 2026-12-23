@@ -345,7 +345,7 @@ export async function weeks(main, now, alive) {
 }
 
 // ---------- files dropped on the window ----------
-const AUDIO = /\.(mp3|flac|m4a|m4b|aac|ogg|opus|wav)$/i;
+const AUDIO = /\.(mp3|flac|m4a|m4b|aac|ogg|opus|wav|zip)$/i;
 
 async function filesIn(data) {
   const out = [];

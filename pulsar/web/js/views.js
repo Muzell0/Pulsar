@@ -1000,6 +1000,7 @@ const PAGES = {
         <div class="settings-row"><button class="pill" id="ytm-import">Import my YouTube Music</button>
           <a class="ghost small" href="#/settings">YouTube sign-in</a></div>
       </section>
+      ${platforms.tidalHTML()}
       <section class="block">
         <h2>A SoundCloud profile</h2>
         <p>Copies a profile's liked songs and its sets (playlists). Paste your profile link, or a friend's. Only what's public on the profile can be read.</p>
@@ -1022,6 +1023,8 @@ const PAGES = {
         <label class="drop" id="drop"><b>Choose files or drop them here</b><span>.zip, .xml, .json or .csv</span>
           <input type="file" id="file-input" multiple accept=".zip,.xml,.json,.csv" hidden></label>
       </section>
+      ${platforms.boughtHTML()}
+      ${platforms.claudeHTML()}
       ${past.importHTML()}
       <section class="block">
         <h2>Take it with you</h2>
@@ -1032,6 +1035,9 @@ const PAGES = {
     </div>`;
 
     past.wireImport(main, alive);
+    platforms.wireTidal(main, alive, () => pollJobs(alive));
+    platforms.wireBought(main, alive);
+    platforms.wireClaude(main, (files) => upload(files));
     const bring = await platforms.wireImport(main, alive, () => pollJobs(alive));
     $("#link-form").addEventListener("submit", (e) => {
       e.preventDefault();

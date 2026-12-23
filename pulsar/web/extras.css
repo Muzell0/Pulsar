@@ -783,3 +783,11 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .spoken-card { align-self: start; background: none; }
 .notes-dialog .dialog-actions { margin-top: 18px; }
 @media (max-width: 720px) { .find-row > .pill { padding-inline: 16px; } .find-row input[type="search"] { flex-basis: 150px; font-size: 16px; } }
+
+/* ---------- Import: TIDAL, stores, Claude ---------- */
+.howto { margin: 10px 0 14px; padding-left: 22px; color: var(--haze); line-height: 1.6; }
+.howto li { margin: 6px 0; }
+.howto .ghost { overflow-wrap: anywhere; vertical-align: middle; }
+.howto a { color: var(--star); text-decoration: underline; text-underline-offset: 3px; }
+#claude-block .chips { margin-bottom: 14px; }
+#claude-block textarea { display: block; width: 100%; max-width: 640px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--deep); color: var(--star); font: 14px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }

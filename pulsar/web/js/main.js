@@ -925,6 +925,8 @@ function onEvent(msg) {
     engine.sync(state, isOutput() && !state.external, msg.seek);
     access.songChanged(state.current, state.playing);
     video.follow(state);
+  } else if (msg.type === "incoming") {
+    platforms.onIncoming(msg);
   } else if (msg.type === "podcasts") {
     spoken.onEvent(msg);
   } else if (msg.type === "releases") {

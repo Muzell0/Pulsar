@@ -3,7 +3,8 @@
 
 import { gigHTML, showGig } from "./credits.js";
 import { api, post } from "./api.js";
-import { $, $$, esc, plural, toast, attempt, coverHTML, openMenu, openDialog } from "./ui.js";
+import { READABLE, claudePrompt, readAnswer } from "./answer.js";
+import { $, $$, esc, plural, toast, attempt, confirmBox, copyText, coverHTML, openMenu, openDialog } from "./ui.js";
 import * as store from "./store.js";
 import { THEMES, look, setLook, themeOf } from "./theme.js";
 
@@ -138,7 +139,7 @@ export function copyRows(p) {
       } },
     ];
   };
-  return [...row("spotify"), ...row("youtube"), { text: "Save as a file", icon: "i-down", run: () => { location.href = `/api/platforms/file/${p.id}`; } }];
+  return [...row("spotify"), ...row("youtube"), ...(store.summary.tidal || p.copies?.tidal ? row("tidal") : []), { text: "Save as a file", icon: "i-down", run: () => { location.href = `/api/platforms/file/${p.id}`; } }];
 }
 async function copyOut(p, to) {
   const app = NAMES[to];
@@ -191,7 +192,7 @@ export async function timeline(main, alive, { play }) {
 const FILES = {
   applemusic: "On a Mac open Music, or on Windows open iTunes. Choose File, Library, Export Library, and pick the Library.xml it saves. It has every playlist and the date each song was added.",
   amazon: "Amazon Music has no export of its own. Sign in to a transfer site like TuneMyMusic, choose Amazon Music, and save to a CSV file.",
-  tidal: "Sign in to a transfer site like TuneMyMusic, choose TIDAL, and save to a CSV file.",
+  tidal: "Connecting TIDAL above is quicker and keeps in sync. A CSV from a transfer site works too.",
   pandora: "Pandora has no export of its own. Sign in to a transfer site that reads Pandora, and save to a CSV file.",
   deezer: "If your profile is private, use a transfer site like TuneMyMusic and save to a CSV file.",
   spotify: "Open spotify.com/account/privacy, request Account data, and pick the zip Spotify emails you a few days later. Connecting Spotify is quicker and keeps in sync.",
@@ -203,6 +204,94 @@ export const importHTML = () => `
 export const fileHTML = () => `<p class="label">Which app is it from?</p>
   <div class="chips flat" id="file-app">${Object.keys(FILES).map((k, i) => `<button type="button" class="chip" data-app="${k}" aria-pressed="${!i}">${NAMES[k]}</button>`).join("")}</div>
   <p id="file-how">${esc(FILES.applemusic)}</p>`;
+
+// ---------- TIDAL ----------
+export const tidalHTML = () => `<section class="block" id="tidal-block"><h2>TIDAL</h2><div id="tidal"></div></section>`;
+export async function wireTidal(main, alive, poll) {
+  const el = $("#tidal", main), local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+  let timer;
+  const draw = async () => {
+    clearTimeout(timer);
+    const s = (await api("/api/platforms").catch(() => null))?.tidal;
+    if (!s || !alive()) return;
+    el.innerHTML = s.connected
+      ? `<p>Connected as <b>${esc(s.user ?? "your account")}</b>. Your liked tracks and the playlists you made come in by themselves, with their dates. To send a playlist to TIDAL, open its ••• menu and choose Copy to TIDAL.</p>
+        <div class="settings-row"><button class="pill" data-tidal="now">Look for new music now</button><button class="ghost" data-tidal="off">Disconnect</button></div>`
+      : !local ? "<p>Connect TIDAL from the computer running Pulsar. After that it works everywhere.</p>"
+      : `<p>Your liked tracks and playlists come in by themselves, and you can copy playlists to TIDAL. TIDAL asks for a free app of your own, which takes about two minutes once:</p>
+        <ol class="howto"><li>Open <a href="https://developer.tidal.com/dashboard" target="_blank" rel="noopener">developer.tidal.com/dashboard</a>, sign in with your TIDAL account and create an app. Any name works.</li>
+        <li>In the app's settings, add this redirect address: <button type="button" class="ghost small" data-tidal="copy">${esc(s.redirect_uri)}</button></li>
+        <li>Turn on these scopes: user.read, collection.read, playlists.read, playlists.write, search.read.</li><li>Copy the Client ID and paste it here.</li></ol>
+        <form class="inline-form"><input required placeholder="Client ID" aria-label="TIDAL Client ID" autocomplete="off" spellcheck="false" ${s.client_id_set ? 'value="" data-has' : ""}><button class="pill">Connect TIDAL</button></form>
+        ${s.client_id_set ? `<div class="settings-row"><button class="ghost small" data-tidal="again">Use the Client ID from last time</button></div>` : ""}`;
+    $("form", el)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (await attempt(() => api("/api/tidal/client", { method: "PUT", body: { client_id: $("input", e.target).value.trim() } }))) connect();
+    });
+    el.redirect = s.redirect_uri;
+  };
+  const connect = async () => {
+    if (!await attempt(() => post("/api/tidal/connect"))) return;
+    toast("Finish signing in on TIDAL's page, in your browser");
+    let tries = 0;
+    const wait = async () => {
+      if (!alive() || ++tries > 150) return;
+      if ((await api("/api/platforms").catch(() => null))?.tidal?.connected) { toast("TIDAL is connected"); store.refreshLibrary(); poll(); return draw(); }
+      timer = setTimeout(wait, 2000);
+    };
+    wait();
+  };
+  el.addEventListener("click", async (e) => {
+    const k = e.target.closest("[data-tidal]")?.dataset.tidal;
+    if (k === "copy") copyText(el.redirect, "Address copied");
+    if (k === "again") connect();
+    if (k === "now" && await attempt(() => post("/api/platforms/tidal/follow", {}))) { toast("Reading your TIDAL music…"); poll(); }
+    if (k === "off" && await confirmBox("Disconnect TIDAL?", "The music that came in stays here. Pulsar stops looking for new songs, and stops updating your copies there.", "Disconnect") && await attempt(() => post("/api/tidal/disconnect"))) { store.refreshLibrary(); draw(); }
+  });
+  draw();
+}
+
+// ---------- music you buy ----------
+export const boughtHTML = () => `<section class="block" id="bought-block"><h2>Bandcamp and other stores</h2>
+  <p>Download what you bought, in FLAC for full quality, and it lands in your library by itself: covers, albums and all. On Bandcamp that's your Collection page, then Download under an album. Your downloads stay where they are; Pulsar keeps its own copy.</p>
+  <label class="switch"><input type="checkbox" data-incoming>Add new music from my Downloads folder</label><p class="setting-sub" data-incoming-where></p>
+  <p class="setting-sub">You can also drop the .zip anywhere on Pulsar.</p></section>`;
+export async function wireBought(main, alive) {
+  const box = $("[data-incoming]", main), where = $("[data-incoming-where]", main);
+  const s = await api("/api/incoming").catch(() => null);
+  if (!s || !alive()) return;
+  const show = (x) => { box.checked = x.on; where.textContent = x.on ? `Watching ${x.folder} on the PC, from the moment you turned this on.` : ""; };
+  show(s);
+  box.addEventListener("change", async () => { const r = await attempt(() => api("/api/incoming", { method: "PUT", body: { on: box.checked } })); show(r ?? { ...s, on: !box.checked }); });
+}
+export function onIncoming(msg) {
+  toast(msg.count > 1 ? `${msg.album || plural(msg.count, "song")} by ${msg.artist} is in your library` : `${msg.title} by ${msg.artist} is in your library`, { action: "Show", run: () => (location.hash = "#/local") });
+  store.refreshLibrary();
+}
+
+// ---------- apps with no way out: Claude in Chrome reads them ----------
+export const claudeHTML = () => `<section class="block" id="claude-block"><h2>Apps that won't let you out</h2>
+  <p>Apple Music, Amazon Music and Pandora have no quick way to export. If you use Claude in Chrome, it can read them for you: it works in your own browser, where you're already signed in, and Pulsar never sees that account.</p>
+  <div class="chips flat">${Object.entries(READABLE).slice(0, 3).map(([k, [n]], i) => `<button type="button" class="chip" data-claude="${k}" aria-pressed="${!i}">${n}</button>`).join("")}</div>
+  <ol class="howto"><li><button type="button" class="ghost small" data-claude-copy>Copy the instructions</button> and paste them into Claude in Chrome.</li><li>Paste what it answers here. Do the same for every part.</li></ol>
+  <textarea data-claude-text rows="4" placeholder='{"platform": "applemusic", ...}' aria-label="What Claude answered" spellcheck="false"></textarea>
+  <div class="settings-row"><button type="button" class="pill" data-claude-go>Bring it in</button></div></section>`;
+export function wireClaude(main, upload) {
+  const el = $("#claude-block", main), text = $("[data-claude-text]", el);
+  let app = "applemusic";
+  el.addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (b?.dataset.claude) { app = b.dataset.claude; $$("[data-claude]", el).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }
+    if (b?.dataset.claudeCopy !== undefined) copyText(claudePrompt(app), "Copied. Paste it into Claude in Chrome.");
+    if (b?.dataset.claudeGo !== undefined) {
+      const d = readAnswer(text.value);
+      if (!d) return toast(text.value.trim() ? "There's no complete list in there. Copy the whole answer, from the first { to the last }." : "Paste Claude's answer first");
+      d.platform = READABLE[d.platform] ? d.platform : app;
+      await upload([new File([JSON.stringify(d)], `pulsar-${d.platform}.json`, { type: "application/json" })]);
+      text.value = "";
+    }
+  });
+}
 let fileApp = "applemusic";
 export const pickedApp = () => fileApp;
 

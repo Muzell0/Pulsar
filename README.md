@@ -211,6 +211,9 @@ at the top right (on Home on a phone) makes it look like another music app inste
   added what. Up to 300 songs and 12 people. Changes arrive while each other's PCs are on.
 - **Podcasts**: search for a show or paste its RSS link, and follow it. No account needed. New episodes come in by themselves, and each one remembers where you stopped. Show notes with times you can tap, chapters, bookmarks, their own speed, downloads, and 15 seconds back or 30 forward where the skip buttons are. Coming from another app? Bring your shows in with its OPML export
 - **Audiobooks** from your own files: every .m4b, and everything in a folder called Audiobooks. Chapters, bookmarks, and Keep listening on any device. The sleep timer goes back 30 seconds when it stops, and can wait for the end of the chapter
+- **TIDAL.** Connect it with a free app of your own from developer.tidal.com: liked tracks and playlists come in with their dates and stay in sync, and playlists can be copied out to it.
+- **Bandcamp and other stores.** Turn on "Add new music from my Downloads folder" (Import music) and albums you buy and download land in your library in full quality. A .zip dropped on Pulsar works too.
+- **Apps without an export.** Apple Music, Amazon Music and Pandora: copy the instructions on Import music into Claude in Chrome, and paste its answer back.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.

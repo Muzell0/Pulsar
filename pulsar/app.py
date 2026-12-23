@@ -29,6 +29,7 @@ from .focus import Focus
 from .health import Health
 from .books import Books
 from .guests import Party
+from .incoming import Incoming
 from .helpers import Helpers
 from .gigs import Gigs
 from .spelling import Spelling
@@ -180,6 +181,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.loop = asyncio.get_running_loop()
         app.state.http = httpx.AsyncClient(
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
         )
@@ -189,7 +191,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls)]
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.incoming)]
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
@@ -218,6 +220,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.spelling = Spelling(settings.data_dir)
     app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
     app.state.tidy = Tidy(lambda: app.state.db, yt, sc, lambda: app.state.http, app.state.past, changed=lambda what: player._broadcast(what))
+    app.state.incoming = Incoming(settings.data_dir, lambda: app.state.db, on_new=lambda tracks, name: app.state.loop.call_soon_threadsafe(
+        player._broadcast, {"type": "incoming", "count": len(tracks), "title": tracks[0].title, "artist": tracks[0].artist_line, "album": tracks[0].album}))
     app.state.books = Books(lambda: app.state.db)
     downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))

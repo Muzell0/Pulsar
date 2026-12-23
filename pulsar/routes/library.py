@@ -112,6 +112,7 @@ def summary(request: Request):
         "local": db.local_count(),
         "podcasts": _st(request).podcasts.count(),
         "books": _st(request).books.count(),
+        "tidal": _st(request).platforms.tidal.connected,
         "artists": db.followed_artists(),
         "tags": _st(request).songs.tags(),
         "smart": _st(request).smart.all(),

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .. import pc, smart, tidy
 from ..db import _fold
 from ..importers import SearchFailed
+from ..incoming import NoMusic
 from ..models import Track
 from ..sources import local
 from .find import _owned
@@ -20,6 +21,7 @@ from .library import _decorate, _source_errors, _st
 
 router = APIRouter(prefix="/api")
 MAX_SONG = 600 * 1024 * 1024
+MAX_ZIP = 3 * 1024 ** 3
 
 
 def _undo(request: Request, places: int, undo) -> dict:
@@ -244,7 +246,7 @@ async def drop(request: Request, files: list[UploadFile] = File(...)):
     for f in files[:200]:
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f\s]+', " ", Path(f.filename or "song").name).strip(" .") or "song"
         ext = Path(name).suffix.lower()
-        if ext not in local.AUDIO_EXTS:
+        if ext not in (*local.AUDIO_EXTS, ".zip"):
             skipped.append(name)
             continue
         folder.mkdir(parents=True, exist_ok=True)
@@ -253,10 +255,16 @@ async def drop(request: Request, files: list[UploadFile] = File(...)):
             with open(part, "wb") as out:
                 while chunk := await f.read(1024 * 1024):
                     size += len(chunk)
-                    if size > MAX_SONG:
-                        raise HTTPException(413, f"{name} is more than 600 MB")
+                    if size > (MAX_ZIP if ext == ".zip" else MAX_SONG):
+                        raise HTTPException(413, f"{name} is too big")
                     sha.update(chunk)
                     await asyncio.to_thread(out.write, chunk)
+            if ext == ".zip":  # an album from a store, like Bandcamp
+                try:
+                    tracks += await asyncio.to_thread(st.incoming.zip, part)
+                except NoMusic:
+                    skipped.append(name)
+                continue
             have = await asyncio.to_thread(_same_file, st.db, name, size, sha.hexdigest())
             if not have:
                 path = folder / name

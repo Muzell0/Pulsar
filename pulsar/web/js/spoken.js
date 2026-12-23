@@ -72,7 +72,7 @@ function wireEpisodes(el, eps, { along = false, href, title } = {}) {
     const i = Number(li.dataset.ep), e = eps[i], t = e.track, saved = store.saved.has(t.id);
     if (b.dataset.do === "play") run(i)();
     else if (b.dataset.do === "notes") notes(e, run(i));
-    else if (b.dataset.do === "queue") { if (await attempt(() => post("/api/player/queue", { tracks: [store.clean(t)] }))) toast(`${t.title} is in the queue`); }
+    else if (b.dataset.do === "queue") { if (await attempt(() => post("/api/player/add", { tracks: [store.clean(t)] }))) toast(`${t.title} is in the queue`); }
     else if (b.dataset.do === "save") (saved ? store.removeDownload(t) : store.download([t]));
     else openMenu(b, [
       { text: "Show notes", icon: "i-info", run: () => notes(e, run(i)) },
