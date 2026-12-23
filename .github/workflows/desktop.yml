@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-15, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -57,8 +57,9 @@ jobs:
             WEBKIT_DISABLE_COMPOSITING_MODE=1 dbus-run-session -- xvfb-run -a python3 tests/smoke_desktop.py "$HOME/.local/bin/pulsar"
           fi
 
-      - name: Tests
+      - name: Tests (the ones that need a browser are skipped)
         run: |
+          git config --global user.name test && git config --global user.email test@example.com  # some make commits
           python3 -m venv .testenv
           .testenv/bin/pip install --quiet -r requirements-test.txt
           .testenv/bin/python -m pytest -q --ignore=tests/test_visual.py
