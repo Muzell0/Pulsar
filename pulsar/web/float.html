@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulsar lyrics</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="float.css">
+  <script type="module" src="js/float.js"></script>
+</head>
+<body>
+  <main>
+    <img id="cover" alt="" hidden>
+    <div class="side">
+      <p class="song"><b id="title"></b><span id="artist"></span></p>
+      <p id="line"></p>
+      <p id="after"></p>
+      <div class="track" aria-hidden="true"><i id="fill"></i></div>
+    </div>
+  </main>
+  <nav>
+    <button data-do="smaller" title="Smaller">A−</button>
+    <button data-do="bigger" title="Bigger">A+</button>
+    <button data-do="color" title="Another color"><i class="dot"></i></button>
+    <button data-do="toggle" title="Play or pause">❚❚</button>
+    <button data-do="close" title="Close">✕</button>
+  </nav>
+</body>
+</html>

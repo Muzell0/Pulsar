@@ -159,6 +159,7 @@ export function menu(el) {
     { sep: true },
     { text: s.other_queue ? "Swap to the other queue" : "Put this queue aside", icon: "i-list", run: swapQueues },
     ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
+    { text: "Visuals and old players", icon: "i-full", run: ctx.visuals },
     { text: "Car mode", icon: "i-car", run: ctx.car },
     { text: "What am I hearing?", icon: "i-info", run: () => hearing(t) },
   ]);

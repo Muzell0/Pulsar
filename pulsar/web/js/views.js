@@ -29,6 +29,8 @@ import { LEVEL_NAMES } from "./loudness.js";
 import { eqHTML, wireEq, eqRow } from "./equalizer.js";
 import * as mood from "./mood.js";
 import * as karaoke from "./karaoke.js";
+import { shelf } from "./vinyl.js";
+import { floatRows } from "./floats.js";
 import { fixTiming, typeWords } from "./timing.js";
 import { SORTS, BY_SOUND, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab, linkHTML } from "./shell.js";
@@ -589,6 +591,7 @@ const PAGES = {
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/timeline">Timeline</a>
+        <a class="ghost small" href="#/shelf">Record shelf</a>
         <a class="ghost small" href="#/tidy">Tidy up</a>
         <a class="ghost small" href="#/import">Import</a>
       </div>
@@ -944,6 +947,7 @@ const PAGES = {
   trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
 
   labels: (main, arg, alive) => find.labels(main, arg, alive),
+  shelf: (main, _, alive) => shelf(main, alive),
   look: (main, arg, alive) => past.look(main, arg, alive),
   apps: (main, arg, alive) => past.apps(main, arg, alive),
   tidy: (main, arg, alive) => tidy.tidy(main, arg, alive),
@@ -1680,6 +1684,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
   $("[data-act=lyrics-more]", main)?.addEventListener("click", (e) => ctx.menu(e.currentTarget, [
     ...(said.length ? [
       { text: "Fill a screen with them", icon: "i-full", run: words.wall },
+      ...(matchMedia("(pointer: coarse)").matches ? [] : [{ text: "Float them", icon: "i-desktop", sub: floatRows }]),
       { text: "Make a lyrics card", icon: "i-image", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now"))) },
       { text: "Copy the lyrics", icon: "i-link", run: () => words.copyLines(said) },
       ...(data.lines?.length ? [{ text: karaoke.on() ? "Karaoke is on" : "Karaoke", icon: "i-mic", sub: () => [{ text: "Light up each word", checked: karaoke.on(), run: () => { karaoke.set(!karaoke.on()); ctx.go(); } }, karaoke.voiceRow()] }] : []),

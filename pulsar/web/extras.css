@@ -614,3 +614,33 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .tap-big { display: block; width: 100%; padding: 20px; margin-bottom: 14px; border-radius: calc(12px * var(--round)); background: var(--beam); color: var(--on-beam); font-size: 18px; touch-action: manipulation; }
 .tap-big:active { scale: .98; } .tap-big span { display: block; font-size: 13px; opacity: .8; font-variant-numeric: tabular-nums; } .tap-big:disabled { opacity: .4; }
 .typewords-dialog textarea { width: 100%; padding: 12px 14px; border: 0; border-radius: calc(8px * var(--round)); background: color-mix(in srgb, var(--star) 10%, transparent); line-height: 1.5; resize: vertical; }
+
+/* the record shelf (js/vinyl.js) */
+.shelf-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin: 0 0 22px; } .shelf-tools input { flex: 0 1 260px; min-width: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--rise); color: var(--star); font: inherit; }
+.shelf-wood { --side: 148px; --gap: 14px; --row: calc(var(--side) + 46px); display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--side), 1fr)); grid-auto-rows: var(--row); gap: 0 var(--gap); padding: 0 18px; border-radius: 10px; background: linear-gradient(90deg, rgba(0, 0, 0, .45), transparent 3% 97%, rgba(0, 0, 0, .45)) , repeating-linear-gradient(#2a1a10 0, #1f130b 20px, #2c1c12 calc(var(--row) - 22px), #0c0704 calc(var(--row) - 21px), #a86e3d calc(var(--row) - 20px), #7d4d29 calc(var(--row) - 6px), #4b2c16 calc(var(--row) - 5px), #1a0f08 var(--row)); box-shadow: 0 0 0 10px #5d381d, 0 0 0 11px #2c190b, 0 24px 50px rgba(0, 0, 0, .4); margin: 10px; }
+.shelf-wood > p { grid-column: 1 / -1; color: #f0dccb; align-self: center; }
+.sleeve { position: relative; align-self: end; justify-self: center; width: var(--side); height: var(--side); margin-bottom: 20px; transition: transform .3s cubic-bezier(.2, .9, .25, 1.15); transform-origin: 50% 100%; color: #fff; text-align: left; }
+.sleeve > :is(.cover, img, .thumb) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 3px; box-shadow: 0 7px 12px rgba(0, 0, 0, .55), inset 1px 0 0 rgba(255, 255, 255, .3); }
+.sleeve::after { content: ""; position: absolute; inset: 0; border-radius: 3px; pointer-events: none; background: linear-gradient(90deg, rgba(0, 0, 0, .35), rgba(255, 255, 255, .16) 3%, transparent 6%, transparent 60%, rgba(255, 255, 255, .06)); }
+.sleeve .disc, .record { border-radius: 50%; background: radial-gradient(circle, #0b0b0c 0 2%, #c9573a 2.5% 16%, #0b0b0c 16.5%, transparent 17%), conic-gradient(from 25deg, transparent 0 8%, rgba(255, 255, 255, .16) 13%, transparent 19% 50%, rgba(255, 255, 255, .14) 62%, transparent 69%), repeating-radial-gradient(circle, #111113 0 1px, #1d1d20 1px 2.5px); }
+.sleeve .disc { position: absolute; inset: 3%; transition: transform .35s cubic-bezier(.2, .9, .25, 1); }
+.sleeve-name { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; padding: 22px 9px 8px; border-radius: 0 0 3px 3px; background: linear-gradient(transparent, rgba(0, 0, 0, .85)); opacity: 0; transition: opacity .2s; } .sleeve-name :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sleeve-name b { font-size: 13px; } .sleeve-name small { font-size: 12px; opacity: .8; }
+.sleeve:is(:hover, :focus-visible) { transform: translateY(-9px) rotate(-1.5deg); z-index: 2; } .sleeve:is(:hover, :focus-visible) .disc { transform: translateY(-26%); } .sleeve:is(:hover, :focus-visible) .sleeve-name { opacity: 1; }
+.record-dialog { width: min(560px, calc(100vw - 32px)); text-align: center; overflow: hidden; } .record-dialog .page-sub { text-align: center; } .record-out { position: relative; width: min(270px, 56vw); aspect-ratio: 1; margin: 6px auto 22px; translate: -20% 0; } .record-sleeve { position: absolute; inset: 0; } .record-sleeve > * { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; box-shadow: 0 18px 40px rgba(0, 0, 0, .6); }
+.record { position: absolute; inset: 2%; transform: translateX(46%); display: grid; place-items: center; box-shadow: 0 10px 26px rgba(0, 0, 0, .55); } .record span { width: 34%; aspect-ratio: 1; border-radius: 50%; background: #c9573a center / cover; box-shadow: 0 0 0 2px #0b0b0c; position: relative; } .record span::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: #0b0b0c; box-shadow: 0 0 0 1px rgba(255, 255, 255, .25); }
+.record-does { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
+@media (max-width: 720px) { .shelf-wood { --side: 27vw; --gap: 8px; padding: 0 10px; grid-template-columns: repeat(3, 1fr); } .sleeve-name { display: none; } }
+
+/* covers that drift: it grows and slides while the part you see stays where it is */
+:root[data-drift][data-motion="full"]:not([data-art="vinyl"], [data-art="round"]) .orb-art { animation: drift 26s ease-in-out infinite alternate; }
+:root[data-drift][data-motion="full"]:not([data-art="vinyl"], [data-art="round"]) .orb:has(.orb-art:not([hidden])) { border-radius: var(--art-radius); box-shadow: 0 14px 40px -8px rgba(0, 0, 0, .55); }
+:root[data-drift][data-motion="full"] .stage-art { animation: drift 26s ease-in-out infinite alternate; }
+@keyframes drift {
+  0% { transform: none; clip-path: inset(0 round var(--art-radius, 8px)); }
+  50% { transform: translate(2.6%, -2%) scale(1.09); clip-path: inset(5.963% 6.514% 2.294% 1.743% round var(--art-radius, 8px)); }
+  100% { transform: translate(-3.6%, 3%) scale(1.16); clip-path: inset(4.310% 3.793% 9.483% 10% round var(--art-radius, 8px)); }
+}
+
+/* the stream overlay's dialog (js/floats.js) */
+.overlay-dialog { width: min(700px, calc(100vw - 32px)); } .overlay-show { height: 190px; margin: 14px 0; border-radius: 12px; overflow: hidden; background: repeating-conic-gradient(#3a3a3f 0 25%, #2c2c31 0 50%) 0 0 / 24px 24px; } .overlay-show iframe { width: 100%; height: 100%; border: 0; color-scheme: normal; }
+.overlay-dialog .switch { display: flex; align-items: center; margin: 10px 0; } .overlay-dialog .settings-row { align-items: center; } .overlay-dialog .settings-row .pill { margin: 0; }

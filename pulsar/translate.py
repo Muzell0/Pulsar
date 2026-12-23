@@ -43,6 +43,7 @@ async def _ask(http: httpx.AsyncClient, lines: list[str], to: str) -> tuple[list
         got = r.json()
         text, was = "".join(x[0] or "" for x in got[0]), str(got[2] or "")
     except (httpx.HTTPError, ValueError, TypeError, IndexError, KeyError) as e:
+        log.warning("No translation: %r", e)
         raise NoTranslation("The translator didn't answer. Try again in a minute.") from e
     out = [x.strip() for x in text.split("\n")]
     if len(out) != len(lines):  # two lines came back as one: ask in halves until they fit

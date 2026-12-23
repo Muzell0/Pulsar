@@ -539,6 +539,11 @@ export class Engine {
     }
   }
 
+  /** The sound right now, low to high, or null when this device isn't making any (or can't tell). */
+  spectrum() {
+    return this.active && !this.audio.paused ? this.bins : null;
+  }
+
   loop() {
     const tick = () => {
       let energy = 0;

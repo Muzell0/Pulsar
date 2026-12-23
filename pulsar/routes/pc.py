@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -210,6 +211,17 @@ def icon(body: IconIn, request: Request):
     pc.save(st.settings.data_dir, {"icon": body.name})
     if st.desktop:
         st.desktop.icon(body.name)
+    return {"ok": True}
+
+
+@router.post("/pc/float/{name}")
+def float_words(name: Literal["lyrics", "taskbar"], request: Request):
+    """Opens (or closes) the see-through lyrics: on the desktop, or over the taskbar."""
+    _only_here(request)
+    d = _st(request).desktop
+    if not d:
+        raise HTTPException(409, "These open from the Pulsar app on your PC")
+    d.float(name)
     return {"ok": True}
 
 

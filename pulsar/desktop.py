@@ -229,6 +229,8 @@ class Desk:
             return self.show()
         if action == "mini":
             return self.mini()
+        if action == "words":
+            return self.float("lyrics")
         p = self.app.state.player
         path, body = {"toggle": ("toggle", None), "next": ("next", None), "previous": ("previous", None), "like": ("", {"text": "like"}),
                       "louder": ("volume", {"value": min(1, p.volume + .05)}), "quieter": ("volume", {"value": max(0, p.volume - .05)})}[action]
@@ -242,6 +244,42 @@ class Desk:
         screens = list(getattr(self.webview, "screens", None) or [])
         big = {"screen": screens[1], "fullscreen": True} if len(screens) > 1 else {"width": 1280, "height": 720}
         self.toggle("wall", "Pulsar lyrics", "wall.html", on_top=False, frameless=False, easy_drag=False, **big)
+
+    def float(self, name: str) -> None:
+        """Words without a window around them: "lyrics" anywhere on the desktop, "taskbar" over the taskbar.
+        They open where you left them."""
+        size = {"lyrics": (820, 170), "taskbar": (460, 48)}[name]
+        self.toggle(name, f"Pulsar {name}", f"float.html?as={name}", width=size[0], height=size[1], min_size=(200, 40), transparent=True,
+                    **self._place(name, *size))
+        w = self.small.get(name)
+        if w is None:
+            return
+        moved = {}
+        w.events.moved += lambda x, y: moved.update(at=[int(x), int(y)])
+        w.events.closed += lambda: moved and pc.save(self.data_dir, {"windows": {**(pc.load(self.data_dir).get("windows") or {}), name: moved["at"]}})
+        if name == "taskbar":
+            threading.Thread(target=self._stay_over, args=(name, w), name="pulsar-taskbar-lyrics", daemon=True).start()
+
+    def _place(self, name: str, width: int, height: int) -> dict:
+        """Where it was, if that's still on a screen. Otherwise the bottom of the first one."""
+        screens = [s for s in getattr(self.webview, "screens", None) or [] if hasattr(s, "width")]
+        if not screens:
+            return {}
+        at = (pc.load(self.data_dir).get("windows") or {}).get(name)
+        if isinstance(at, list) and len(at) == 2 and any(s.x - 40 <= at[0] < s.x + s.width - 80 and s.y - 10 <= at[1] < s.y + s.height - 20 for s in screens):
+            return {"x": at[0], "y": at[1]}
+        s = screens[0]
+        return {"x": s.x + (8 if name == "taskbar" else (s.width - width) // 2), "y": s.y + s.height - height - (0 if name == "taskbar" else 90)}
+
+    def _stay_over(self, name: str, window) -> None:
+        """The taskbar comes to the front when you click it, so this goes back over it."""
+        while self.small.get(name) is window:
+            try:
+                import ctypes
+                ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(window.native.Handle.ToInt64()), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x13)  # on top, same place and size, no focus
+            except Exception as e:
+                log.debug("Lyrics on the taskbar: %s", e)
+            time.sleep(1.5)
 
     def icon(self, name: str) -> None:
         _set_window_icon(self.window, name)

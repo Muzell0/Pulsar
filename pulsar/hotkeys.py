@@ -12,9 +12,11 @@ import threading
 log = logging.getLogger("pulsar.hotkeys")
 
 ACTIONS = {"toggle": "Play or pause", "next": "Next song", "previous": "Previous song", "like": "Like this song",
-           "louder": "Louder", "quieter": "Quieter", "show": "Show Pulsar", "mini": "Mini player"}
+           "louder": "Louder", "quieter": "Quieter", "show": "Show Pulsar", "mini": "Mini player",
+           "words": "Lyrics on the desktop"}
 DEFAULTS = {"toggle": "Ctrl+Alt+Space", "next": "Ctrl+Alt+Right", "previous": "Ctrl+Alt+Left", "like": "Ctrl+Alt+L",
-            "louder": "Ctrl+Alt+Up", "quieter": "Ctrl+Alt+Down", "show": "Ctrl+Alt+P", "mini": "Ctrl+Alt+M"}
+            "louder": "Ctrl+Alt+Up", "quieter": "Ctrl+Alt+Down", "show": "Ctrl+Alt+P", "mini": "Ctrl+Alt+M",
+            "words": "Ctrl+Alt+W"}
 MODS = {"Ctrl": 0x2, "Alt": 0x1, "Shift": 0x4, "Win": 0x8}
 KEYS = {"Space": 0x20, "Left": 0x25, "Up": 0x26, "Right": 0x27, "Down": 0x28, "PageUp": 0x21, "PageDown": 0x22, "End": 0x23,
         "Home": 0x24, "Insert": 0x2D, "Delete": 0x2E, "Comma": 0xBC, "Period": 0xBE, "Minus": 0xBD, "Equal": 0xBB,

@@ -123,7 +123,13 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **What am I hearing?** says the format and bitrate of the song that's playing.
   - **Autoplay:** when the queue runs out, similar songs keep it going. Turn it off in Settings.
   - **Smart shuffle:** press shuffle a second time to mix similar songs in with yours (marked ✦).
-  - **Full screen:** <kbd>F</kbd>, or the button at the end of the player bar.
+  - **Full screen:** <kbd>F</kbd>, or the button at the end of the player bar. The button in its corner (or <kbd>V</kbd>)
+    changes the picture: a star field, a tunnel made of the sound, liquid or a pulsar, all moving with the music, or an old
+    player you can really use: a record player, a cassette, an iPod with a wheel, Winamp, a car stereo or a Zune.
+  - **Record shelf:** your albums on wooden shelves (Library, then Record shelf). Pull one out and it goes on the player.
+  - **Lyrics that float:** in the ••• menu on the lyrics, over your desktop, over the taskbar, or as a see-through box
+    for OBS in your design's colors.
+  - **Moving covers:** Customize has a switch that makes the big cover drift slowly.
   - **On a phone:** swipe the cover sideways to change songs, or double-tap a side to jump 10 seconds.
     Swipe a song to queue or like it, or hold it to hear a bit. You pick what each one does.
   - **What played before:** at the top of the queue, to jump back to it.

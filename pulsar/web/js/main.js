@@ -15,6 +15,9 @@ import { tintOf } from "./tint.js";
 import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
+import * as gadgets from "./gadgets.js";
+import * as wave from "./wave.js";
+import * as vinyl from "./vinyl.js";
 import "./designs.js";
 import { shell, markTab } from "./shell.js";
 import * as nowpage from "./nowpage.js";
@@ -535,8 +538,28 @@ connect.init({
 });
 
 mood.init({ play });
+stage.init(() => {
+  const t = state?.current, pos = currentPosition(), dur = t?.duration || 1, peaks = t && wave.peaksOf(t.id);
+  return {
+    bins: engine.spectrum(), pos, playing: !!state?.playing, bpm: t?.sound?.bpm ?? 118,
+    loud: peaks ? (peaks[Math.min(peaks.length - 1, Math.floor((pos / dur) * peaks.length))] ?? 50) / 100 : 0.55,
+    hue: Number(/hsl\((\d+)/.exec(app.style.getPropertyValue("--song-tint"))?.[1] ?? 210),
+  };
+});
+vinyl.init({ play });
+gadgets.init({
+  volume: () => state?.volume ?? 1, setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
+  seek: (x) => attempt(() => post("/api/player/seek", { value: x * (state?.current?.duration ?? 0) })),
+  lists: () => (store.summary.playlists ?? []).filter((p) => p.count),
+  playList: async (id) => {
+    const r = await attempt(() => api(id === "liked" ? "/api/likes" : `/api/playlists/${encodeURIComponent(id)}`));
+    if (r?.tracks?.length) play(store.absorb(r.tracks), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
+  },
+  jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
+});
+addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
-tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, car: () => car.open(() => state),
+tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
@@ -855,6 +878,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
   else if (e.key === "f") stage.toggle(() => stage.draw(state));
+  else if (e.key === "v" && stage.isOpen()) stage.nextScene();
   else if (e.key === "Escape") { if (stage.isOpen()) stage.close(); else if (app.classList.contains("queue-open")) app.classList.remove("queue-open"); else if (nowpage.isOpen()) closeNow(); }
   else if (e.key === "l") store.toggleLike(state?.current);
 });

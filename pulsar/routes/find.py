@@ -92,6 +92,45 @@ async def unfinished(request: Request):
     return {"albums": out}
 
 
+# ---- your albums as records ----
+def _album_key(t: dict) -> str | None:
+    if t.get("album_id"):
+        return str(t["album_id"])
+    if not t.get("album") or not t.get("artists"):
+        return None
+    return f"{t['artists'][0]}|{t['album']}".lower()
+
+
+@router.get("/shelf")
+def shelf(request: Request):
+    """Every album you have songs from: what you liked, put in a playlist, or have as files."""
+    st = _st(request)
+    out: dict[str, dict] = {}
+    songs = [(t, at) for t, at in _owned(st).values()] + [(t.model_dump(), 0) for t in st.db.local_tracks(limit=20000)]
+    seen: set[str] = set()
+    for t, at in songs:
+        k = _album_key(t)
+        if not k or t["id"] in seen:
+            continue
+        seen.add(t["id"])
+        a = out.setdefault(k, {"key": k, "id": t.get("album_id"), "title": t.get("album") or "", "artists": t["artists"][:2], "cover": t.get("cover"), "count": 0, "added": 0})
+        a["count"] += 1
+        a["added"] = max(a["added"], at)
+        a["cover"] = a["cover"] or t.get("cover")
+        a["title"] = a["title"] or t.get("album") or ""
+    return {"albums": sorted((a for a in out.values() if a["title"]), key=lambda a: -a["added"])}
+
+
+@router.get("/shelf/songs")
+def shelf_songs(key: str, request: Request):
+    """The songs you have from one of them."""
+    st = _st(request)
+    found = {t["id"]: t for t in [t for t, _ in _owned(st).values()] + [t.model_dump() for t in st.db.local_tracks(limit=20000)] if _album_key(t) == key}
+    if not found:
+        raise HTTPException(404, "You don't have songs from that album")
+    return {"tracks": _decorate(request, list(found.values()))}
+
+
 # ---- why this song? ----
 @router.post("/why")
 def why(track: Track, request: Request):

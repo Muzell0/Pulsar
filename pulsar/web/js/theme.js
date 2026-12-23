@@ -122,6 +122,7 @@ export const OPTIONS = {
 // Switches: on or off, and which way they start.
 export const SWITCHES = [
   ["beat", "Covers move with the beat", "The cover and its glow in Now playing pulse with the music. Works when this device is the speaker.", false],
+  ["drift", "Moving covers", "The big cover drifts slowly, like a camera moving over it.", false],
   ["tilt", "Covers tilt under your mouse", "They lean toward the pointer and catch the light.", true],
 ];
 // Parts you can hide.
@@ -149,7 +150,7 @@ export const FINISHES = [
 
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
-  beat: null, tilt: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
+  beat: null, drift: null, tilt: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
 const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
 
 export function look() {
@@ -257,6 +258,7 @@ export function resolve(l = look(), preview = null) {
   if (l.art) attrs.art = l.art;
   if (l.hide?.length) attrs.hide = l.hide.join(" ");
   if (lookSwitch("beat", l)) attrs.beat = "on";
+  if (lookSwitch("drift", l)) attrs.drift = "on";
   const backdrop = l.backdrop || BACKDROPS[base] || "plain";
   if (backdrop !== "plain") {
     attrs.backdrop = backdrop;
@@ -265,7 +267,7 @@ export function resolve(l = look(), preview = null) {
   return { base, vars, light, attrs, zoom: size / 100 };
 }
 
-const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "backdrop"];
+const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "backdrop"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {
   const l = look();
