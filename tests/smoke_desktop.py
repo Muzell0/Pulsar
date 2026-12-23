@@ -44,6 +44,12 @@ try:
     subprocess.run([*cmd, "--quit"], timeout=30, check=True)
     app.wait(30)
     print("ok: it quits", app.returncode)
+except BaseException:
+    try:
+        print("player:", {k: v for k, v in ask("/api/player").items() if k in ("playing", "position", "output", "clients")})
+    except OSError:
+        pass
+    raise
 finally:
     if app.poll() is None:
         app.kill()

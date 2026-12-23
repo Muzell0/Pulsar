@@ -96,6 +96,29 @@ def own_window() -> bool:
         return False
 
 
+def _let_it_play() -> None:
+    """WebKitGTK keeps a page silent until it's clicked, and each click only counts for a moment. Pulsar starts
+    songs by itself all the time, so its window is allowed to."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        from webview.platforms import gtk
+
+        kit = gtk.webkit
+
+        class Kit:
+            def __getattr__(self, name):
+                return getattr(kit, name)
+
+            @staticmethod
+            def WebView(**how):
+                return kit.WebView(website_policies=kit.WebsitePolicies(autoplay=kit.AutoplayPolicy.ALLOW), **how)
+
+        gtk.webkit = Kit()
+    except Exception as e:
+        log.warning("Songs may need a click to start: %s", e)
+
+
 def _browser_window(url: str) -> None:
     """A browser window without tabs when there's a browser that can, otherwise a normal tab."""
     import shutil
@@ -180,6 +203,7 @@ def main() -> None:
     if not own_window():
         return _in_browser(settings, local)
     import webview  # pywebview
+    _let_it_play()
     page = jumplist.page_from(sys.argv)
     if page and not _port_free(settings.host, settings.port):  # a playlist picked from the taskbar while Pulsar is open
         try:
