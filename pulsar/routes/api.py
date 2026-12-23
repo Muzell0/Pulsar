@@ -183,6 +183,7 @@ class PlayBody(BaseModel):
     start: int | None = 0  # None: from the top (a random song when shuffle is on)
     shuffle: bool | None = None  # True/False also turns shuffle on/off (Shuffle play)
     source: PlayedFrom | None = None
+    at: float | None = Field(None, ge=0)  # start the first one at this spot
 
 
 class TracksBody(BaseModel):
@@ -258,7 +259,7 @@ async def play(body: PlayBody, request: Request, client: str | None = Client):
     st = _state(request)
     before = st.player.replace_snapshot(body.tracks)  # so a Play that wiped your queue can be undone
     _run(st.player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle,
-         source=body.source.model_dump() if body.source else None)
+         source=body.source.model_dump() if body.source else None, at=body.at)
     return {**_ack(request), "undo": st.undo.add(lambda: st.player.unreplace(before)) if before else None}
 
 

@@ -5,17 +5,18 @@ import { api, post } from "./api.js";
 import { $, $$, esc, clock, toast, notice, attempt, openMenu, openDialog, zoom } from "./ui.js";
 import { loadSound, saveSound, balanceWords, ROOMS, FEEDS } from "./sound.js";
 import * as store from "./store.js";
+import * as spoken from "./spoken.js";
 import * as wave from "./wave.js";
 
 export const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 export const speedWords = (s) => `${Number(s)}x`;
-const LONG = 1200;
+const isLong = (t) => !!t?.spoken || (t?.duration || 0) >= 1200;
 
 let ctx;  // { state, position, setSleep }
 export const init = (k) => { ctx = k; };
 
 const setSpeed = async (speed) => {
-  const long = (ctx.state().current?.duration || 0) >= LONG;
+  const long = isLong(ctx.state().current);
   if (await attempt(() => post("/api/player/speed", { speed }))) toast(speed === 1 ? "Normal speed" : `${speedWords(speed)} speed${long ? ". Long mixes and podcasts keep it." : ""}`);
 };
 
@@ -137,7 +138,7 @@ export async function hearing(t = ctx.state().current) {
     s.night ? "Night listening is on." : "", s.voice ? "The singing is turned down." : "", s.room ? `Room: ${ROOMS[s.room].name}.` : "", s.feed ? "Crossfeed is on." : "", s.mono ? "Mono is on." : "", s.balance ? `Balance: ${balanceWords(s.balance)}.` : ""].filter(Boolean).join(" "));
 }
 
-const stopAfter = () => ctx.setSleep(ctx.state().sleep?.end_of_song ? {} : { end_of_song: true }, ctx.state().sleep?.end_of_song ? "The music keeps going" : "The music stops when this song ends");
+const stopAfter = () => ctx.setSleep(ctx.state().sleep?.end_of_song ? {} : { end_of_song: true }, ctx.state().sleep?.end_of_song ? "It keeps playing" : "It stops when this one ends");
 
 export function menu(el) {
   const s = ctx.state(), t = s?.current;
@@ -145,10 +146,11 @@ export function menu(el) {
   const sound = loadSound(), speed = s.speed ?? 1;
   const flip = (k, name) => ({ text: name, checked: sound[k], run: () => { saveSound({ [k]: !sound[k] }); toast(`${name} ${sound[k] ? "off" : "on"} for this device`); } });
   openMenu(el, [
-    { text: "Stop after this song", icon: "i-stop", checked: !!s.sleep?.end_of_song, run: stopAfter },
+    ...spoken.menuRows(t),
+    { text: t.spoken ? "Stop when this ends" : "Stop after this song", icon: "i-stop", checked: !!s.sleep?.end_of_song, run: stopAfter },
     ...(s.external ? [] : [
       { text: `Speed: ${speedWords(speed)}`, icon: "i-speed", sub: () => SPEEDS.map((x) => ({ text: x === 1 ? "Normal" : speedWords(x), checked: x === speed, run: () => setSpeed(x) })) },
-      ...((t.duration || 0) < LONG ? [{ text: "Slowed, sped up, pitch", icon: "i-note", run: versions }] : []),
+      ...(!isLong(t) ? [{ text: "Slowed, sped up, pitch", icon: "i-note", run: versions }] : []),
       { text: s.loop ? "Change the looping section" : "Loop a section", icon: "i-loop", run: loopSection },
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },

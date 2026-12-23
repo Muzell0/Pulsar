@@ -345,7 +345,7 @@ export async function weeks(main, now, alive) {
 }
 
 // ---------- files dropped on the window ----------
-const AUDIO = /\.(mp3|flac|m4a|aac|ogg|opus|wav)$/i;
+const AUDIO = /\.(mp3|flac|m4a|m4b|aac|ogg|opus|wav)$/i;
 
 async function filesIn(data) {
   const out = [];
@@ -395,7 +395,7 @@ export function dropZone(open) {
     const to = e.target.closest?.("[data-to]")?.dataset.to ?? "play", list = box.list;
     close();
     const files = await filesIn(e.dataTransfer);
-    if (!files.length) return toast("No songs in there. Pulsar plays mp3, flac, m4a, aac, ogg, opus and wav files.");
+    if (!files.length) return toast("No songs in there. Pulsar plays mp3, flac, m4a, m4b, aac, ogg, opus and wav files.");
     toast(files.length > 1 ? `Reading ${plural(files.length, "song")}…` : `Reading ${files[0].name}…`);
     const form = new FormData();
     files.forEach((f) => form.append("files", f));

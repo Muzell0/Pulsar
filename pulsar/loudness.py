@@ -221,7 +221,7 @@ class Loudness:
             seen = {r["track_id"] for r in c.execute("SELECT track_id FROM sounds WHERE energy IS NOT NULL OR made_at > ?",
                                                      (time.time() - RETRY_FAILED_AFTER,))}
         saved = self.db.downloaded_ids()
-        return [i for i in dict.fromkeys(ids) if i not in seen and (not i.startswith("sc:") or i in saved)] if ffmpeg_path() else []
+        return [i for i in dict.fromkeys(ids) if i not in seen and (not i.startswith(("sc:", "pod:")) or i in saved)] if ffmpeg_path() else []
 
     def listen(self, ids: list[str]) -> dict:
         """Work out what all of these sound like, one after the other, behind whatever is playing."""

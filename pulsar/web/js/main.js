@@ -38,6 +38,7 @@ import "./window.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
+import * as spoken from "./spoken.js";
 import * as marks from "./marks.js";
 import * as find from "./find.js";
 import * as tidy from "./tidy.js";
@@ -67,7 +68,7 @@ const isOutput = () => state?.output?.id === clientId;
 // opts.shuffle: true/false also turns shuffle on or off (the Shuffle play button).
 // When this replaced a queue you'd built up, a message offers to bring it back (message: what to say).
 // What the page on screen is, so Recents can say which playlist or album songs were played from.
-const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder"];
+const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder", "podcast", "book"];
 function pageSource() {
   const title = PLAYED_FROM.includes(shownPage?.split("/")[0]) && $("#main .hero h1")?.textContent.trim();
   return title ? { href: `#/${shownPage}`, title, kind: $("#main .hero-kind")?.textContent.trim() ?? "" } : null;
@@ -128,7 +129,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
     { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
     { text: "Add to playlist", icon: "i-library", sub: () => store.playlistMenu([t]) },
-    { text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) },
+    ...(t.spoken ? [] : [{ text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) }]),
     ...(t.source !== "local" ? [isSaved
       ? { text: "Remove download", icon: "i-down-done", run: () => store.removeDownload(t) }
       : { text: "Download", icon: "i-down", run: () => store.download([t]) }] : []),
@@ -141,7 +142,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       ] }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
-    { text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
+    ...(t.spoken ? spoken.trackRows(t) : [{ text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
       { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
@@ -150,8 +151,8 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
-    ] },
-    ...(people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
+    ] }, ...spoken.bookRow(t)]),
+    ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
@@ -198,7 +199,7 @@ function route() {
     if (!shownPage) { shownPage = "home"; views.render(["home"]); }  // opened straight on the player: Home goes under it
     return;
   }
-  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local", "friends", "messages", "concerts"].includes(parts[0]) ? parts[0] : "page";
+  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local", "friends", "messages", "concerts", "podcasts", "books"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   markTab(tab);
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
@@ -439,8 +440,8 @@ function setPlaying(want) {
 
 const controls = {
   play: () => setPlaying(!state?.playing),
-  next: () => attempt(() => post("/api/player/next")),
-  prev: () => attempt(() => post("/api/player/previous")),
+  next: () => (state?.current?.spoken && !state.external ? spoken.skip(spoken.FORWARD) : attempt(() => post("/api/player/next"))),
+  prev: () => (state?.current?.spoken && !state.external ? spoken.skip(-spoken.BACK) : attempt(() => post("/api/player/previous"))),
   // Off, shuffle, smart shuffle (similar songs mixed in), and off again.
   shuffle: async () => {
     const was = { shuffle: !!state?.shuffle, smart_shuffle: !!state?.smart_shuffle };
@@ -570,6 +571,7 @@ gadgets.init({
 });
 addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
+spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
 tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
@@ -619,7 +621,8 @@ function sleepMenu(el) {
   openMenu(el, [
     { label: sl ? `Sleep timer: ${sleepWords().toLowerCase()}` : "Stop the music in" },
     ...mins.map(([m, text]) => ({ text, run: () => setSleep({ minutes: m }, `Sleep timer set. The music stops in ${text}.`) })),
-    { text: "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
+    ...(state?.current?.spoken && spoken.chapterLeft() ? [{ text: "End of this chapter", run: () => setSleep({ minutes: spoken.chapterLeft() / 60 }, "Sleep timer set. It stops at the end of this chapter.") }] : []),
+    { text: state?.current?.spoken ? "When this one ends" : "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
     { sep: true },
     pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
     ...(sl ? [{ text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
@@ -758,6 +761,7 @@ function render(prev) {
       motion.songColor(app, c, t?.cover ? art(t.cover) : null);
     });
     motion.newSong(!prev);
+    spoken.draw(s.external ? null : t);
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $$(".dislike").forEach((b) => (b.disabled = !t));
@@ -834,6 +838,7 @@ setInterval(() => {
   $("#t-dur").textContent = $("#m-dur").textContent = $("#w-dur").textContent = clock(dur);
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
   nowlyrics.tick(pos);
+  spoken.tick();
   nowpage.tick(pos, dur);
   views.tick(pos, dur);
   stage.tick(pos, dur);
@@ -854,6 +859,7 @@ if ("mediaSession" in navigator) {
   ms.setActionHandler("pause", () => setPlaying(false));
   ms.setActionHandler("nexttrack", () => post("/api/player/next").catch(() => {}));
   ms.setActionHandler("previoustrack", () => post("/api/player/previous").catch(() => {}));
+  for (const [k, by] of [["seekbackward", -spoken.BACK], ["seekforward", spoken.FORWARD]]) try { ms.setActionHandler(k, () => spoken.skip(by)); } catch {}
   try { ms.setActionHandler("seekto", (d) => post("/api/player/seek", { value: d.seekTime }).catch(() => {})); } catch {}
 }
 
@@ -919,6 +925,8 @@ function onEvent(msg) {
     engine.sync(state, isOutput() && !state.external, msg.seek);
     access.songChanged(state.current, state.playing);
     video.follow(state);
+  } else if (msg.type === "podcasts") {
+    spoken.onEvent(msg);
   } else if (msg.type === "releases") {
     // New albums or singles from artists you follow (or someone looked at What's new).
     views.setNewDot(msg.unseen);

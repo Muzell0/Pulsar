@@ -110,6 +110,8 @@ def summary(request: Request):
         "downloads": len(db.downloaded_ids()),
         "offline": _st(request).offline.status(),
         "local": db.local_count(),
+        "podcasts": _st(request).podcasts.count(),
+        "books": _st(request).books.count(),
         "artists": db.followed_artists(),
         "tags": _st(request).songs.tags(),
         "smart": _st(request).smart.all(),

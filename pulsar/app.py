@@ -27,6 +27,7 @@ from .backup import Backups
 from .discord import Discord
 from .focus import Focus
 from .health import Health
+from .books import Books
 from .guests import Party
 from .helpers import Helpers
 from .gigs import Gigs
@@ -47,7 +48,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -83,6 +84,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     loudness_box: list = []  # filled in below, once the app (and its web client) exists
 
     def track_started(t):
+        if t.spoken:  # podcasts and audiobooks aren't music: not in your history, stats or what friends see
+            return
         if not player.private:
             app.state.db.add_history(t, player.played_from(t))
             app.state.places.started()
@@ -109,6 +112,14 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.smart = bool(prefs.get("smart", False)) and player.shuffle
     player.resume_lookup = lambda tid: app.state.db.resume_point(tid)          # long tracks pick up where you left off
     player.on_resume_point = lambda tid, at: app.state.db.save_resume_point(tid, at)
+
+    def spoken(t, at, done):
+        if t.source == "podcast":
+            if done:
+                app.state.podcasts.set_heard(t.id)
+        else:
+            app.state.books.reached(t, at, done)
+    player.on_spoken = spoken
     player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
 
     def warm_up(t):
@@ -207,6 +218,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.spelling = Spelling(settings.data_dir)
     app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
     app.state.tidy = Tidy(lambda: app.state.db, yt, sc, lambda: app.state.http, app.state.past, changed=lambda what: player._broadcast(what))
+    app.state.books = Books(lambda: app.state.db)
+    downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
     app.state.headphones = Headphones(settings.data_dir, lambda: app.state.http)
     app.state.labels = Labels(app.state.past, app.state.musicbrainz)
@@ -282,6 +295,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(keep_routes.router)
     app.include_router(extras_routes.router)
     app.include_router(guests_routes.router)
+    app.include_router(spoken_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

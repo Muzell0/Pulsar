@@ -718,3 +718,68 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 @media (max-width: 720px) { .party-top { flex-direction: column; align-items: stretch; } .party-code { align-self: center; } .party-song em { display: none; } }
 .party .block .switch { display: flex; margin: 10px 0; }
 @media (max-width: 720px) { .ask-card > span:not(.avatar) { flex-basis: calc(100% - 70px); } .ask-card :is(.pill, .ghost) { flex: 1; } }
+
+/* ---------- podcasts and audiobooks ---------- */
+.spoken-tabs { margin-bottom: 14px; }
+.spoken-tabs .chip[aria-current] { background: var(--star); color: var(--void); }
+.find-row { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; flex-wrap: wrap; }
+.find-row input[type="search"] { flex: 1 1 220px; max-width: 520px; min-width: 0; }
+.spoken-card { display: block; text-align: left; text-decoration: none; color: inherit; font: inherit; border: 0; min-width: 0; }
+.spoken-card > :is(b, small) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.spoken-card > b { margin-top: 10px; }
+.spoken-card small, .ep small, .parts small { color: var(--haze); }
+.spoken-card.busy { opacity: .5; }
+.cover.podcasts, .cover.books { display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #0a7d5a, #12382f); }
+.cover.books { background: linear-gradient(135deg, #a2521b, #3d1f12); }
+:is(.cover.podcasts, .cover.books) svg { width: 46%; height: 46%; }
+.spoken-acts { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; }
+.spoken-about { margin: 0 0 18px; max-width: 760px; color: var(--haze); }
+.spoken-about summary { cursor: pointer; }
+.spoken-about[open] summary { visibility: hidden; height: 0; }
+.notes { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.notes-dialog .notes { max-height: min(52vh, 520px); overflow-y: auto; }
+.notes a, .note-time { color: var(--beam); }
+.note-time { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+.eps, .parts { list-style: none; margin: 0; padding: 0; max-width: 900px; }
+.ep { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.ep .cover { width: 96px; height: 96px; border-radius: 8px; }
+.ep-text { min-width: 0; }
+.ep-show { display: block; font-size: 13px; color: var(--haze); text-decoration: none; }
+.ep-show:hover { text-decoration: underline; }
+.ep-title { display: block; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; }
+.ep-title:hover { text-decoration: underline; }
+.ep-about { margin: 4px 0 8px; color: var(--haze); font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ep-foot { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--haze); }
+.ep-foot > span:not(.ep-tools) { white-space: nowrap; }
+.ep-play { background: var(--star); color: var(--void); border-radius: 50%; }
+.ep-play:hover { color: var(--void); transform: scale(1.05); }
+.ep-tools { margin-left: auto; display: flex; }
+.ep.heard :is(.cover, .ep-title, .ep-about) { opacity: .6; }
+.ep-bar { display: block; flex: 0 1 140px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.ep-bar > i { display: block; height: 100%; background: var(--beam); border-radius: 2px; }
+.spoken-card .ep-bar { margin-top: 8px; }
+.hero .ep-bar { width: min(260px, 100%); margin-top: 12px; background: rgb(255 255 255 / .25); }
+.parts li { display: flex; align-items: center; }
+.parts li > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 12px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.parts li > button:first-child:hover { background: var(--deep); }
+.parts b { width: 28px; text-align: right; font-weight: 500; color: var(--haze); }
+.parts span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parts svg { width: 16px; height: 16px; flex: none; }
+.parts .on :is(b, span) { color: var(--beam); }
+.np-spoken { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.np-spoken .ghost { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.np-spoken svg { width: 14px; height: 14px; flex: none; }
+.np-chapter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app[data-spoken] :is(#np-like, #np-dislike, #bar-like, #bar-dislike) { display: none; }
+@media (max-width: 720px) {
+  .ep { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; }
+  .ep .cover { width: 56px; height: 56px; }
+  .ep-foot { gap: 8px; }
+  .ep-foot .ep-bar { flex-basis: 50px; }
+}
+.find-row input[type="search"] { height: 42px; padding: 0 16px; border: 1px solid transparent; border-radius: 999px; background: var(--deep); color: var(--star); font: inherit; }
+.find-row input[type="search"]::placeholder { color: var(--haze); }
+.ep-play { flex: none; }
+.spoken-card { align-self: start; background: none; }
+.notes-dialog .dialog-actions { margin-top: 18px; }
+@media (max-width: 720px) { .find-row > .pill { padding-inline: 16px; } .find-row input[type="search"] { flex-basis: 150px; font-size: 16px; } }

@@ -385,7 +385,8 @@ export class Engine {
     if (!dur) return;
     const remaining = (Math.min(dur, this.trim?.end || dur) - a.currentTime) / this.rate;  // real seconds, at this speed
     const auto = this.state?.auto_next?.id === next.id ? this.state.auto_next : {};
-    const mix = this.canFade && auto.mix ? auto.mix : null;
+    const spoken = this.state?.current?.spoken || next.spoken;  // words never overlap
+    const mix = this.canFade && !spoken && auto.mix ? auto.mix : null;
     const until = mix ? (mix.at - a.currentTime) / this.rate : null;  // beats lined up: when the next song comes in
     if (mix && until > -1) {
       if (!this.spareId && next.id !== this.spareFailed && until < PRELOAD_LEAD) this.preload(next, mix);
@@ -397,7 +398,7 @@ export class Engine {
       }
       return;
     }
-    const fade = this.canFade ? fadeLength(mix ? MISSED_MIX : auto.fade ?? this.crossfade, dur, next.duration) : 0;
+    const fade = this.canFade && !spoken ? fadeLength(mix ? MISSED_MIX : auto.fade ?? this.crossfade, dur, next.duration) : 0;
     if (!this.spareId && next.id !== this.spareFailed && shouldPreload(remaining, fade)) this.preload(next);
     if (shouldStartFade(remaining, fade)) this.handOff(Math.min(fade, remaining));
   }
@@ -426,7 +427,7 @@ export class Engine {
     const [song, long] = this.state?.speeds || [1, 1];
     this.spareId = t.id;
     this.spare.src = streamUrl(t.id);
-    this.setRate((t.duration >= 1200 ? long : song) * (mix?.rate ?? 1), this.spare);
+    this.setRate((t.spoken || t.duration >= 1200 ? long : song) * (mix?.rate ?? 1), this.spare);
     this.spare.preservesPitch = !this.follows;
     this.loaded(this.spare, t.id);
     this.jumpWhenLoaded(this.spare, t.id, mix?.from ?? this.state?.auto_next?.trim?.start ?? 0, !!mix);
@@ -487,7 +488,7 @@ export class Engine {
 
   // Once the old song is gone, the new one goes back to its own tempo, too slowly to notice.
   easeBack(after, t) {
-    const el = this.audio, [song, long] = this.state?.speeds || [1, 1], want = t.duration >= 1200 ? long : song, from = this.rate;
+    const el = this.audio, [song, long] = this.state?.speeds || [1, 1], want = t.spoken || t.duration >= 1200 ? long : song, from = this.rate;
     let left = Math.round(after * 4), step = 0;
     this.gliding = setInterval(() => {
       if (el !== this.audio || step >= EASE_STEPS) { clearInterval(this.gliding); this.gliding = null; return; }

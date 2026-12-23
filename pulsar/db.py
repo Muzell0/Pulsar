@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from . import keep, places, sound, together, translate
+from . import books, keep, places, podcasts, sound, together, translate
 from .models import Track
 
 SCHEMA = """
@@ -261,7 +261,7 @@ CREATE TABLE IF NOT EXISTS history (
 
 
 # These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
-SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations")
+SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations", *books.SHARED)
 
 
 class Database:
@@ -273,7 +273,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA)
             self._migrate(c)
             if shared:  # without its own, a table's name means the one in the attached database
                 for table in SHARED:
@@ -284,7 +284,7 @@ class Database:
         """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA)
             self._migrate(c)
             if self.shared:
                 for table in SHARED:
@@ -426,15 +426,16 @@ class Database:
 
     def local_track(self, track_id: str) -> Track | None:
         with self.conn() as c:
-            r = c.execute("SELECT * FROM local_tracks WHERE id = ?", (track_id,)).fetchone()
+            r = c.execute(f"SELECT *, {books.IS_BOOK} AS book FROM local_tracks WHERE id = ?", (track_id,)).fetchone()
             return _row_to_track(r) if r else None
 
     def local_tracks(self, query: str = "", limit: int = 500, offset: int = 0) -> list[Track]:
-        sql = "SELECT * FROM local_tracks"
+        """Your own songs. Audiobooks are separate (books.py)."""
+        sql = f"SELECT *, 0 AS book FROM local_tracks WHERE NOT {books.IS_BOOK}"
         args: list = []
         if query:
             like = f"%{query}%"
-            sql += " WHERE title LIKE ? OR artists LIKE ? OR album LIKE ?"
+            sql += " AND (title LIKE ? OR artists LIKE ? OR album LIKE ?)"
             args += [like, like, like]
         sql += " ORDER BY artists COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE LIMIT ? OFFSET ?"
         args += [limit, offset]
@@ -443,7 +444,7 @@ class Database:
 
     def local_count(self) -> int:
         with self.conn() as c:
-            return c.execute("SELECT COUNT(*) FROM local_tracks").fetchone()[0]
+            return c.execute(f"SELECT COUNT(*) FROM local_tracks WHERE NOT {books.IS_BOOK}").fetchone()[0]
 
     # ---- likes -----------------------------------------------------------
     def like(self, track: Track, liked_at: float | None = None) -> None:
@@ -1072,7 +1073,7 @@ class Database:
             cond_l, args_l = matching(
                 local_text, folded="pulsar_fold(title || ' ' || pulsar_names(artists) || ' ' || coalesce(album, ''))",
                 needs_fold=f"{local_text} GLOB '*[^ -~]*' OR instr(artists, '\\u') > 0")
-            for r in c.execute(f"SELECT * FROM local_tracks WHERE {cond_l} LIMIT ?", (*args_l, cap)):
+            for r in c.execute(f"SELECT *, {books.IS_BOOK} AS book FROM local_tracks WHERE {cond_l} LIMIT ?", (*args_l, cap)):
                 found.append((_row_to_track(r), "Local files", 1))
             for r in c.execute(f"SELECT track FROM downloads WHERE pinned = 1 AND {cond} ORDER BY used_at DESC LIMIT ?", (*args, cap)):
                 found.append((Track.model_validate_json(r["track"]), "Downloads", 2))
@@ -1505,4 +1506,5 @@ def _row_to_track(r: sqlite3.Row) -> Track:
         album=r["album"],
         duration=r["duration"],
         cover=f"/api/cover/{r['id']}" if r["has_cover"] else None,
+        spoken=True if r["book"] else None,
     )

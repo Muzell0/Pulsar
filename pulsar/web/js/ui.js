@@ -216,7 +216,7 @@ export async function copyText(text, msg = "Copied") {
 }
 
 // ---------- building blocks ----------
-const SOURCE_ICON = { youtube: "i-yt", soundcloud: "i-sc", local: "i-folder" };
+const SOURCE_ICON = { youtube: "i-yt", soundcloud: "i-sc", local: "i-folder", podcast: "i-mic" };
 
 export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
@@ -227,6 +227,7 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   if (kind === "saved") return `<div class="cover saved ${cls}"><svg><use href="#i-down"/></svg></div>`;
   if (kind === "smart") return `<div class="cover marks ${cls}"><svg><use href="#i-tune"/></svg></div>`;
   if (kind === "marks") return `<div class="cover marks ${cls}"><svg><use href="#i-star"/></svg></div>`;
+  if (kind === "podcasts" || kind === "books") return `<div class="cover ${kind} ${cls}"><svg><use href="#${kind === "books" ? "i-book" : "i-mic"}"/></svg></div>`;
   if (kind === "local") return `<div class="cover local ${cls}"><svg><use href="#i-folder"/></svg></div>`;
   if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(art(u))}" alt="" loading="lazy">`).join("")}</div>`;
   if (list.length) return `<div class="cover${r} ${cls}"><img src="${esc(art(list[0]))}" alt="" loading="lazy"></div>`;

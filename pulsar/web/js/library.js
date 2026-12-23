@@ -79,6 +79,7 @@ export function allItems() {
     { key: "liked", kind: "special", href: "#/liked", name: "Liked Songs", cover: coverHTML(null, { kind: "liked" }), sub: plural(s.liked ?? 0, "song"), order: -3 },
     { key: "downloads", kind: "special", href: "#/downloads", name: "Downloads", cover: coverHTML(null, { kind: "saved" }), sub: plural(s.downloads ?? 0, "song"), order: -2 },
     ...(s.local ? [{ key: "local", kind: "special", href: "#/local", name: "Local files", cover: coverHTML(null, { kind: "local" }), sub: plural(s.local, "song"), order: -1 }] : []),
+    ...["podcasts", "books"].filter((k) => s[k]).map((k) => ({ key: k, kind: "special", href: `#/${k}`, name: k === "books" ? "Audiobooks" : "Podcasts", cover: coverHTML(null, { kind: k }), sub: plural(s[k], k === "books" ? "book" : "show"), order: -1 })),
     ...(s.marked ? [{ key: "marks", kind: "special", href: "#/tags", name: "Tags and stars", cover: coverHTML(null, { kind: "marks" }), sub: plural(s.marked, "song"), order: -1 }] : []),
     ...(s.smart ?? []).map((x) => ({ key: `smart:${x.id}`, kind: "smart", id: x.id, href: `#/smart/${x.id}`, name: x.name, cover: coverHTML(null, { kind: "smart" }), sub: "Smart playlist", created: x.made_at })),
     ...(saved.length ? [{ key: "saved", kind: "saved", href: "#/saved", name: "Saved playlists", cover: savedCover(), sub: `${plural(saved.length, "playlist")} from other people`, order: 0 }] : []),
@@ -235,7 +236,7 @@ const keepItem = (it) => ({
 export function itemMenu(it) {
   const pin = pinItems(it);
   if (it.kind === "special" || it.kind === "saved") {
-    return [...(it.kind === "special" && !["local", "marks"].includes(it.key) ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...pin];
+    return [...(it.kind === "special" && !["local", "marks", "podcasts", "books"].includes(it.key) ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...pin];
   }
   if (it.kind === "smart") {
     return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...pin,

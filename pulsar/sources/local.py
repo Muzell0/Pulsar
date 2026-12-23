@@ -18,12 +18,12 @@ from ..db import Database
 
 log = logging.getLogger("pulsar.local")
 
-AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav"}
+AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".m4b"}
 FOLDER_COVERS = ("cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg", "album.jpg")
 
 MIME = {
     ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4", ".aac": "audio/aac",
-    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav", ".m4b": "audio/mp4",
 }
 
 
@@ -126,7 +126,7 @@ def _embedded_cover(path: Path) -> tuple[bytes, str] | None:
         pics = FLAC(path).pictures
         if pics:
             return pics[0].data, pics[0].mime or "image/jpeg"
-    elif ext in (".m4a", ".aac"):
+    elif ext in (".m4a", ".m4b", ".aac"):
         covr = (MP4(path).tags or {}).get("covr")
         if covr:
             fmt = getattr(covr[0], "imageformat", 13)

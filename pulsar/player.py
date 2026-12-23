@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import math
 import time
 from pathlib import Path
 from typing import Callable, Literal
@@ -33,6 +34,7 @@ LONG_TRACK = 20 * 60       # seconds
 RESUME_MIN = 30            # less than this in: just start over
 RESUME_TAIL = 60           # within this of the end: it's finished, start over
 RESUME_SAVE_EVERY = 10     # seconds between saving where you are
+SLEEP_BACK = 30            # seconds the sleep timer goes back in podcasts and audiobooks
 SPEED_MIN, SPEED_MAX = 0.5, 2.0
 PITCH_MAX = 12.0  # semitones: an octave either way
 LOOP_MIN = 1.0             # the shortest section that can loop, in seconds
@@ -118,6 +120,7 @@ class Player:
         # Where you left off in long tracks: looked up when one starts, saved as it plays.
         self.resume_lookup: Callable[[str], float | None] | None = None
         self.on_resume_point: Callable[[str, float | None], None] | None = None
+        self.on_spoken: Callable[[Track, float, bool], None] | None = None  # a podcast or audiobook got this far (or ended)
         self._resume_saved: tuple[str, float] | None = None  # (track id, when it was last saved)
 
     # ---- read side ---------------------------------------------------------
@@ -286,11 +289,12 @@ class Player:
 
     # ---- queue commands ----------------------------------------------------
     def play(self, tracks: list[Track], start: int | None = 0, requester: str | None = None,
-             shuffle: bool | None = None, source: dict | None = None) -> None:
+             shuffle: bool | None = None, source: dict | None = None, at: float | None = None) -> None:
         """Replace the queue with `tracks` and start at `start`.
 
         start=None means "from the top", which with shuffle on is a random song.
         shuffle=True/False also turns shuffle on or off (the Shuffle play button).
+        at= starts that song at a spot. Episodes and books keep their order.
         With shuffle on, the chosen song plays first and the rest follow in a shuffled order.
         """
         if not tracks:
@@ -298,12 +302,12 @@ class Player:
         tracks, start = self._playable(tracks, start)
         if shuffle is not None:
             self._set_shuffle_flag(bool(shuffle))
-        n = len(tracks)
+        n, mixed = len(tracks), self.shuffle and not all(t.spoken for t in tracks)
         if start is None:
-            start = random.randrange(n) if self.shuffle else 0
+            start = random.randrange(n) if mixed else 0
         start = max(0, min(int(start), n - 1))
         order = list(range(n))
-        if self.shuffle:
+        if mixed:
             rest = order[:start] + order[start + 1 :]
             random.shuffle(rest)
             order, start = [start] + rest, 0
@@ -313,7 +317,7 @@ class Player:
         self._suggested = {}
         self._source = (source, frozenset(t.id for t in tracks)) if source else None
         self._ensure_output(requester)
-        self._start(start)
+        self._start(start, at=at)
         self._ask_smart()
 
     def _playable(self, tracks: list[Track], start: int | None = None) -> tuple[list[Track], int | None]:
@@ -813,9 +817,13 @@ class Player:
             return False
         self._cancel_sleep_handle()
         self.sleep_at = None
+        extra = {"slept": True}
         if self.playing:
             self._freeze(playing=False)
-        self._changed(extra={"slept": True})
+            if self.current and self.current.spoken:  # you were falling asleep: it goes back a little
+                self.position = extra["seek"] = round(max(0.0, self.position - SLEEP_BACK), 1)
+                self._save_resume()
+        self._changed(extra=extra)
         return True
 
     def _stop_after_song(self) -> None:
@@ -982,13 +990,15 @@ class Player:
             self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
 
     # ---- internals -----------------------------------------------------------
-    def _start(self, i: int, autoplay: bool = True) -> None:
+    def _start(self, i: int, autoplay: bool = True, at: float | None = None) -> None:
         self._save_resume()  # leaving a long track: remember where
         self.index = i
         self._loop = None
         self.position, self.position_at = (self.trim(self.current) or {}).get("start", 0.0), time.time()
         self.playing = autoplay and self.output is not None
-        resumed = self._resume_position()
+        resumed = self._resume_position() if at is None else None
+        if at is not None:
+            self.position = max(0.0, at)
         if resumed:
             self.position = resumed
         self._changed({"resumed": resumed} if resumed else None)
@@ -998,7 +1008,12 @@ class Player:
 
     # ---- picking up long tracks where you left off --------------------------------
     def _is_long(self, t: Track | None) -> bool:
-        return bool(t and t.duration and t.duration >= LONG_TRACK)
+        return bool(t and (t.spoken or t.duration and t.duration >= LONG_TRACK))
+
+    @staticmethod
+    def _nearly(t: Track) -> float:
+        """From here on it counts as finished. A book's files follow each other, so only the very end does."""
+        return (t.duration or math.inf) - (5 if t.spoken and t.source == "local" else RESUME_TAIL)
 
     def _resume_position(self) -> float | None:
         t = self.current
@@ -1008,7 +1023,7 @@ class Player:
             pos = self.resume_lookup(t.id)
         except Exception:
             return None
-        if pos is None or pos < RESUME_MIN or pos > t.duration - RESUME_TAIL:
+        if pos is None or pos < RESUME_MIN or pos > self._nearly(t):
             return None
         return round(float(pos), 1)
 
@@ -1021,8 +1036,10 @@ class Player:
         if every and self._resume_saved and self._resume_saved[0] == t.id and now - self._resume_saved[1] < every:
             return
         pos = self.live_position()
-        done = finished or pos > t.duration - RESUME_TAIL
+        done = finished or pos > self._nearly(t)
         try:
+            if t.spoken and self.on_spoken and (done or pos >= 1):
+                self.on_spoken(t, round(pos, 1), done)
             self.on_resume_point(t.id, None if done else (round(pos, 1) if pos >= RESUME_MIN else None))
         except Exception:
             pass

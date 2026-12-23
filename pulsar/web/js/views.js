@@ -34,6 +34,7 @@ import { floatRows } from "./floats.js";
 import * as origins from "./origins.js";
 import * as guess from "./guess.js";
 import * as guests from "./guests.js";
+import * as spoken from "./spoken.js";
 import * as together from "./together.js";
 import * as places from "./places.js";
 import { scrobbleBlock } from "./scrobble.js";
@@ -91,7 +92,7 @@ export function highlight(currentId) {
 // ---------- track lists ----------
 const warmed = new Set();
 function warm(t) {
-  if (!t || warmed.has(t.id) || t.source === "local" || t.id === ctx.currentId()) return;
+  if (!t || warmed.has(t.id) || t.source === "local" || t.source === "podcast" || t.id === ctx.currentId()) return;
   warmed.add(t.id);
   post("/api/player/warm", store.clean(t)).catch(() => {});
 }
@@ -958,6 +959,10 @@ const PAGES = {
 
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   shelf: (main, _, alive) => shelf(main, alive),
+  podcasts: (main, _, alive) => spoken.podcasts(main, alive),
+  podcast: (main, id, alive) => spoken.podcast(main, id, alive),
+  books: (main, _, alive) => spoken.books(main, alive),
+  book: (main, id, alive) => spoken.book(main, id, alive),
   party: (main, _, alive) => guests.page(main, alive, (fn) => { pageCleanup = fn; }),
   guess: (main, _, alive) => guess.page(main, alive, (fn) => { pageCleanup = fn; }),
   places: (main, _, alive) => places.page(main, alive),

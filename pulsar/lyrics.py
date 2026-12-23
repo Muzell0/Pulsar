@@ -99,6 +99,8 @@ class Lyrics:
         self.whisper = None       # set by the app when Whisper is available
 
     async def get(self, track: Track) -> dict:
+        if track.spoken:  # nobody looks up the words of a podcast by its title
+            return self._shape(track, {"source": "none", "synced": None, "plain": None, "created_at": time.time()})
         cached = self.db.get_lyrics(track.id)
         if cached and not (cached["source"] == "none" and time.time() - cached["created_at"] > RETRY_MISSING_AFTER):
             return self._shape(track, cached)

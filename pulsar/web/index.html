@@ -133,6 +133,7 @@
           <button class="icon-btn" id="np-more" aria-label="More options for this song" aria-haspopup="menu" disabled><svg><use href="#i-more"/></svg></button>
         </div>
         <div class="np-on" id="np-on" role="group" aria-label="What's changed about how it plays"></div>
+        <div class="np-spoken" id="np-spoken" hidden></div>
         <!-- designs with waveforms: the song's shape. The slider lies over it, unseen, so dragging and arrow keys work. -->
         <div class="np-wave" id="np-wave"><canvas aria-hidden="true"></canvas><input type="range" id="w-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="w-pos">0:00</span><span id="w-dur">0:00</span></div>
         <!-- full controls, shown on phones where the bar is a mini player -->
@@ -285,6 +286,9 @@
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.8 8.2-2.2 5.4-5.4 2.2 2.2-5.4z" fill="currentColor"/></symbol>
     <symbol id="i-feed" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 15.5h16M4 20h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15.5" cy="7" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8.5" cy="17" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-back15" viewBox="0 0 24 24"><path d="M12 3.6a8.7 8.7 0 1 1-8.7 8.7M12 .9 9.1 3.6 12 6.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="15.3" font-size="8" font-weight="700" text-anchor="middle" fill="currentColor">15</text></symbol>
+    <symbol id="i-fwd30" viewBox="0 0 24 24"><path d="M12 3.6a8.7 8.7 0 1 0 8.7 8.7M12 .9l2.9 2.7L12 6.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="15.3" font-size="8" font-weight="700" text-anchor="middle" fill="currentColor">30</text></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 4.7v13.6c3.5-.2 6.500.3 8.500 1.800 2-1.500 5-2 8.500-1.800V4.700C17 4.500 14 5 12 6.500zm0 0v13.500" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linejoin="round"/></symbol>
     <symbol id="i-speed" viewBox="0 0 24 24"><path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-loop" viewBox="0 0 24 24"><path d="M5 5v14M19 5v14M9 12h6m-2.5-2.5L15 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-cut" viewBox="0 0 24 24"><path d="M8 5H5v14h3m8-14h3v14h-3M12 8v8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>

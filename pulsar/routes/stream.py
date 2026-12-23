@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import pc
+from .. import pc, webfetch
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
 from ..models import Track, source_of
@@ -67,7 +67,32 @@ async def stream(track_id: str, request: Request):
         except DownloadError as e:
             raise HTTPException(502, str(e))
         return FileResponse(path, media_type=cache_mime(path))
+    if track_id.startswith("pod:"):
+        return await _episode(request, track_id)
     raise HTTPException(400, "Unknown track source")
+
+
+async def _episode(request: Request, track_id: str):
+    """A podcast episode, from the address its show's feed gave."""
+    app = request.app.state
+    url = app.podcasts.audio(track_id)
+    if not url:
+        raise HTTPException(404, "That episode isn't in its show's feed anymore")
+    wanted = _clamp_range(request.headers.get("range"))
+    try:
+        r = await webfetch.get(app.http, url, {"Accept-Encoding": "identity", **({"Range": wanted} if wanted else {})})
+    except (httpx.HTTPError, webfetch.NotPublic):
+        raise HTTPException(502, "The show's site isn't answering right now")
+    if r.status_code >= 400:
+        await r.aclose()
+        raise HTTPException(502, f"The show's site answered {r.status_code}")
+    kind = (r.headers.get("content-type") or "").split(";")[0]
+    headers = {"Cache-Control": "no-store", **({"Accept-Ranges": "bytes"} if r.status_code == 206 or r.headers.get("accept-ranges") == "bytes" else {})}
+    for h in ("Content-Length", "Content-Range"):
+        if h.lower() in r.headers:
+            headers[h] = r.headers[h.lower()]
+    return StreamingResponse(r.aiter_raw(), status_code=r.status_code, media_type=kind if kind.startswith("audio/") else "audio/mpeg",
+                             headers=headers, background=BackgroundTask(r.aclose))
 
 
 async def _youtube(request: Request, track_id: str):

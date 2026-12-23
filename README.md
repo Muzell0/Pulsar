@@ -209,6 +209,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Blend** (a friend's ••• menu): one mix of your taste and theirs, new every day, with a match score.
 - **Shared playlists** (a playlist's ••• > Share with friends): everyone adds and takes out songs, and you see who
   added what. Up to 300 songs and 12 people. Changes arrive while each other's PCs are on.
+- **Podcasts**: search for a show or paste its RSS link, and follow it. No account needed. New episodes come in by themselves, and each one remembers where you stopped. Show notes with times you can tap, chapters, bookmarks, their own speed, downloads, and 15 seconds back or 30 forward where the skip buttons are. Coming from another app? Bring your shows in with its OPML export
+- **Audiobooks** from your own files: every .m4b, and everything in a folder called Audiobooks. Chapters, bookmarks, and Keep listening on any device. The sleep timer goes back 30 seconds when it stops, and can wait for the end of the chapter
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.

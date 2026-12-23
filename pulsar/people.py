@@ -16,6 +16,7 @@ from .alarm import Alarm
 from .concerts import Concerts
 from .db import Database
 from .friends import Friends
+from .podcasts import Podcasts
 from .importers import Importer
 from .platforms import Platforms
 from .mixes import Mixes
@@ -28,7 +29,7 @@ from .undo import UndoBook
 log = logging.getLogger("pulsar.people")
 
 # What app.state.<name> points at the active profile's
-PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms")
+PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms", "podcasts")
 
 
 class Person:
@@ -88,6 +89,8 @@ class People:
             "type": "concerts", "unseen": db.unseen_concerts(), "found": found[:5], "count": len(found)}))
         me.friends = Friends(db, folder, st.settings.friends_relay, tell=lambda msg: self._tell(me, lambda: {**msg, "unread": me.friends.unread()}),
                              week=lambda: self._week(db), allowed=lambda: self.limits(pid)["friends"])
+        me.podcasts = Podcasts(db, http, on_new=lambda found: self._tell(me, lambda: {
+            "type": "podcasts", "count": len(found), "title": found[0]["title"], "show": found[0]["show"], "id": found[0]["podcast_id"]}))
         me.friends.together.changed = me.offline.wake
         return me
 
@@ -120,7 +123,7 @@ class People:
         if self._running and not p.tasks:
             loop = asyncio.get_running_loop()
             p.tasks = [loop.create_task(part.background()) for part in
-                       (p.spotify, p.releases, p.alarm, p.offline, p.concerts, p.friends, p.platforms)]
+                       (p.spotify, p.releases, p.alarm, p.offline, p.concerts, p.friends, p.platforms, p.podcasts)]
 
     def stop(self) -> None:
         self._running = False
