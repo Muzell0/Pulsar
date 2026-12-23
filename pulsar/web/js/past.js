@@ -133,11 +133,15 @@ export async function picture({ title, big, unit, songs, names }) {
   names.slice(0, 5).forEach((a, i) => fit(`${i + 1}   ${a}`, 80, 1562 + i * 56, W - 160, `500 38px ${body}`, "rgba(255,255,255,.88)"));
   fit("Pulsar", 80, 1866, 400, `700 34px ${head}`, beam);
 
+  showPicture(c, title, `${title}: ${big} ${unit}`);
+}
+/** A finished picture (a canvas), to save, copy or share. */
+export async function showPicture(c, title, says) {
   const blob = await new Promise((r) => c.toBlob(r, "image/png"));
   const name = `${title.replace(/[^\p{L}\p{N} ,-]+/gu, "").trim() || "Pulsar"}.png`, file = new File([blob], name, { type: "image/png" });
   const d = openDialog("picture-dialog", "picture-dialog"), url = URL.createObjectURL(blob);
   const canShare = navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches;
-  d.innerHTML = `<img src="${url}" alt="${esc(title)}: ${esc(big)} ${esc(unit)}"><div class="dialog-actions"><button class="ghost" data-close>Close</button>
+  d.innerHTML = `<img src="${url}" alt="${esc(says)}"><div class="dialog-actions"><button class="ghost" data-close>Close</button>
     ${navigator.clipboard?.write && window.ClipboardItem ? `<button class="ghost" data-copy>Copy</button>` : ""}${canShare ? `<button class="pill" data-share>Share</button>` : `<a class="pill" href="${url}" download="${esc(name)}">Save picture</a>`}</div>`;
   d.onclick = async (e) => {
     if (e.target.closest("[data-close]")) d.close();

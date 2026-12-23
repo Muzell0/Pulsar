@@ -3,6 +3,7 @@
 // are kept in Pulsar so every device can use them (see theme.js and pulsar/themes.py).
 
 import { api, post } from "./api.js";
+import * as dress from "./dress.js";
 import { $, $$, esc, toast, attempt, ask, confirmBox, openMenu, copyText } from "./ui.js";
 import {
   THEMES, ACCENTS, FONTS, ART, COLOR_FIELDS, FINISHES, OPTIONS, SWITCHES, PARTS, SLIDERS, LOOK_CODE, canResize,
@@ -23,6 +24,7 @@ function cardHTML(t, picked, extra = "") {
     <button class="theme-pick" aria-pressed="${picked}">
       <div class="preview" style="background:${c.night}"><i style="background:${c.deep}"></i><i style="background:${c.beam}"></i><i style="background:${c.star}"></i><i style="background:${c.heart}"></i></div>
       <b>${esc(t.name)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</button>
+    ${t.app ? `<button class="theme-look only-phone" data-preview aria-label="Preview ${esc(t.name)}">Preview</button>` : ""}
     ${t.mine ? `<button class="theme-more icon-btn" aria-label="More for ${esc(t.name)}"><svg><use href="#i-more"/></svg></button>` : ""}
   </div>`;
 }
@@ -39,7 +41,7 @@ function slideHTML(key, label) {
     <output>${shown(key, v)}</output><button${v === start ? " disabled" : ""}>Reset</button></div>`;
 }
 
-const JUMPS = [["finish", "Finishes"], ["apps", "Designs"], ["colors", "Colors"], ["back", "Background"], ["motion", "Motion"], ["text", "Text and shapes"], ["layout", "Layout"], ["words", "Lyrics"], ["send", "Send a look"], ["more", "More themes"]];
+const JUMPS = [["finish", "Finishes"], ["apps", "Designs"], ["colors", "Colors"], ["back", "Background"], ["motion", "Motion"], ["text", "Text and shapes"], ["layout", "Layout"], ["auto", "By itself"], ["extras", "Extras"], ["words", "Lyrics"], ["send", "Send a look"], ["more", "More themes"]];
 
 export async function page(main, alive, tabsHTML) {
   const mine = await api("/api/themes").then((r) => r.themes).catch(() => savedThemes());
@@ -61,7 +63,7 @@ export async function page(main, alive, tabsHTML) {
     </section>
     <section class="block" id="c-apps">
       <h2>Look like another app</h2>
-      <p>Changes the layout, not just the colors. Your phone and PC can each have their own. The paint button at the top right switches between them from any page.</p>
+      <p>Changes the layout, not just the colors. Your phone and PC can each have their own. Rest the mouse on one to see your own Home in it. The paint button at the top right switches between them from any page.</p>
       <div class="themes" id="app-grid"></div>
     </section>
     <section class="block" id="c-colors">
@@ -110,6 +112,7 @@ export async function page(main, alive, tabsHTML) {
       <p class="label">Show</p>
       <div class="chips flat">${PARTS.map(([id, name]) => `<button class="chip" data-part="${id}" aria-pressed="${!l.hide.includes(id)}">${name}</button>`).join("")}</div>
     </section>
+    ${dress.settingsHTML()}
     <section class="block" id="c-words">
       <h2>Lyrics</h2>
       <p>Focus blurs every line but the one being sung.</p>
@@ -198,6 +201,9 @@ async function saveAndUse(main, theme, { quiet = false } = {}) {
 }
 
 function wire(main, alive) {
+  dress.wireSettings(main, alive, () => {});
+  dress.previews($("#app-grid", main));
+  dress.previews($("#theme-grid", main));
   // picking a theme
   $$("#app-grid, #theme-grid", main).forEach((grid) => grid.addEventListener("click", (e) => {
     const card = e.target.closest(".theme-card");

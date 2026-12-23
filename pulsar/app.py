@@ -27,6 +27,9 @@ from .discord import Discord
 from .focus import Focus
 from .health import Health
 from .helpers import Helpers
+from .gigs import Gigs
+from .spelling import Spelling
+from .words import Words
 from .past import Past
 from . import pc
 from .songs import Songs
@@ -35,7 +38,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -181,6 +184,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.songs = Songs(lambda: app.state.db)
     app.state.past = Past(lambda: app.state.db)
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
+    app.state.gigs = Gigs(lambda: app.state.db, settings.data_dir / "gigs")
+    app.state.spelling = Spelling(settings.data_dir)
     app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
@@ -196,6 +201,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.desktop = None  # desktop.py fills this in: what the app's own window can do
     app.state.discord = Discord(lambda: {**player.snapshot(with_queue=False)})
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
+    app.state.words = Words(lambda: app.state.db, app.state.lyrics)
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
     app.state.player = player
@@ -239,6 +245,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(songs_routes.router)
     app.include_router(past_routes.router)
     app.include_router(find.router)
+    app.include_router(credits_routes.router)
     app.include_router(pc_routes.router)
     app.include_router(keep_routes.router)
     app.include_router(platforms_routes.router)

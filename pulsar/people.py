@@ -189,6 +189,6 @@ def kept_from_kids(method: str, path: str) -> bool:
         return True
     if method in ("GET", "HEAD") or path.startswith(_FINE_FOR_KIDS):
         return False
-    if path.startswith("/api/friends/") and path.endswith(("/messages", "/read")):
+    if path.startswith("/api/friends/") and path.endswith(("/messages", "/read", "/taste")):
         return False  # friends themselves are a switch in the limits; who they are is up to a parent
     return path.startswith(_KEPT_FROM_KIDS)

@@ -137,7 +137,7 @@ def timeline(request: Request):
 
     db, years = _st(request).db, {}
     year = lambda at: datetime.fromtimestamp(at).year  # noqa: E731
-    slot = lambda y: years.setdefault(y, {"songs": 0, "artists": Counter(), "apps": Counter(), "first": [], "playlists": [], "notes": []})  # noqa: E731
+    slot = lambda y: years.setdefault(y, {"songs": 0, "artists": Counter(), "apps": Counter(), "first": [], "playlists": [], "notes": [], "gigs": []})  # noqa: E731
     for s in db.timeline():
         y, t = slot(year(s["at"])), json.loads(s["track"])
         y["songs"] += 1
@@ -153,6 +153,8 @@ def timeline(request: Request):
                                                "at": at, "kind": kind, "platform": platform_of(p["origin"])})
     for n in _st(request).songs.notes():
         slot(year(n["noted_at"]))["notes"].append(n)
-    return {"years": [{"year": y, "notes": _decorate(request, v["notes"]), "songs": v["songs"], "artists": v["artists"].most_common(3), "apps": dict(v["apps"]),
+    for g in _st(request).gigs.all():
+        slot(int(g["day"][:4]))["gigs"].append(g)
+    return {"years": [{"year": y, "gigs": v["gigs"][::-1], "notes": _decorate(request, v["notes"]), "songs": v["songs"], "artists": v["artists"].most_common(3), "apps": dict(v["apps"]),
                        "first": _decorate(request, v["first"]), "playlists": sorted(v["playlists"], key=lambda p: p["at"])}
                       for y, v in sorted(years.items(), reverse=True)]}

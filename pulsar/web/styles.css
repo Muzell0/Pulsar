@@ -1468,7 +1468,8 @@ a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
 .win-top { display: none; } :root[data-frameless]:not([data-maximized]) .win-top { display: block; position: fixed; inset: 0 0 auto; height: 4px; z-index: 26; cursor: ns-resize; app-region: no-drag; }
 @media (max-width: 720px) {  /* a narrow window has no top bar: the buttons get a line of their own */
   :root[data-frameless] .app { box-sizing: border-box; padding-top: 38px; }
-  .win-strip { position: fixed; inset: 0 0 auto; height: 38px; z-index: 20; }
+  .win-strip { display: none; }  /* only for the desktop window: on a phone it would catch taps */
+  :root[data-frameless] .win-strip { display: block; position: fixed; inset: 0 0 auto; height: 38px; z-index: 20; }
 }
 @media (min-width: 721px) { .win-strip { display: none; } }
 

@@ -139,7 +139,7 @@ def main() -> None:
         return False
 
     window.events.closing += on_closing
-    window.events.shown += lambda: _set_window_icon(window)
+    window.events.shown += lambda: _set_window_icon(window, pc.load(settings.data_dir).get("icon") or "")
     _own_titlebar(window, controls)
 
     if app is not None:
@@ -237,11 +237,20 @@ class Desk:
     def mini(self) -> None:
         self.toggle("mini", "Pulsar mini player", "mini.html", width=340, height=132, min_size=(260, 110))
 
+    def wall(self) -> None:
+        """Huge lyrics: all of the second screen, or a window you can make big yourself."""
+        screens = list(getattr(self.webview, "screens", None) or [])
+        big = {"screen": screens[1], "fullscreen": True} if len(screens) > 1 else {"width": 1280, "height": 720}
+        self.toggle("wall", "Pulsar lyrics", "wall.html", on_top=False, frameless=False, easy_drag=False, **big)
+
+    def icon(self, name: str) -> None:
+        _set_window_icon(self.window, name)
+
     def toggle(self, name: str, title: str, path: str, **how) -> None:
         """Open one of the little always-on-top windows, or close it when it's open."""
         if name in self.small:
             return self.small.pop(name).destroy()
-        w = self.webview.create_window(title, f"{self.local}/{path}", on_top=True, frameless=True, easy_drag=True, background_color="#121212", **how)
+        w = self.webview.create_window(title, f"{self.local}/{path}", **{"on_top": True, "frameless": True, "easy_drag": True, "background_color": "#121212", **how})
         self.small[name] = w
         w.events.closed += lambda: self.small.pop(name, None)
 
@@ -321,7 +330,7 @@ def _signin_opener(webview):
     return open_
 
 
-def _set_window_icon(window) -> None:
+def _set_window_icon(window, name: str = "") -> None:
     """Show Pulsar's icon (not Python's) on the window and taskbar."""
     if os.name != "nt":
         return
@@ -330,7 +339,8 @@ def _set_window_icon(window) -> None:
         from System.Drawing import Icon
 
         form = window.native
-        ico = str(_asset("icons", "pulsar.ico"))
+        ico = _asset("icons", name, "pulsar.ico") if name else None
+        ico = str(ico if ico and ico.is_file() else _asset("icons", "pulsar.ico"))
         form.Invoke(Action(lambda: setattr(form, "Icon", Icon(ico))))
     except Exception as e:
         log.debug("Couldn't set the window icon: %s", e)

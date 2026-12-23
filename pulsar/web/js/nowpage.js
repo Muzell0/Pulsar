@@ -4,6 +4,7 @@
 
 import { api, post } from "./api.js";
 import { $, $$, esc, art, artists } from "./ui.js";
+import { spell } from "./words.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as store from "./store.js";
 import * as wave from "./wave.js";
@@ -96,9 +97,11 @@ function drawLyrics() {
   if (!d) { box.innerHTML = note("Finding lyrics…"); if (showing()) nowlyrics.load(song); return; }
   if (d.status === "synced") {
     box.innerHTML = `<div class="np-words">${d.lines.map((l) => `<p class="lyric${l.text ? "" : " gap"}" data-t="${l.t}">${esc(l.text)}</p>`).join("")}</div>`;
+    spell(song.id, [...box.querySelectorAll(".lyric")], d.lines.map((l) => l.text));
     tick(ctx.position());
   } else if (d.status === "plain") {
     box.innerHTML = `<div class="np-words plain">${(d.plain || "").split("\n").map((l) => `<p class="lyric">${esc(l) || "&nbsp;"}</p>`).join("")}</div>`;
+    spell(song.id, [...box.querySelectorAll(".lyric")], (d.plain || "").split("\n"));
   } else if (d.status === "instrumental") box.innerHTML = note("It's an instrumental. No words in this one.");
   else box.innerHTML = note(`No lyrics for this one yet. <a class="ghost small" href="#/lyrics">Ways to get them</a>`);
 }

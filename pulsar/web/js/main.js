@@ -7,7 +7,7 @@ import { $, $$, esc, artists, art, clock, toast, notice, undoToast, attempt, ope
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
-import { look, rememberThemes } from "./theme.js";
+import { look, rememberThemes, playingFrom } from "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
@@ -21,6 +21,8 @@ import * as nowpage from "./nowpage.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
 import * as people from "./people.js";
+import { credits } from "./credits.js";
+import "./dress.js";
 import * as connect from "./connect.js";
 import "./window.js";
 import * as platforms from "./platforms.js";
@@ -127,6 +129,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
     { text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
+      { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
@@ -847,6 +850,7 @@ function onEvent(msg) {
       }
     }
     state = msg.state;
+    playingFrom(state.source?.href?.match(/^#\/playlist\/([^/?]+)$/)?.[1] ?? null);  // a playlist can have its own design
     sleepEnds = state.sleep && !state.sleep.end_of_song ? performance.now() + state.sleep.remaining * 1000 : null;
     if (msg.slept) toast("Sleep timer stopped the music. Sleep well.");
     if (msg.resumed) toast(`Picking up where you left off, at ${clock(msg.resumed)}`);

@@ -5,9 +5,14 @@ import { api, post } from "./api.js";
 import { $, $$, esc, artists, plural, toast, attempt, ask, confirmBox, copyText, coverHTML, openMenu } from "./ui.js";
 import * as store from "./store.js";
 import { subHead, share } from "./you.js";
+import * as circles from "./circles.js";
+import { calendarMenu, gigsSection } from "./credits.js";
 
 let ctx;  // from views.js: play, enqueue, current, go
-export const init = (c) => { ctx = c; };
+export const init = (c) => {
+  ctx = c;
+  circles.init(c, { friends: () => friends, avatar, reload: async () => { await loadFriends(); if (open?.alive()) open.draw(); } });
+};
 
 export let profiles = { active: "me", has_pin: false, profiles: [{ id: "me", name: "", color: "#1ed760", kid: false, limits: {} }], colors: [] };
 export let friends = { on: false, friends: [], unread: 0 };
@@ -39,8 +44,13 @@ export async function onEvent(msg) {
     const f = msg.found[0];
     return toast(msg.count === 1 ? `${f.artist} is playing in ${f.city}` : `${msg.count} new concerts near you`, { action: "Show", run: () => (location.hash = "#/concerts") });
   }
+  if (msg.group) msg.chat = `group-${msg.group}`;
   const here = msg.from && onScreen("chat", msg.chat) && !document.hidden;
   if (msg.from && !here) toast(`${msg.from}: ${msg.text.slice(0, 90)}`, { action: "Open", run: () => (location.hash = `#/messages/${msg.chat}`) });
+  if (msg.group_new) toast(`${msg.by} added you to ${msg.group_new}`, { action: "Open", run: () => (location.hash = `#/messages/${msg.chat}`) });
+  if (msg.group_gone) toast(`${msg.group_gone} is over, or you were taken out of it`);
+  if (msg.picked) { toast(`${msg.picked}'s song of the day: ${msg.text}`, { action: "Show", run: () => (location.hash = "#/friends") }); await circles.loadDays(); }
+  if (msg.taste) return circles.onTaste(msg.taste);
   if (msg.asked) toast(`${msg.asked} wants to be friends`, { action: "Show", run: () => (location.hash = "#/friends") });
   if (msg.joined) toast(`You and ${msg.joined} are friends now`);
   await loadFriends();
@@ -77,20 +87,21 @@ export function circlesHTML() {
 
 /** The newest conversations, under the circles. */
 export function chatsHTML(limit = 3) {
-  const list = friends.friends.filter((f) => f.last).sort((a, b) => b.last.at - a.last.at).slice(0, limit);
+  const list = [...friends.friends, ...(friends.groups ?? [])].filter((f) => f.last).sort((a, b) => b.last.at - a.last.at).slice(0, limit);
   if (!list.length) return "";
   return `<section class="account-chats"><h3>Messages</h3>${list.map((f) => friendRow(f)).join("")}</section>`;
 }
+const chatId = (f) => (f.members ? `group-${f.id}` : f.id);
 function friendRow(f) {
-  const m = f.last, said = m ? `${m.mine ? "You: " : ""}${m.text || `Sent ${m.track?.title ?? "a song"}`}` : "";
-  return `<a class="friend-row${f.unread ? " unread" : ""}" href="#/messages/${esc(f.id)}">${avatar(f.name, { id: f.id })}
-    <span><b>${esc(f.name)}</b><small>${esc(said || "Say hi")}</small></span><small>${m ? ago(m.at) : ""}</small>${f.unread ? `<i class="count">${f.unread > 9 ? "9+" : f.unread}</i>` : ""}</a>`;
+  const m = f.last, said = m ? `${m.mine ? "You: " : f.members ? `${m.name}: ` : ""}${m.react && m.track ? `${m.text} ${m.track.title}` : m.text || `Sent ${m.track?.title ?? "a song"}`}` : "";
+  return `<a class="friend-row${f.unread ? " unread" : ""}" href="#/messages/${esc(chatId(f))}">${f.members ? circles.groupPic(f) : avatar(f.name, { id: f.id })}
+    <span><b>${esc(f.name)}</b><small>${esc(said || (f.members ? circles.names(f) : "Say hi"))}</small></span><small>${m ? ago(m.at) : ""}</small>${f.unread ? `<i class="count">${f.unread > 9 ? "9+" : f.unread}</i>` : ""}</a>`;
 }
 
 // ---------- friends ----------
 export async function friendsPage(main, _, alive) {
   open = { kind: "friends", alive, draw: () => draw() };
-  await loadFriends();
+  await Promise.all([loadFriends(), circles.loadDays()]);
   if (!alive()) return;
   let typed = "";
   function draw() {
@@ -107,8 +118,12 @@ export async function friendsPage(main, _, alive) {
           <span><b>${esc(f.name)}</b><small>${esc(songLine(f) || "Hasn't shared a song yet")}</small></span>
           ${f.live ? `<i class="eq on" role="img" aria-label="Listening now"><b></b><b></b><b></b></i>` : `<small>${f.at ? ago(f.at) : ""}</small>`}${f.unread ? `<i class="count">${f.unread}</i>` : ""}</a>
           ${f.song?.id ? `<button class="icon-btn" data-play aria-label="Play ${esc(f.song.title)}"><svg><use href="#i-play"/></svg></button>` : ""}
+          ${f.song?.id ? `<button class="icon-btn react-btn" data-react aria-label="React to ${esc(f.song.title)}" title="React" aria-haspopup="menu">${friends.reactions[0]}</button>` : ""}
           <button class="icon-btn" data-more aria-label="More for ${esc(f.name)}" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></div>`).join("")}</div>`
         : asks.length ? "" : `<p class="empty" style="padding-left:0">No friends here yet. Send someone your code, and paste theirs below.</p>`}
+      ${list.length ? `${circles.daysHTML()}
+      <div class="shelf-head"><h2 class="shelf-title">Groups</h2><button class="ghost small" id="new-group">New group</button></div>
+      ${d.groups.map(friendRow).join("") || `<p class="empty" style="padding-left:0">A chat with several friends at once, songs and all.</p>`}` : ""}
       ${weekHTML(list)}
       ${d.code ? `<section class="block"><h2>Add a friend</h2>
         <p>They need Pulsar too. Send them your code, or paste the one they sent you. One of you is enough: the other gets a request to accept.</p>
@@ -150,6 +165,9 @@ export async function friendsPage(main, _, alive) {
   main.onchange = (e) => { if (e.target.id === "share-on") me({ share: e.target.checked }); };
   main.onclick = async (e) => {
     const b = e.target.closest("button");
+    if (b?.id === "new-group") return circles.newGroup();
+    if (b?.id === "pick-day") return circles.pickDay();
+    if (b?.dataset.daySong !== undefined) return circles.playDay(b.dataset.id);
     const f = friends.friends.find((x) => x.id === e.target.closest("[data-id]")?.dataset.id);
     if (!b || !alive() || !main.querySelector(".friends-page")) return;
     if (b.id === "copy-code") return copyText(friends.code, "Code copied. Send it to a friend.");
@@ -165,6 +183,7 @@ export async function friendsPage(main, _, alive) {
     }
     if (!f) return playWeek(b);
     if (b.dataset.play !== undefined) return ctx.play([f.song], 0, { source: null });
+    if (b.dataset.react !== undefined) return circles.reactMenu(b, f);
     if (b.dataset.accept !== undefined) { const r = await attempt(() => post(`/api/friends/${f.id}/accept`)); if (r) toast(`You and ${f.name} are friends now`); }
     else if (b.dataset.remove) await attempt(() => api(`/api/friends/${f.id}`, { method: "DELETE" }));
     else if (b.dataset.more !== undefined) return friendMenu(b, f);
@@ -176,6 +195,8 @@ export async function friendsPage(main, _, alive) {
 function friendMenu(anchor, f) {
   openMenu(anchor, [
     { text: "Message", icon: "i-chat", run: () => (location.hash = `#/messages/${f.id}`) },
+    { text: "Compare taste", icon: "i-people", run: () => circles.compare(f) },
+    ...(f.song?.id ? [{ text: `React to ${f.song.title}`, icon: "i-heart", run: () => setTimeout(() => circles.reactMenu(anchor, f)) }] : []),
     ...(f.song?.id ? [{ text: `Play ${f.song.title}`, icon: "i-play", run: () => ctx.play([f.song], 0, { source: null }) }, { text: "Add their song to the queue", icon: "i-plus", run: () => ctx.enqueue(f.song) }] : []),
     { sep: true },
     { text: "Remove friend", icon: "i-trash", run: async () => {
@@ -218,19 +239,22 @@ const STATE = { sending: "Sending", sent: "Sent", delivered: "Delivered", failed
 
 export async function messagesPage(main, id, alive) {
   if (!id) return chatList(main, alive);
-  if (!/^[0-9a-f]{64}$/.test(id)) throw new Error("That conversation isn't here anymore.");
-  let list = [], more = false, song = null, drawn = "";
-  const read = () => !document.hidden && friends.friends.find((f) => f.id === id)?.unread && post(`/api/friends/${id}/read`).then(loadFriends).catch(() => {});
+  const gid = id.match(/^group-([0-9a-f]{32})$/)?.[1];
+  if (!gid && !/^[0-9a-f]{64}$/.test(id)) throw new Error("That conversation isn't here anymore.");
+  const base = gid ? `/api/groups/${gid}` : `/api/friends/${id}`;
+  const who = () => (gid ? friends.groups?.find((g) => g.id === gid) : friends.friends.find((f) => f.id === id));
+  let from = 0;  // where in the song a moment starts
+  let list = [], more = false, song = null, moment = false, drawn = "";
+  const read = () => !document.hidden && who()?.unread && post(`${base}/read`).then(loadFriends).catch(() => {});
   const fetchNew = async () => {
-    const r = await api(`/api/friends/${id}/messages`);
+    const r = await api(`${base}/messages`);
     const old = list.filter((m) => m.at < (r.messages[0]?.at ?? 0));
     if (!old.length) more = r.more;
     list = [...old, ...r.messages];
   };
   await Promise.all([loadFriends(), fetchNew()]);
   if (!alive()) return;
-  const who = () => friends.friends.find((f) => f.id === id);
-  if (!who()) throw new Error("That friend isn't in your list anymore.");
+  if (!who()) throw new Error(gid ? "That group isn't here anymore." : "That friend isn't in your list anymore.");
   main.innerHTML = `<div class="chat">
     <header class="chat-head"></header><div class="chat-log" role="log" aria-label="Messages"></div>
     <form class="chat-form"><div class="chat-song" hidden></div><button type="button" class="round-btn" data-attach aria-label="Send the song that's playing" title="Send the song that's playing"><svg><use href="#i-note"/></svg></button>
@@ -240,14 +264,16 @@ export async function messagesPage(main, id, alive) {
   function drawLog() {
     const f = who();
     if (!f) return;
-    $(".chat-head", main).innerHTML = `<a class="round-btn only-phone" data-back href="#/friends" aria-label="Back"><svg><use href="#i-chev-left"/></svg></a>${avatar(f.name, { id: f.id })}<span><b>${esc(f.name)}</b><small>${f.song ? `${f.live ? "Listening to" : `${ago(f.at)} ago:`} ${esc(songLine(f))}` : ""}</small></span>
+    $(".chat-head", main).innerHTML = `<a class="round-btn only-phone" data-back href="#/friends" aria-label="Back"><svg><use href="#i-chev-left"/></svg></a>${gid ? circles.groupPic(f) : avatar(f.name, { id: f.id })}<span><b>${esc(f.name)}</b><small>${gid ? esc(circles.names(f)) : f.song ? `${f.live ? "Listening to" : `${ago(f.at)} ago:`} ${esc(songLine(f))}` : ""}</small></span>
+      ${f.song?.id ? `<button class="icon-btn react-btn" data-react aria-label="React to ${esc(f.song.title)}" title="React" aria-haspopup="menu">${friends.reactions[0]}</button>` : ""}
       ${f.song?.id ? `<button class="icon-btn" data-their aria-label="Play ${esc(f.song.title)}"><svg><use href="#i-play"/></svg></button>` : ""}
       <button class="icon-btn" data-menu aria-label="More" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>`;
     const html = (more ? `<button class="ghost small" data-older>Show older</button>` : "") + (list.map((m, i) => {
       const p = list[i - 1], n = list[i + 1];
       const t = m.track;
-      return `${!p || m.at - p.at > 3600 ? `<time>${stamp(m.at)}</time>` : ""}<div class="msg${m.mine ? " mine" : ""}" data-i="${i}">
-        ${t ? `<button class="msg-song" data-song${t.id ? "" : " disabled"}>${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(artists(t))}</small></span>${t.id ? `<svg aria-hidden="true"><use href="#i-play"/></svg>` : ""}</button>` : ""}
+      return `${!p || m.at - p.at > 3600 ? `<time>${stamp(m.at)}</time>` : ""}<div class="msg${m.mine ? " mine" : ""}${m.react ? " react" : ""}" data-i="${i}">
+        ${gid && !m.mine && p?.who !== m.who ? `<small>${esc(m.name)}</small>` : ""}
+        ${t ? `<button class="msg-song" data-song${t.id ? "" : " disabled"}>${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${m.start ? `From ${circles.clock(m.start)} • ` : ""}${esc(artists(t))}</small></span>${t.id ? `<svg aria-hidden="true"><use href="#i-play"/></svg>` : ""}</button>` : ""}
         ${m.text ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}</div>`;
     }).join("") || `<p class="empty">Say hi to ${esc(f.name)}. You can send songs too: use the note button here, or a song's menu.</p>`);
     if (html === drawn) return;
@@ -258,15 +284,15 @@ export async function messagesPage(main, id, alive) {
   }
   const drawSong = () => {
     extra.hidden = !song;
-    extra.innerHTML = song ? `${coverHTML(song.cover)}<span><b>${esc(song.title)}</b><small>${esc(artists(song))}</small></span><button type="button" class="icon-btn" data-drop aria-label="Don't send this song"><svg><use href="#i-x"/></svg></button>` : "";
+    extra.innerHTML = song ? `${coverHTML(song.cover)}<span><b>${esc(song.title)}</b><small>${esc(artists(song))}</small></span>${from > 3 ? `<button type="button" class="chip small" data-from aria-pressed="${moment}">From ${circles.clock(from)}</button>` : ""}<button type="button" class="icon-btn" data-drop aria-label="Don't send this song"><svg><use href="#i-x"/></svg></button>` : "";
   };
   open = { kind: "chat", id, alive, draw: async () => { await fetchNew().catch(() => {}); if (alive()) { drawLog(); read(); } } };
   const send = async () => {
     const text = box.value.trim();
     if (!text && !song) return;
-    const r = await attempt(() => post(`/api/friends/${id}/messages`, { text, track: song && store.clean(song) }));
+    const r = await attempt(() => post(`${base}/messages`, { text, track: song && store.clean(song), start: song && moment ? from : null }));
     if (!r) return;
-    box.value = ""; song = null; drawSong(); grow();
+    box.value = ""; song = null; moment = false; drawSong(); grow();
     list.push(r); drawLog(); log.scrollTop = log.scrollHeight;
   };
   const grow = () => { box.style.height = ""; box.style.height = `${Math.min(140, box.scrollHeight)}px`; };
@@ -276,16 +302,18 @@ export async function messagesPage(main, id, alive) {
   $(".chat", main).addEventListener("click", async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.attach !== undefined) { song = ctx.current(); if (!song) toast("Play a song first, then send it from here"); drawSong(); }
+    if (b.dataset.attach !== undefined) { song = ctx.current(); from = song ? ctx.position() : 0; moment = false; if (!song) toast("Play a song first, then send it from here"); drawSong(); }
+    if (b.dataset.from !== undefined) { moment = !moment; drawSong(); }
+    if (b.dataset.react !== undefined) return circles.reactMenu(b, who());
     if (b.dataset.drop !== undefined) { song = null; drawSong(); }
     if (b.dataset.their !== undefined) ctx.play([who().song], 0, { source: null });
-    if (b.dataset.menu !== undefined) friendMenu(b, who());
-    if (b.dataset.song !== undefined) ctx.play([list[b.closest(".msg").dataset.i].track], 0, { source: null });
+    if (b.dataset.menu !== undefined) gid ? circles.groupMenu(b, who()) : friendMenu(b, who());
+    if (b.dataset.song !== undefined) { const m = list[b.closest(".msg").dataset.i]; circles.playFrom(m.track, m.start); }
     if (b.dataset.older !== undefined) {
-      const r = await attempt(() => api(`/api/friends/${id}/messages?before=${list[0].at}`));
+      const r = await attempt(() => api(`${base}/messages?before=${list[0].at}`));
       if (!r || !alive()) return;
-      const from = log.scrollHeight;
-      list = [...r.messages, ...list]; more = r.more; drawLog(); log.scrollTop = log.scrollHeight - from;
+      const height = log.scrollHeight;
+      list = [...r.messages, ...list]; more = r.more; drawLog(); log.scrollTop = log.scrollHeight - height;
     }
   });
   drawLog(); read();
@@ -295,7 +323,7 @@ async function chatList(main, alive) {
   open = { kind: "chat", id: null, alive, draw: () => draw() };
   await loadFriends();
   const draw = () => {
-    const list = friends.friends.filter((f) => f.state === "friend").sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
+    const list = [...friends.friends.filter((f) => f.state === "friend"), ...(friends.groups ?? [])].sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
     main.innerHTML = `<div class="page">${subHead("Messages")}<h1 class="page-title">Messages</h1>
       ${list.map(friendRow).join("") || `<p class="empty" style="padding-left:0">Messages with friends show up here. <a href="#/friends"><b>${friends.on ? "Add a friend" : "Turn on friends"}</b></a></p>`}</div>`;
   };
@@ -305,9 +333,12 @@ async function chatList(main, alive) {
 /** "Send to a friend" in a song's menu (main.js). Empty when there's nobody to send it to. */
 export function sendMenu(t) {
   const list = friends.friends.filter((f) => f.state === "friend");
-  return list.map((f) => ({ text: f.name, run: async () => {
-    if (await attempt(() => post(`/api/friends/${f.id}/messages`, { track: store.clean(t) }))) toast(`Sent to ${f.name}`, { action: "Open", run: () => (location.hash = `#/messages/${f.id}`) });
+  const at = ctx.current()?.id === t.id ? ctx.position() : 0;  // it's playing: this exact moment can go along
+  const to = (start) => [...list, ...(friends.groups ?? [])].map((f) => ({ text: f.name, run: async () => {
+    if (await attempt(() => post(`${f.members ? "/api/groups" : "/api/friends"}/${f.id}/messages`, { track: store.clean(t), start }))) toast(start ? `Sent to ${f.name}, from ${circles.clock(start)}` : `Sent to ${f.name}`, { action: "Open", run: () => (location.hash = `#/messages/${chatId(f)}`) });
   } }));
+  return [...to(null), ...(list.length && at > 3 ? [{ sep: true }, { label: `Starting at ${circles.clock(at)}, where you are now` }, ...to(Math.max(1, at - 1))] : []),
+    ...(list.length ? [{ sep: true }, { text: "Make it my song of the day", icon: "i-calendar", run: () => circles.pickDay(t) }] : [])];
 }
 
 // ---------- concerts ----------
@@ -342,9 +373,12 @@ export async function concertsPage(main, _, alive) {
     main.innerHTML = `<div class="page concerts-page">${subHead("Concerts")}<h1 class="page-title">Concerts</h1>
       ${d.error ? `<p class="status-line bad"><svg><use href="#i-x"/></svg>${esc(d.error)}</p>` : ""}
       ${d.ready ? `<p class="page-sub">Artists you follow or play a lot, within ${d.radius} miles of ${esc(d.place)}. <button class="ghost small" id="check-shows">Check now</button></p>` : ""}
-      ${[...months].map(([m, list]) => `<h2 class="shelf-title">${esc(m)}</h2><div class="shows">${list.map((c) => showHTML(c)).join("")}</div>`).join("")
+      ${[...months].map(([m, list]) => `<h2 class="shelf-title">${esc(m)}</h2><div class="shows">${list.map((c) => `<div class="show-row">${showHTML(c)}<button class="icon-btn show-cal" data-id="${esc(c.id)}" aria-label="Add ${esc(c.artist)} to your calendar" title="Add to your calendar" aria-haspopup="menu"><svg><use href="#i-calendar"/></svg></button></div>`).join("")}</div>`).join("")
         || (d.ready ? `<p class="empty" style="padding-left:0">${d.checked ? "Nothing near you right now. Pulsar looks every day and tells you when something comes up." : "Looking…"}</p>` : "")}
+      <section class="been-to"></section>
       ${kid ? "" : setup}</div>`;
+    gigsSection($(".been-to", main));
+    $$(".show-cal", main).forEach((b) => b.addEventListener("click", () => calendarMenu(b, d.concerts.find((c) => c.id === b.dataset.id))));
     $("#check-shows", main)?.addEventListener("click", check);
     $("#concert-form", main)?.addEventListener("submit", async (e) => {
       e.preventDefault();

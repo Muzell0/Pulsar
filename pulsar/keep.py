@@ -14,6 +14,8 @@ import zlib
 from datetime import date, datetime
 from pathlib import Path
 
+from . import circles, gigs
+
 KEEP_DAYS = 30        # how long the trash keeps a playlist
 KEEP_VERSIONS = 60    # how many days of a playlist's past are kept
 COVER_NAME = re.compile(r"[0-9a-f]{16}\.(jpg|png|webp|gif)")
@@ -48,7 +50,7 @@ CREATE TABLE IF NOT EXISTS old_plays (
 );
 CREATE INDEX IF NOT EXISTS old_plays_key ON old_plays(key);
 CREATE TABLE IF NOT EXISTS keep_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-"""
+""" + circles.SCHEMA + gigs.SCHEMA
 
 pack = lambda v: zlib.compress(json.dumps(v, separators=(",", ":")).encode())  # noqa: E731
 unpack = lambda b: json.loads(zlib.decompress(b))  # noqa: E731

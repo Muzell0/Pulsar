@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 import secrets
 import socket
 import time
@@ -261,7 +262,7 @@ def pair(body: PairIn, request: Request):
 
 
 @pair_router.get("/manifest.webmanifest")
-def manifest(request: Request, token: str = ""):
+def manifest(request: Request, token: str = "", icon: str = ""):
     """The home-screen app's manifest. With the right token, the icon opens Pulsar already unlocked
     (iPhone home-screen apps don't share Safari's storage)."""
     import json
@@ -270,6 +271,9 @@ def manifest(request: Request, token: str = ""):
     from fastapi.responses import JSONResponse
 
     data = json.loads((Path(__file__).resolve().parent.parent / "web" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    if re.fullmatch(r"[a-z]{4,12}", icon) and (Path(__file__).resolve().parent.parent / "web" / "icons" / icon).is_dir():
+        data["icons"] = [{"src": f"icons/{icon}/192.png", "sizes": "192x192", "type": "image/png"},
+                         *({"src": f"icons/{icon}/512.png", "sizes": "512x512", "type": "image/png", "purpose": p} for p in ("any", "maskable"))]
     st = request.app.state.settings
     if token and st.token and secrets.compare_digest(token, st.token):
         data["start_url"] = f"./?token={token}#/home"

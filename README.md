@@ -34,7 +34,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
   their week in music, and to send messages and songs. It's off until you turn it on. See
   [Friends and privacy](#friends-and-privacy).
 - **Concerts:** shows near you by artists you follow or play most, checked daily, with ticket links.
-  Needs your own free Ticketmaster key; the Concerts page walks you through it.
+  Needs your own free Ticketmaster key; the Concerts page walks you through it. Add a show to your calendar,
+  and keep the concerts you've been to with photos and notes (they're on your timeline too).
 - **Taskbar buttons** (Windows): point at Pulsar in the taskbar for previous, play/pause, next and repeat.
 - **One top bar** (Windows): Pulsar's own bar is the window's title bar, with full-size minimize,
   maximize and close buttons. Drag it to move the window, double-click it to maximize.
@@ -109,6 +110,13 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Lyrics:** synced lyrics from [LRCLIB](https://lrclib.net) (tap a line to jump there), with
   a card in Now playing that follows along. When there
   are none, **Make lyrics with Whisper** listens on your PC and writes timed lines in about a minute.
+  - **Search by lyrics:** type three or more words you remember. The songs you have come up with the line.
+  - **Sing-along spelling:** Japanese and Korean lyrics in letters you can read, under each line. Japanese
+    asks before it gets a free dictionary (about 40 MB).
+  - **Lyrics card:** pick up to six lines and get a picture to share.
+  - **Fill a screen:** huge lyrics in their own window, on the second screen when you have one.
+- **Credits:** who sang, wrote and produced a song, and what else they made, from
+  [MusicBrainz](https://musicbrainz.org). Artist pages say where they're from and since when.
 - **Spotify**
   - **Connect Spotify** keeps Liked Songs, playlists and folders in sync every 30 minutes (Premium
     needed; see [Spotify](#spotify) below).
@@ -164,6 +172,10 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Motion:** full, calm or off, and its speed. Covers can move with the beat and tilt under the mouse.
   - **Everything else:** nine fonts, corners, covers, a spinning record, list and card sizes, a floating
     player, progress lines, lyrics style and size, and which columns and marks to show.
+  - **See it first:** rest the mouse on a design (or tap Preview on a phone) to see your own Home in it.
+  - **By itself:** a design for the morning and one for the night, or one for a playlist.
+  - **Extras:** snow, fireworks, bats, hearts, petals or leaves by the date, soft clicks for buttons, and an
+    app icon in your design's colors. All off until you pick them.
   - **Send a look:** copy it all as a code for your phone or a friend.
   - **Look like another app:** Spotify, YouTube Music, SoundCloud, Pandora, Apple Music, TIDAL, Amazon
     Music and Deezer. They change the layout, not just the colors: Apple Music puts the player along the
@@ -262,6 +274,9 @@ Spotify doesn't let other apps see friend activity or messages, so friends need 
   see that something was sent, when, how big, and from which internet address.
 - A friend code only lets someone ask. Make a new one any time and the old one stops working.
 - A private session, or turning off sharing, sends nothing about what you play.
+- **Group chats** go straight from each person to each other person, signed, so nobody in the group can
+  write as someone else. Send a song from a moment in it, react with an emoji, share a song of the day,
+  or compare taste (it only says which artists you both play).
 - Messages show up while Pulsar is open. There are no phone notifications: iPhones only allow those for
   apps on a secure web address, which a home PC doesn't have.
 - Want your own server? Run ntfy and set `friends_relay = "https://your.server"` in `pulsar.toml`.

@@ -29,8 +29,12 @@ export const getToken = () => localStorage.getItem(TOKEN_KEY) || "";
 })();
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
 
+/** ?preview: Home drawn small to show a design. It watches and never plays (dress.js). */
+export const preview = new URLSearchParams(location.search).get("preview");
+
 // One id per tab (sessionStorage survives reloads but not duplicating the tab state across tabs).
 export const clientId = (() => {
+  if (preview) return `preview-${Math.random().toString(36).slice(2)}`;  // not this tab's: that one may be the speaker
   let id = sessionStorage.getItem(CLIENT_KEY);
   if (!id) {
     id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
@@ -95,6 +99,7 @@ export function connectEvents(onMessage, onStatus) {
   const params = new URLSearchParams({ client: clientId, name: deviceName });
   const t = getToken();
   if (t) params.set("token", t);
+  if (preview) params.set("watch", "1");
   const es = new EventSource(`/api/events?${params}`);
   es.onmessage = (e) => onMessage(tidyIn(JSON.parse(e.data)));
   es.onopen = () => onStatus?.(true);

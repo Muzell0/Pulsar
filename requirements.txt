@@ -9,3 +9,5 @@ python-multipart>=0.0.9
 qrcode>=7.4
 # Locks messages between friends (friends.py)
 cryptography>=43
+# Reads Japanese for sing-along spelling (spelling.py). Its dictionary is downloaded when you ask for it
+sudachipy>=0.7

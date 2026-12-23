@@ -198,6 +198,32 @@ def mini(request: Request):
     return {"ok": True}
 
 
+class IconIn(BaseModel):
+    name: str = Field("", pattern=r"^([a-z]{4,12})?$")
+
+
+@router.post("/pc/icon")
+def icon(body: IconIn, request: Request):
+    """The app window's icon, also after a restart."""
+    _only_here(request)
+    st = _st(request)
+    pc.save(st.settings.data_dir, {"icon": body.name})
+    if st.desktop:
+        st.desktop.icon(body.name)
+    return {"ok": True}
+
+
+@router.post("/pc/wall")
+def wall(request: Request):
+    """Opens (or closes) the window with huge lyrics, on the second screen when there is one."""
+    _only_here(request)
+    d = _st(request).desktop
+    if not d:
+        raise HTTPException(409, "The lyrics window opens from the Pulsar app on your PC")
+    d.wall()
+    return {"ok": True}
+
+
 @router.post("/pc/show")
 async def show(body: WindowIn, request: Request):
     """A taskbar playlist was clicked while Pulsar is open: come forward and play it."""

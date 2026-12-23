@@ -30,6 +30,8 @@ import { shell, hasTab, linkHTML } from "./shell.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
 import * as people from "./people.js";
+import * as words from "./words.js";
+import * as creditsUI from "./credits.js";
 import * as platforms from "./platforms.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
@@ -535,7 +537,12 @@ const PAGES = {
     wireCards(main, [playlists]);
   },
 
-  async search(main, _, alive) {
+  async search(main, asked, alive) {
+    if (asked) {  // a link that searches for something: #/search/<words>
+      if (asked !== searchState.q) Object.assign(searchState, { q: asked, tracks: [], lib: [] });
+      $("#search-input").value = asked;
+      history.replaceState(null, "", "#/search");
+    }
     main.innerHTML = `
       <div class="chips" role="group" aria-label="Search in">
         <button class="chip" data-kind="songs"><svg><use href="#i-yt"/></svg>Songs</button>
@@ -552,6 +559,7 @@ const PAGES = {
       });
     });
     if ((searchState.tracks.length || searchState.lib.length) && searchState.q) showResults();
+    else if (asked) runSearch();
     else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
       <p class="empty" style="padding-left:0">${matchMedia("(hover: none)").matches
         ? "Search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have show first. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
@@ -894,6 +902,7 @@ const PAGES = {
         .replace(/<\/div>\s*$/, `<button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
       + `<h2 class="shelf-title" style="margin:4px 26px 12px">Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
+    creditsUI.facts(a.name, $(".hero-meta", main));
     new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
     wireActions(main, () => a.songs, {
       radio: () => a.songs[0] && ctx.radio(a.songs[0]),
@@ -1679,9 +1688,11 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     main.innerHTML = wrap(head(sourceNote) + `<div class="lyrics" id="lyrics">${data.lines.map((l, i) =>
       l.text ? `<p class="lyric" data-i="${i}" data-t="${l.t}">${esc(l.text)}</p>` : `<p class="lyric gap" data-i="${i}" data-t="${l.t}"></p>`).join("")}</div>`);
     followAlong(main, data.lines, alive);
+    words.spell(t.id, $$(".lyric", main), data.lines.map((l) => l.text));
   } else if (data.status === "plain") {
     main.innerHTML = wrap(head(`${sourceNote}. These aren't timed.`) + `<div class="lyrics plain">${(data.plain || "").split("\n").map((l) =>
       `<p class="lyric">${esc(l) || "&nbsp;"}</p>`).join("")}</div>`);
+    words.spell(t.id, $$(".lyric", main), (data.plain || "").split("\n"));
   } else if (data.status === "instrumental") {
     main.innerHTML = wrap(head(esc(artists(t))) + `<div class="lyrics-empty"><h2>It's an instrumental</h2><p>No words in this one. Enjoy it.</p></div>`);
   } else if (job && (job.status === "queued" || job.status === "running")) {
@@ -1700,7 +1711,14 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     $("#make-lyrics")?.addEventListener("click", () => makeLyrics(t));
   }
 
+  const said = data.lines?.length ? data.lines.map((l) => l.text) : (data.plain || "").split("\n").filter((l) => l.trim());
   $("[data-act=lyrics-more]", main)?.addEventListener("click", (e) => ctx.menu(e.currentTarget, [
+    ...(said.length ? [
+      { text: "Fill a screen with them", icon: "i-full", run: words.wall },
+      { text: "Make a lyrics card", icon: "i-image", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now"))) },
+      { text: "Copy the lyrics", icon: "i-link", run: () => words.copyLines(said) },
+      ...(words.canSpell(said) ? [{ text: words.spellingOn() ? "Hide sing-along spelling" : "Show sing-along spelling", icon: "i-mic", run: async () => { if (await words.toggleSpelling(data.lines?.length ? data.lines.map((l) => l.text) : (data.plain || "").split("\n"))) ctx.go(); } }] : []),
+      { sep: true }] : []),
     ...(data.can_generate && data.source !== "whisper" ? [{ text: "Wrong lyrics? Make them with Whisper", icon: "i-mic", run: async () => {
       await attempt(() => api(`/api/lyrics/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
       makeLyrics(t);
@@ -1782,6 +1800,7 @@ async function runSearch() {
     searchState.libFor = q;
     showLibrary();
   }).catch(() => {});
+  words.searchLines($("#search-words"), q, { TrackList, still: () => seq === searchSeq && !!$("#search-words") });
   const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchState.kind}`));
   if (seq !== searchSeq || !$("#search-web")) return;
   searchState.tracks = store.absorb(data?.tracks ?? []);
@@ -1797,7 +1816,7 @@ const searchSources = () => ({ songs: "YouTube Music", videos: "YouTube", soundc
 function searchLayout() {
   const box = $("#search-results");
   if (!box || $("#search-web", box)) return;
-  box.innerHTML = `<section class="search-lib" id="search-lib" aria-label="In your library" hidden></section><section id="search-web"></section>`;
+  box.innerHTML = `<section class="search-lib" id="search-lib" aria-label="In your library" hidden></section><section class="search-lib" id="search-words" aria-label="Lyrics" hidden></section><section id="search-web"></section>`;
   mounted = mounted.filter((m) => m.el.isConnected);
 }
 

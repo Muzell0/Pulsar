@@ -99,6 +99,8 @@ class CodeIn(BaseModel):
 class WriteIn(BaseModel):
     text: str = Field("", max_length=4000)
     track: Track | None = None
+    react: bool = False
+    start: float | None = Field(None, ge=0, le=86400)
 
 
 def _friends(request: Request):
@@ -178,7 +180,7 @@ async def messages(fid: str, request: Request, before: float | None = None, limi
 @router.post("/friends/{fid}/messages")
 @_said_no
 async def write(fid: str, body: WriteIn, request: Request):
-    return _friends(request).write(fid, body.text, body.track)
+    return _friends(request).write(fid, body.text, body.track, body.react, body.start)
 
 
 @router.post("/friends/{fid}/read")
@@ -186,6 +188,96 @@ async def write(fid: str, body: WriteIn, request: Request):
 async def read(fid: str, request: Request):
     _friends(request).read(fid)
     return {"unread": _friends(request).unread()}
+
+
+# ---- groups, the song of the day, taste (circles.py) ----
+class GroupIn(BaseModel):
+    name: str | None = Field(None, max_length=40)
+    add: list[str] | None = Field(None, max_length=20)
+    remove: list[str] | None = Field(None, max_length=20)
+
+
+class PickBody(BaseModel):
+    track: Track
+    note: str = Field("", max_length=140)
+
+
+def _blocked(request: Request, rows: list[dict], key: str = "track") -> list[dict]:
+    for r in rows:
+        if r.get(key):
+            r[key]["blocked"] = _people(request).blocked(r[key])
+    return rows
+
+
+@router.post("/groups")
+@_said_no
+async def new_group(body: GroupIn, request: Request):
+    return _friends(request).circles.create(body.name or "", body.add or [])
+
+
+@router.patch("/groups/{gid}")
+@_said_no
+async def change_group(gid: str, body: GroupIn, request: Request):
+    return _friends(request).circles.change(gid, body.name, body.add, body.remove)
+
+
+@router.delete("/groups/{gid}")
+@_said_no
+async def leave_group(gid: str, request: Request):
+    _friends(request).circles.leave(gid)
+    return {"ok": True}
+
+
+@router.get("/groups/{gid}/messages")
+@_said_no
+async def group_messages(gid: str, request: Request, before: float | None = None, limit: int = Query(50, ge=1, le=200)):
+    got = _blocked(request, _friends(request).circles.messages(gid, before, limit))
+    return {"messages": got, "more": len(got) == limit}
+
+
+@router.post("/groups/{gid}/messages")
+@_said_no
+async def group_write(gid: str, body: WriteIn, request: Request):
+    return _friends(request).circles.write(gid, body.text, body.track, body.react, body.start)
+
+
+@router.post("/groups/{gid}/read")
+@_said_no
+async def group_read(gid: str, request: Request):
+    _friends(request).circles.read(gid)
+    return {"unread": _friends(request).unread()}
+
+
+@router.get("/day-songs")
+@_said_no
+async def day_songs(request: Request):
+    f = _friends(request)
+    days = f.circles.days() if f.me else []
+    for d in days:
+        _blocked(request, d["picks"], "song")
+    return {"on": bool(f.me), "share": bool(f.me and f.me["share"]), "days": days}
+
+
+@router.put("/day-songs")
+@_said_no
+async def pick_day_song(body: PickBody, request: Request):
+    _friends(request).circles.pick(body.track, body.note)
+    return await day_songs(request)
+
+
+@router.post("/friends/{fid}/taste")
+@_said_no
+async def compare_taste(fid: str, request: Request):
+    """Send them your top artists and ask for theirs. What's known now comes back; news follows as an event."""
+    return _friends(request).circles.ask_taste(fid)
+
+
+@router.get("/friends/{fid}/taste")
+@_said_no
+async def taste(fid: str, request: Request):
+    f = _friends(request)
+    f._get(fid)
+    return f.circles.taste(fid)
 
 
 # ---- concerts -----------------------------------------------------------------------------

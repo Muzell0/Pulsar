@@ -1,6 +1,7 @@
 // Every music app you've used, in one library: show all of it or just one app's playlists, when
 // things were made and found, copies in Spotify and YouTube Music, and the timeline.
 
+import { gigHTML, showGig } from "./credits.js";
 import { api, post } from "./api.js";
 import { $, $$, esc, plural, toast, attempt, coverHTML, openMenu, openDialog } from "./ui.js";
 import * as store from "./store.js";
@@ -171,6 +172,7 @@ export async function timeline(main, alive, { play }) {
       <h2>${y.year}<small>${plural(y.songs, "song")} found${y.playlists.length ? `, ${plural(y.playlists.length, "playlist")} made` : ""}</small></h2>
       ${y.artists.length ? `<p class="lede">Mostly ${y.artists.map(([a]) => `<b>${esc(a)}</b>`).join(", ")}${Object.keys(y.apps).length ? `. From ${Object.entries(y.apps).sort((a, b) => b[1] - a[1]).map(([a]) => esc(NAMES[a])).join(", ")}` : ""}</p>` : ""}
       ${y.first.length ? `<h3>First finds</h3><div class="finds">${y.first.map((t, j) => `<button data-find="${i}.${j}" aria-label="Play ${esc(t.title)}">${coverHTML(t.cover)}<b>${esc(t.title)}</b><small>${esc((t.artists ?? [])[0] ?? "")}</small><small>${esc(day(t.added_at))}</small></button>`).join("")}</div>` : ""}
+      ${y.gigs.length ? `<h3>Concerts</h3><div class="gigs">${y.gigs.map(gigHTML).join("")}</div>` : ""}
       ${y.notes.length ? `<h3>Your notes</h3><ul class="year-notes">${y.notes.map((t, j) => `<li><button data-note="${i}.${j}" aria-label="Play ${esc(t.title)}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(t.note)}</small></span></button></li>`).join("")}</ul>` : ""}
       ${y.playlists.length ? `<h3>Playlists</h3><div class="finds">${y.playlists.map((p) => `<a href="#/playlist/${esc(p.id)}">${coverHTML(p.image ? [p.image] : p.covers)}<b>${esc(p.name)}</b><small>${esc(nameOf(p.platform))}</small><small>${esc(madeWords({ since: p.at, since_kind: p.kind }))}</small></a>`).join("")}</div>` : ""}
     </section>`).join("")}` : `<p class="empty" style="padding-left:0">Like some songs or <a href="#/import">bring in another app</a>, and your years in music show up here.</p>`}
@@ -178,6 +180,8 @@ export async function timeline(main, alive, { play }) {
   main.onclick = (e) => {
     const y = e.target.closest("[data-year]"), f = e.target.closest("[data-find]"), n = e.target.closest("[data-note]");
     if (y) $(`#y${y.dataset.year}`, main).scrollIntoView({ behavior: "smooth", block: "start" });
+    const g = e.target.closest("[data-gig]");
+    if (g) showGig(years.flatMap((x) => x.gigs).find((x) => x.id === g.dataset.gig));
     if (n) { const [i, j] = n.dataset.note.split(".").map(Number); play([years[i].notes[j]], 0); }
     if (f) { const [i, j] = f.dataset.find.split(".").map(Number); play(years[i].first, j); }
   };

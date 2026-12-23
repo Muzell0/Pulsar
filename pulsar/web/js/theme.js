@@ -73,8 +73,10 @@ export const COLOR_FIELDS = [
 // UI size uses CSS zoom, which phones handle differently: only offered with a mouse.
 export const canResize = () => matchMedia("(pointer: fine)").matches;
 
+// ?preview=<design>: Home drawn small in Settings to show a design (dress.js). It must not change anything.
+const PREVIEW = new URLSearchParams(globalThis.location?.search ?? "").get("preview");
 const read = (k, fallback) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
-const write = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const write = (k, v) => { if (PREVIEW) return; try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
 // ---- colors ---------------------------------------------------------------------
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -152,6 +154,7 @@ const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
 
 export function look() {
   const l = read(LOOK_KEY, null);
+  if (PREVIEW) return { ...PLAIN, ...l, theme: PREVIEW, accent: "" };
   if (l) return { ...PLAIN, ...l };
   // before Customize: just a theme and an accent
   let theme = "spotify", accent = "";
@@ -159,6 +162,7 @@ export function look() {
   return { ...PLAIN, theme, accent };
 }
 export function setLook(patch) {
+  if (patch.theme) held = autoTheme();  // you picked one yourself: it stays until the next change by itself
   write(LOOK_KEY, { ...look(), ...patch });
   applyTheme();
   globalThis.dispatchEvent?.(new Event("pulsar:theme"));
@@ -185,6 +189,29 @@ export function rememberThemes(list) {
   write(THEMES_KEY, list);
   applyTheme();  // a theme you use may have been edited on another device
 }
+// ---- designs that change by themselves (dress.js has the settings) ----
+const AUTO_KEY = "pulsar.auto";       // { times: [{ from: "20:00", theme }], playlists: { id: theme } }
+export const autoRules = () => ({ times: [], playlists: {}, ...read(AUTO_KEY, {}) });
+let from = null, held = null, wearing = null;  // the playlist that's on; a rule you overruled; the rule in use
+/** The design the time or the playlist asks for, or null. */
+export function autoTheme(now = new Date(), r = autoRules()) {
+  if (PREVIEW) return null;
+  if (from && r.playlists[from]) return r.playlists[from];
+  if (!r.times.length) return null;
+  const t = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`, all = [...r.times].sort((a, b) => a.from.localeCompare(b.from));
+  return (all.findLast((x) => x.from <= t) ?? all.at(-1)).theme;  // before the first one it's still last night's
+}
+const worn = () => { const a = autoTheme(); if (held !== null && a !== held) held = null; return a !== null && held === null ? a : null; };
+export function setAuto(r) { write(AUTO_KEY, r); held = null; checkAuto(true); }
+/** playlist: the one playing now, or null. */
+export function playingFrom(playlist) { if (playlist !== from) { from = playlist; checkAuto(); } }
+function checkAuto(force = false) {
+  const a = worn();
+  if (!force && a === wearing) return;
+  applyTheme();
+  globalThis.dispatchEvent?.(new Event("pulsar:theme"));
+}
+
 /** The theme picked on this device: a built-in one, or one of yours ("mine:<id>"). */
 export function themeOf(id = look().theme) {
   if (id?.startsWith("mine:")) {
@@ -241,7 +268,9 @@ export function resolve(l = look(), preview = null) {
 const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "backdrop"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {
-  const r = resolve(look(), preview);
+  const l = look();
+  wearing = worn();
+  const r = resolve(wearing ? { ...l, theme: wearing, accent: l.accent === "song" ? "song" : "" } : l, preview);
   paint(r);
   if (!preview) write(LOOK_CSS, r);
 }
@@ -297,4 +326,5 @@ export const setTheme = (theme) => setLook({ theme });
 export const setAccent = (accent) => setLook({ accent });
 
 applyTheme();
+if (globalThis.document && !PREVIEW) { const t = setInterval(() => checkAuto(), 30000); t?.unref?.(); }
 globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.addEventListener?.("change", () => applyTheme());
