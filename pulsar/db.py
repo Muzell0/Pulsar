@@ -177,6 +177,25 @@ CREATE TABLE IF NOT EXISTS waveforms (
     made_at   REAL NOT NULL
 );
 
+-- What you added to a song yourself (songs.py): where it starts and ends, stars, a note, its tidy title.
+CREATE TABLE IF NOT EXISTS song_extras (
+    track_id   TEXT PRIMARY KEY,
+    track      TEXT NOT NULL,       -- JSON Track
+    start_at   REAL,
+    end_at     REAL,
+    stars      REAL,                -- 0.5 to 5
+    note       TEXT,
+    noted_at   REAL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS song_tags (
+    tag      TEXT NOT NULL COLLATE NOCASE,
+    track_id TEXT NOT NULL,
+    track    TEXT NOT NULL,         -- JSON Track
+    added_at REAL NOT NULL,
+    PRIMARY KEY (tag, track_id)
+);
+
 CREATE TABLE IF NOT EXISTS radio_hidden (
     kind     TEXT NOT NULL,   -- 'song' or 'artist'
     key      TEXT NOT NULL,   -- track id, or the artist's folded name
@@ -337,6 +356,14 @@ class Database:
                 pass
             c.execute("CREATE TABLE IF NOT EXISTS import_seen (url TEXT PRIMARY KEY, ids TEXT NOT NULL)")
             c.execute("PRAGMA user_version = 8")
+        if version < 9:
+            # 0.18: where the sound of a song starts and stops (Skip silence).
+            for col in ("sound_from", "sound_to"):
+                try:
+                    c.execute(f"ALTER TABLE waveforms ADD COLUMN {col} REAL")
+                except sqlite3.OperationalError:
+                    pass
+            c.execute("PRAGMA user_version = 9")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -1263,8 +1290,9 @@ class Database:
 
     def waveform(self, track_id: str) -> dict | None:
         with self.conn() as c:
-            r = c.execute("SELECT peaks, made_at FROM waveforms WHERE track_id = ?", (track_id,)).fetchone()
-        return {"peaks": list(r["peaks"]) if r["peaks"] else None, "made_at": r["made_at"]} if r else None
+            r = c.execute("SELECT peaks, made_at, sound_from, sound_to FROM waveforms WHERE track_id = ?", (track_id,)).fetchone()
+        return {"peaks": list(r["peaks"]) if r["peaks"] else None, "made_at": r["made_at"],
+                "edges": None if r["sound_from"] is None else (r["sound_from"], r["sound_to"])} if r else None
 
     def waveforms(self, track_ids: list[str]) -> dict[str, list[int]]:
         if not track_ids:
@@ -1274,10 +1302,10 @@ class Database:
             rows = c.execute(f"SELECT track_id, peaks FROM waveforms WHERE peaks IS NOT NULL AND track_id IN ({marks})", track_ids)
             return {r["track_id"]: list(r["peaks"]) for r in rows}
 
-    def save_waveform(self, track_id: str, peaks: list[int] | None) -> None:
+    def save_waveform(self, track_id: str, peaks: list[int] | None, edges: tuple[float, float] | None = None) -> None:
         with self.conn() as c:
-            c.execute("INSERT OR REPLACE INTO waveforms (track_id, peaks, made_at) VALUES (?, ?, ?)",
-                      (track_id, bytes(peaks) if peaks else None, time.time()))
+            c.execute("INSERT OR REPLACE INTO waveforms (track_id, peaks, made_at, sound_from, sound_to) VALUES (?, ?, ?, ?, ?)",
+                      (track_id, bytes(peaks) if peaks else None, time.time(), *(edges or (None, None))))
 
     def loudness_count(self) -> int:
         with self.conn() as c:

@@ -58,6 +58,7 @@ class ResolvedStream:
     headers: dict[str, str]
     mime: str
     expires_at: float
+    format: dict = field(default_factory=dict)  # {"codec", "kbps", "hz"}, as far as YouTube says
     warnings: list[str] = field(default_factory=list)  # what yt-dlp complained about, for troubleshooting
 
 
@@ -452,4 +453,5 @@ class YouTubeSource:
             expires_at = min(expires_at, int(exp[0]) - EXPIRY_MARGIN)
 
         return ResolvedStream(url=url, headers=dict(info.get("http_headers") or {}), mime=mime,
-                              expires_at=expires_at, warnings=collect.warnings)
+                              expires_at=expires_at, warnings=collect.warnings,
+                              format={"codec": info.get("acodec"), "kbps": info.get("abr"), "hz": info.get("asr")})

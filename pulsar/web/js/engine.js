@@ -16,12 +16,14 @@
 import { api, post, streamUrl } from "./api.js";
 import { fadeLength, shouldPreload, shouldStartFade, fadeGains, upNext } from "./crossfade.js";
 import { gainDb, dbToGain, lateOk } from "./loudness.js";
-import { loadEq, filterSpecs, preampDb } from "./eq.js";
+import { eqFor, filterSpecs, preampDb } from "./eq.js";
+import { buildSound, loadSound } from "./sound.js";
 
 const REPORT_EVERY_MS = 5000;
 const FADE_STEP_MS = 50;
 const HAVE_CURRENT_DATA = 2, HAVE_FUTURE_DATA = 3;
 const LOUDNESS_RETRY_MS = 3000, LOUDNESS_TRIES = 6;  // while a song is still being measured
+const EDGE_WATCH = 0.6;  // seconds before a set end or loop point: from here a timer catches it exactly
 const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -54,7 +56,12 @@ export class Engine {
     this.normalize = "normal";  // Settings > Playback > Even out volume (the server's setting)
     this.levels = new Map();    // song id -> its measured loudness (null: can't be measured)
     this.gains = new Map();     // player -> its Web Audio volume leveller
-    this.eq = loadEq();         // this device's equalizer
+    this.source = null;         // what the song plays from: a playlist can have its own equalizer
+    this.eq = eqFor(null);      // this device's equalizer
+    this.effects = null;        // night listening, mono and balance (sound.js)
+    this.section = null;           // { start, end }: one section over and over
+    this.trim = null;           // { start, end }: where this song starts and ends, when it isn't the whole song
+    this.rate = 1;
     this.filters = [];
     this.preamp = null;
 
@@ -66,7 +73,8 @@ export class Engine {
       audio.after(this.spare);
     }
     for (const el of this.players()) this.wire(el);
-    window.addEventListener("pulsar:eq", (e) => this.setEq(e.detail));
+    window.addEventListener("pulsar:eq", () => this.setEq());
+    window.addEventListener("pulsar:sound", (e) => this.effects?.set(e.detail || loadSound()));
 
     // Web Audio (for the beam) can only start after a user gesture. On iPhones and iPads,
     // sending audio through Web Audio makes it cut out (tapping around, locking the screen),
@@ -83,6 +91,7 @@ export class Engine {
     el.addEventListener("ended", () => {
       if (el !== this.audio) { if (this.fading?.el === el) this.stopFade(); return; }
       if (!this.active) return;
+      if (this.section) { el.currentTime = this.section.start; this.play(); return; }
       if (this.handOff(0)) return; // gapless: the next song was already loaded
       post("/api/player/ended").catch(() => {});
     });
@@ -118,8 +127,8 @@ export class Engine {
   get position() { return this.audio.currentTime || 0; }
   get hasSource() { return !!this.audio.getAttribute("src"); }
 
-  canSeek(t) {
-    const r = this.audio.seekable;
+  canSeek(t, a = this.audio) {
+    const r = a.seekable;
     for (let i = 0; i < r.length; i++) if (r.start(i) <= t && t <= r.end(i) + 0.5) return true;
     return false;
   }
@@ -152,7 +161,13 @@ export class Engine {
 
     // We already started the next song, and this message is from before the server heard.
     const stale = !!this.handoff && state.version <= this.handoff.version && state.current.id === this.handoff.from;
-    if (!stale) this.handoff = null;
+    if (!stale) {
+      this.handoff = null;
+      this.section = state.loop || null;
+      this.trim = state.trim || null;
+      const from = state.source?.href ?? null;
+      if (from !== this.source) { this.source = from; this.setEq(); }
+    }
 
     if (!stale && state.current.id !== this.trackId) {
       this.stopFade(); // a song picked by hand cuts a fade short
@@ -161,14 +176,14 @@ export class Engine {
         // Skipped to the song that was already loading in the spare player: use it.
         unload(this.swap());
         this.switching = true;
-        if (state.position > 1) this.audio.currentTime = state.position;
+        if (this.startAt(state) > 0 && Math.abs(this.audio.currentTime - this.startAt(state)) > 1) this.audio.currentTime = this.startAt(state);
       } else {
         const a = this.audio;
         this.switching = true;
         a.src = streamUrl(this.trackId);
         this.loaded(a, this.trackId);
         // Taking over mid-song from another device: pick up where it left off.
-        if (state.position > 1) a.addEventListener("loadedmetadata", () => { a.currentTime = state.position; }, { once: true });
+        this.jumpWhenLoaded(a, this.trackId, this.startAt(state), state.position > 1);
       }
     } else if (!stale && seekTo !== undefined) {
       const a = this.audio;
@@ -185,6 +200,7 @@ export class Engine {
 
     this.volume = state.volume;
     this.applyVolume();
+    if (!stale) this.setRate(state.speed);
     if (stale) return;
     this.wantPlaying = state.playing;
     const a = this.audio;
@@ -193,6 +209,31 @@ export class Engine {
       if (!a.paused) a.pause();
       this.stopFade();
     }
+  }
+
+  // Where to start a song: where it already is, or where it was set to begin.
+  startAt(state) { return state.position > 1 ? state.position : state.trim?.start || 0; }
+
+  // Go to a spot as soon as the song's loaded. One that's still being downloaded can't jump:
+  // when the spot matters (more than a little silence), get the whole song first.
+  jumpWhenLoaded(a, id, at, must = false) {
+    if (!(at > 0)) return;
+    a.addEventListener("loadedmetadata", () => {
+      if (a.pulsarTrack !== id) return;
+      if (must || this.canSeek(at, a)) { a.currentTime = at; return; }
+      if (at < 3) return;
+      a.src = streamUrl(id, { whole: true });
+      a.addEventListener("loadedmetadata", () => { a.currentTime = at; }, { once: true });
+      if (a === this.audio && this.wantPlaying) this.play();
+    }, { once: true });
+  }
+
+  // Playback speed. The browser keeps the pitch where it is.
+  setRate(r, el = this.audio) {
+    r = Number(r) || 1;
+    if (el === this.audio) this.rate = r;
+    el.defaultPlaybackRate = r;  // a new song in this player starts at it too
+    if (el.playbackRate !== r) el.playbackRate = r;
   }
 
   // Instant play/pause from a click on this device (the server's echo then changes nothing).
@@ -267,8 +308,8 @@ export class Engine {
   }
 
   // ---------- the equalizer ----------
-  setEq(eq) {
-    this.eq = eq || loadEq();
+  setEq() {
+    this.eq = eqFor(this.source);
     if (!this.ctx || !this.filters.length) return;
     const now = this.ctx.currentTime;
     filterSpecs(this.eq).forEach((f, i) => this.filters[i].gain.setTargetAtTime(f.gain, now, SMOOTH));
@@ -296,6 +337,8 @@ export class Engine {
   // Runs while a song plays: loads the next song when the end gets close, and starts the
   // crossfade when it's time.
   tick() {
+    if (this.active && !this.audio.paused && !this.switching) this.edge();
+    if (this.section) { if (this.spareId) this.dropSpare(); return; }  // this song isn't going to end
     if (!this.spare || !this.active || !this.wantPlaying || this.switching || this.fading) return;
     const a = this.audio;
     if (a.paused || !a.getAttribute("src")) return;
@@ -304,16 +347,39 @@ export class Engine {
     if (!next) return;
     const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : this.state?.current?.duration;
     if (!dur) return;
-    const remaining = dur - a.currentTime;
+    const remaining = (Math.min(dur, this.trim?.end || dur) - a.currentTime) / this.rate;  // real seconds, at this speed
     const fade = this.canFade ? fadeLength(this.crossfade, dur, next.duration) : 0;
     if (!this.spareId && next.id !== this.spareFailed && shouldPreload(remaining, fade)) this.preload(next);
     if (shouldStartFade(remaining, fade)) this.handOff(Math.min(fade, remaining));
   }
 
+  // The end of a looping section, or the end you set for a song. timeupdate only comes four
+  // times a second, so the last bit is timed.
+  edge() {
+    const a = this.audio, end = this.section?.end ?? this.trim?.end;
+    if (!end || this.fading) return;
+    const left = (end - a.currentTime) / this.rate;
+    if (left > EDGE_WATCH) return;
+    if (left > 0.02) {
+      if (!this.edgeTimer) this.edgeTimer = setTimeout(() => { this.edgeTimer = null; if (this.active && !a.paused && a === this.audio) this.edge(); }, left * 1000);
+      return;
+    }
+    if (this.section) { a.currentTime = this.section.start; this.report(true); return; }
+    if (a.currentTime > end + 2) return;  // you jumped past it on purpose
+    this.trim = null;
+    if (this.handOff(0)) return;
+    this.switching = true;
+    a.pause();
+    post("/api/player/ended").catch(() => {});
+  }
+
   preload(t) {
+    const [song, long] = this.state?.speeds || [1, 1];
     this.spareId = t.id;
     this.spare.src = streamUrl(t.id);
+    this.setRate(t.duration >= 1200 ? long : song, this.spare);
     this.loaded(this.spare, t.id);
+    this.jumpWhenLoaded(this.spare, t.id, this.state?.auto_next?.trim?.start || 0);
   }
 
   dropSpare(failed = false) {
@@ -340,6 +406,9 @@ export class Engine {
     this.handoff = { from: this.trackId, version: this.state?.version ?? 0 };
     const from = this.swap();
     this.trackId = next.id;
+    this.trim = this.state?.auto_next?.trim || null;
+    this.section = null;
+    this.rate = this.audio.playbackRate || 1;
     if (fade > 0) {
       this.fadeIn = 0;
       this.fading = { el: from, gain: 1, timer: null };
@@ -383,7 +452,7 @@ export class Engine {
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.7;
       this.bins = new Uint8Array(this.analyser.frequencyBinCount);
-      // each player -> its leveller -> preamp -> 10 equalizer bands -> analyser -> speakers
+      // each player -> its leveller -> preamp -> 10 equalizer bands -> night, mono, balance -> analyser -> speakers
       this.preamp = this.ctx.createGain();
       this.filters = filterSpecs(this.eq).map((f) => {
         const b = this.ctx.createBiquadFilter();
@@ -394,7 +463,10 @@ export class Engine {
         return b;
       });
       this.preamp.gain.value = dbToGain(preampDb(this.eq));
-      [this.preamp, ...this.filters].reduce((a, b) => (a.connect(b), b)).connect(this.analyser);
+      [this.preamp, ...this.filters].reduce((a, b) => (a.connect(b), b));
+      this.effects = buildSound(this.ctx, loadSound());
+      this.filters.at(-1).connect(this.effects.input);
+      this.effects.output.connect(this.analyser);
       for (const el of this.players()) {
         const g = this.ctx.createGain();
         g.gain.value = dbToGain(el.pulsarDb || 0);

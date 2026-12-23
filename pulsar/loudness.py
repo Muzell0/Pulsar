@@ -39,6 +39,8 @@ YT_MAX = 60 * 1024 * 1024       # an hour-long mix is ~60 MB; longer things aren
 MEASURE_TIMEOUT = 180
 WAVE_BARS = 300
 WAVE_RATE = 4000                # samples a second: plenty for a shape
+QUIET = 100                     # of 32768 (about -50 dB): anything under this is silence
+QUIET_START, QUIET_END = 0.4, 0.8  # seconds of silence worth skipping at the start and the end
 
 _INTEGRATED = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf)\s*LUFS")
 _PEAK = re.compile(r"True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf)\s*dBFS")
@@ -84,7 +86,32 @@ def wave_bars(samples: array, bars: int = WAVE_BARS) -> list[int] | None:
     return [round(100 * v / top) for v in levels] if top else [0] * bars
 
 
+def sound_edges(samples: array, rate: int = WAVE_RATE) -> tuple[float, float]:
+    """(start, end) in seconds: where the sound starts and stops. 0 for one with nothing to skip."""
+    step = rate // 20
+    loud = lambda i: max(samples[i:i + step], default=0) > QUIET or min(samples[i:i + step], default=0) < -QUIET  # noqa: E731
+    spots = range(0, len(samples), step)
+    first = next((i for i in spots if loud(i)), None)
+    if first is None:
+        return 0.0, 0.0  # all silence: play it as it is
+    last = next(i for i in reversed(spots) if loud(i))
+    start, end, whole = first / rate, (last + step) / rate, len(samples) / rate
+    return (round(start - 0.05, 2) if start >= QUIET_START else 0.0,
+            round(end + 0.2, 2) if whole - end >= QUIET_END else 0.0)
+
+
 def wave_file(path: str, ffmpeg: str | None = None) -> list[int] | None:
+    samples = read_samples(path, ffmpeg)
+    return None if samples is None else wave_bars(samples)
+
+
+def shape_file(path: str, ffmpeg: str | None = None) -> tuple[list[int] | None, tuple[float, float] | None]:
+    """The waveform, and where the sound starts and stops."""
+    samples = read_samples(path, ffmpeg)
+    return (None, None) if samples is None else (wave_bars(samples), sound_edges(samples))
+
+
+def read_samples(path: str, ffmpeg: str | None = None) -> array | None:
     ffmpeg = ffmpeg or ffmpeg_path()
     if not ffmpeg:
         return None
@@ -100,7 +127,7 @@ def wave_file(path: str, ffmpeg: str | None = None) -> list[int] | None:
     samples = array("h", r.stdout[:len(r.stdout) // 2 * 2])
     if sys.byteorder == "big":
         samples.byteswap()
-    return wave_bars(samples)
+    return samples
 
 
 class Loudness:
@@ -114,6 +141,8 @@ class Loudness:
         self._queued: set[str] = set()
         self._worker: asyncio.Task | None = None
         self.measured = 0         # for Troubleshooting
+        self.want_edges = lambda: False       # Skip silence is on: songs measured before it need another look
+        self.on_edges = lambda track_id: None
 
     # ---- reading ---------------------------------------------------------------------
     def lookup(self, track_id: str) -> dict:
@@ -143,6 +172,8 @@ class Loudness:
 
     def _wants_wave(self, track_id: str) -> bool:
         row = self.db.waveform(track_id)
+        if row and row["peaks"] is not None and row["edges"] is None and self.want_edges():
+            return True
         return not row or (row["peaks"] is None and time.time() - row["made_at"] >= RETRY_FAILED_AFTER)
 
     def _wants_level(self, track_id: str) -> bool:
@@ -158,7 +189,7 @@ class Loudness:
                 self._queue.remove(track_id)
                 self._queue.insert(0, track_id)  # the song that's playing goes first
             return
-        if not self._wants_level(track_id) and not (wave and self._wants_wave(track_id)):
+        if not self._wants_level(track_id) and not ((wave or self.want_edges()) and self._wants_wave(track_id)):
             return
         self._queued.add(track_id)
         if first:
@@ -202,7 +233,7 @@ class Loudness:
             return  # not on disk yet (SoundCloud, or YouTube in download mode): try again later
         try:
             want_level, want_wave = self._wants_level(track_id), self._wants_wave(track_id)
-            jobs = [asyncio.to_thread(fn, path) for fn, want in ((measure_file, want_level), (wave_file, want_wave)) if want]
+            jobs = [asyncio.to_thread(fn, path) for fn, want in ((measure_file, want_level), (shape_file, want_wave)) if want]
             found = await asyncio.gather(*jobs)
         finally:
             if temp:
@@ -211,7 +242,10 @@ class Loudness:
                 except OSError:
                     pass
         if want_wave:
-            self.db.save_waveform(track_id, found.pop())
+            peaks, edges = found.pop()
+            self.db.save_waveform(track_id, peaks, edges)
+            if edges and any(edges):
+                self.on_edges(track_id)
         if want_level:
             self._save_level(track_id, found.pop())
 

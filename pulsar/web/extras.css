@@ -1,0 +1,38 @@
+/* Pulsar 0.18: the player's own options, song extras and the pages that came with them. */
+
+/* ---- labels under the song's title (js/tune.js) ---- */
+.np-on { display: flex; flex-wrap: wrap; gap: 6px; }
+.np-on:not(:empty) { margin-top: 10px; }
+.chip.small { padding: 4px 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.chip.small svg { width: 10px; height: 10px; }
+.tune-btn.on { color: var(--beam); }
+input[type="range"].looping { --loop: linear-gradient(90deg, transparent var(--loop-a), color-mix(in srgb, var(--star) 45%, transparent) var(--loop-a) var(--loop-b), transparent var(--loop-b)); background: var(--loop) center / 100% 8px no-repeat; }
+
+/* ---- picking a section of a song ---- */
+.section-dialog { width: min(calc(94vw / var(--zoom)), 560px); }
+.section-wave { position: relative; height: 84px; margin: 4px 0 16px; --wave-on: color-mix(in srgb, var(--star) 45%, transparent); --wave-off: var(--wave-on); }
+.section-wave canvas { width: 100%; height: 100%; display: block; }
+.section-on { position: absolute; top: -4px; bottom: -4px; background: color-mix(in srgb, var(--beam) 24%, transparent); border: 0 solid var(--beam); border-width: 0 2px; border-radius: 3px; }
+.section-now { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--star); }
+.section-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 46px auto; align-items: center; gap: 12px; margin-bottom: 12px; }
+.section-row input { margin: 0; padding: 0; }
+.section-row output { font-variant-numeric: tabular-nums; color: var(--haze); font-size: 13px; }
+.section-dialog .dialog-actions { margin-top: 20px; flex-wrap: wrap; }
+
+/* ---- the cover: how far a double tap jumped ---- */
+.jumped { position: absolute; top: 0; bottom: 0; width: 50%; z-index: 3; display: grid; place-items: center; font-weight: 700; font-size: 20px; color: #fff; pointer-events: none; background: radial-gradient(circle, rgba(0, 0, 0, .55), transparent 70%); animation: jumped .7s ease-out both; }
+.jumped[data-side="left"] { left: 0; }
+.jumped[data-side="right"] { right: 0; }
+@keyframes jumped { 0% { opacity: 0; } 20% { opacity: 1; } 70% { opacity: 1; } to { opacity: 0; } }
+
+/* ---- queue: what already played ---- */
+.queue.show-past .q-item.is-past { display: grid; opacity: .62; }
+.q-more { display: block; width: 100%; text-align: left; color: var(--haze); font: 600 12px var(--body); padding: 6px 8px; border-radius: 6px; }
+.q-more:hover { color: var(--star); }
+.q-old { opacity: .62; }
+
+.balance-row { align-items: center; gap: 10px; }
+.balance-row input { flex: 1; max-width: 260px; }
+.balance-row span, .balance-row output { color: var(--haze); font-size: 13px; }
+@media (hover: none) { .row, .card { -webkit-touch-callout: none; } }
+.bar-side .sleep-btn.at-end .sleep-left { display: none; }  /* no room for the words there: the moon is lit, and the label under the title says it */

@@ -55,7 +55,7 @@ def test_swipe_math(tmp_path):
       }));
     """)
     r = json.loads(out)
-    assert r["act"] == [None, "queue", "next", None, None, "queue", "next"]
+    assert r["act"] == [None, "queue", "like", None, None, "queue", "like"]
     assert r["off"] == [50, -162, 187, -187]
     assert r["axis"] == [None, "x", "x", "y", "y"]
     assert r["labels"] == ["Add to queue", "Play next"]
@@ -148,11 +148,11 @@ def test_swipe_right_queues_and_left_plays_next(tmp_path):
 
       // left, past the line: play next
       swipe(rows[2], 300, [[-12, 0], [-80, 2], [-140, 3]]);
-      assert.deepEqual(got[1], [2, "next"]);
+      assert.deepEqual(got[1], [2, "like"]);
       // the hint said so on the way
       fire("touchstart", rows[0], 300, 100);
       fire("touchmove", rows[0], 280, 100);
-      assert.equal(hints()[0].querySelector("span").textContent, "Play next");
+      assert.equal(hints()[0].querySelector("span").textContent, "Like");
       assert.equal(hints()[0].dataset.side, "right");
       fire("touchcancel", rows[0], 0, 0);
       assert.equal(hints().length, 0, "a cancelled touch cleans up");

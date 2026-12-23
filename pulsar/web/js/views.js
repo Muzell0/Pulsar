@@ -7,7 +7,9 @@ import {
   coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
-import { enableSwipe } from "./swipe.js";
+import { enableSwipe, SWIPES } from "./swipe.js";
+import * as touch from "./touch.js";
+import * as tune from "./tune.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
@@ -16,7 +18,7 @@ import * as syncui from "./syncui.js";
 import * as select from "./select.js";
 import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
-import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
+import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel, listEqs, saveListEq } from "./eq.js";
 import { SORTS, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab, linkHTML } from "./shell.js";
 import * as account from "./account.js";
@@ -84,8 +86,9 @@ class TrackList {
       this.menu(row, Number(row.dataset.i), { x: e.clientX, y: e.clientY });
     });
     if (opts.onMove) this.enableDrag();
-    // Touch screens: swipe a song right to add it to the queue, left to play it next.
-    enableSwipe(el, { onSwipe: (row, action) => ctx.enqueue(this.tracks[Number(row.dataset.i)], action === "next") });
+    // Touch screens: swipe a song to queue or like it, hold it to hear a bit.
+    enableSwipe(el, { onSwipe: (row, action) => { const t = this.tracks[Number(row.dataset.i)]; action === "like" ? store.toggleLike(t) : ctx.enqueue(t, action === "next"); } });
+    touch.enableHold(el, ".row", (row) => this.tracks[Number(row.dataset.i)]);
     // Resting the pointer on a song gets it ready, so the click starts faster.
     el.addEventListener("pointerover", (e) => {
       if (e.pointerType !== "mouse") return;
@@ -349,6 +352,7 @@ function wireCards(root, cardLists) {
       const card = e.target.closest(".card");
       if (card) open(card, !!e.target.closest("[data-act=card-play]"));
     });
+    touch.enableHold(shelf, ".card", (card) => cards[Number(card.dataset.i)]?.track);
     shelf.addEventListener("keydown", (e) => {
       const card = e.target.closest(".card");
       if (card && e.key === "Enter") open(card, false);
@@ -633,7 +637,7 @@ const PAGES = {
       + actionsHTML({ more: true, tools: true, keep: "liked" }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
     wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Recently added" });
-    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text))) });
+    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text)).concat(eqRow("#/liked"))) });
   },
 
   async stats(main, arg, alive) {
@@ -773,6 +777,7 @@ const PAGES = {
       offline: () => offline.toggle(`playlist:${id}`, p.name),
       "page-more": (b) => ctx.menu(b, synced ? [
         ...organise(),
+        eqRow(`#/playlist/${id}`),
         { sep: true },
         { text: "Make an editable copy", icon: "i-plus", run: async () => {
           const r = await attempt(() => post("/api/playlists", { name: `${p.name} (copy)`, tracks: p.tracks.map(store.clean) }));
@@ -784,6 +789,7 @@ const PAGES = {
         ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(p.origin_url, "Link copied") }] : []),
       ] : [
         ...organise(),
+        eqRow(`#/playlist/${id}`),
         { sep: true },
         { text: "Rename", run: rename },
         { text: p.description ? "Edit description" : "Add a description", run: describe },
@@ -1015,8 +1021,10 @@ PAGES.settings = async function settings(main, arg, alive) {
           `<button class="chip" data-subfolders="${k}" aria-pressed="${lib.subMode() === k}">${label}</button>`).join("")}
       </div>
     </section>
-    ${playbackHTML(ctx.crossfade(), ctx.normalize(), ctx.autoplay())}
+    ${playbackHTML(ctx.crossfade(), ctx.normalize(), ctx.autoplay(), ctx.skipSilence())}
+    ${touch.settingsHTML(Object.fromEntries(touch.SWIPE_CHOICES.map((k) => [k, SWIPES[k].label || "Nothing"])))}
     ${eqHTML()}
+    ${tune.soundHTML(isAppleMobile())}
     <section class="block" id="alarm-block"><h2>Alarm</h2><div id="alarm-body"><p>Loading…</p></div></section>
     <section class="block" id="radio-block" hidden><h2>Kept out of radio</h2><div id="radio-body"></div></section>
     <section class="block" id="spotify-block">
@@ -1181,7 +1189,9 @@ PAGES.settings = async function settings(main, arg, alive) {
     if (r.will_restart) setTimeout(() => location.reload(), 8000);
   });
   wirePlayback(main);
+  touch.wireSettings(main);
   wireEq(main);
+  tune.wireSound(main);
   renderAlarm(alive);
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
@@ -1204,12 +1214,14 @@ const NORMALIZE_HELP = {
 };
 const isAppleMobile = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-function playbackHTML(cf, normalize = "normal", autoplay = true) {
+function playbackHTML(cf, normalize = "normal", autoplay = true, silence = false) {
   const on = cf > 0, secs = on ? cf : DEFAULT_CROSSFADE;
   return `<section class="block" id="playback-block">
       <h2>Playback</h2>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Autoplay.</b> When your queue runs out, keep going with similar songs. Songs you keep out of radio stay out of this too.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them.</p>
+      <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-silence" ${silence ? "checked" : ""}>Skip silence</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Private session.</b> While it's on, what you play isn't added to Recents or your stats. It turns off when Pulsar restarts.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" data-private ${ctx.isPrivate() ? "checked" : ""}>Private session</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Even out volume.</b> YouTube, SoundCloud and your own files are all mixed at different volumes. Pulsar measures each song once and turns it up or down to match the rest. One setting for every device; it works on whichever one plays, except iPhones and iPads.</p>
@@ -1231,6 +1243,11 @@ function wirePlayback(main) {
   $("#set-autoplay", main)?.addEventListener("change", async (e) => {
     const on = e.target.checked;
     if (await attempt(() => post("/api/player/autoplay", { on }))) toast(on ? "Autoplay on" : "Autoplay off. The music stops when the queue ends.");
+    else e.target.checked = !on;
+  });
+  $("#set-silence", main)?.addEventListener("change", async (e) => {
+    const on = e.target.checked;
+    if (await attempt(() => post("/api/player/skip-silence", { on }))) toast(on ? "Skipping silence" : "Songs play with their silence again");
     else e.target.checked = !on;
   });
   $$("[data-normalize]", main).forEach((b) => b.addEventListener("click", async () => {
@@ -1286,6 +1303,17 @@ function eqHTML() {
       </div>
     </section>`;
 }
+
+/** A playlist's own equalizer on this device: a row for its ••• menu. */
+const eqRow = (href) => ({ text: listEqs()[href] ? "Equalizer: its own" : "Equalizer for this playlist", icon: "i-tune", sub: () => {
+  const own = listEqs()[href], usual = loadEq();
+  const set = (eq, name) => () => { saveListEq(href, eq); toast(eq ? `Songs from here play with ${name} on this device` : "Songs from here use the usual equalizer again"); };
+  return [
+    { text: "The usual one", checked: !own, run: set(null) },
+    ...PRESETS.map((p) => ({ text: p.name, checked: own?.preset === p.id, run: set({ preset: p.id, gains: presetGains(p.id) }, p.name) })),
+    ...(usual.preset === "custom" ? [{ text: "What my sliders are at now", checked: own?.preset === "custom", run: set(usual, "your sliders") }] : []),
+  ];
+} });
 
 const fmtDb = (g) => (g > 0 ? `+${g}` : String(g));
 

@@ -355,6 +355,41 @@ async def private(body: OnBody, request: Request):
     return {**_ack(request), "private": p.private}
 
 
+class SpeedBody(BaseModel):
+    speed: float
+
+
+@router.post("/player/speed")
+async def speed(body: SpeedBody, request: Request):
+    """0.5 to 2, with the pitch kept. Long tracks (podcasts, mixes) keep their own speed."""
+    p = _state(request).player
+    _run(p.set_speed, body.speed)
+    return {**_ack(request), "speed": p.speed}
+
+
+class LoopBody(BaseModel):
+    start: float | None = None
+    end: float | None = None
+
+
+@router.post("/player/loop")
+async def loop(body: LoopBody, request: Request):
+    """Play one section over and over: {"start": 30, "end": 45}. {} stops looping."""
+    p = _state(request).player
+    _run(p.set_loop, body.start, body.end)
+    return {**_ack(request), "loop": p.loop}
+
+
+@router.post("/player/skip-silence")
+async def skip_silence(body: OnBody, request: Request):
+    """Settings > Playback > Skip silence at the start and end of songs."""
+    p = _state(request).player
+    p.set_skip_silence(body.on)
+    if body.on and p.current:
+        _state(request).loudness.request(p.current.id, wave=True)
+    return {**_ack(request), "skip_silence": p.skip_silence}
+
+
 @router.post("/player/normalize")
 async def normalize(body: NormalizeBody, request: Request):
     """Settings > Playback > Even out volume. One setting for every device."""

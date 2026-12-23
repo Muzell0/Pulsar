@@ -15,17 +15,18 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, load_settings
 from .db import Database
-from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, volume_pref
+from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, speed_pref, volume_pref
 from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
 from .cache import Downloads
+from .songs import Songs
 from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -73,6 +74,10 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.crossfade = crossfade_pref(prefs)
     player.volume = volume_pref(prefs)
     player.normalize = normalize_pref(prefs)
+    player.speed_long = speed_pref(prefs)
+    player.skip_silence = bool(prefs.get("skip_silence", False))
+    player.marks = lambda tid: app.state.songs.marks(tid)
+    player.silence = lambda tid: app.state.songs.silence(tid)
     player.autoplay = bool(prefs.get("autoplay", True))
     player.smart = bool(prefs.get("smart", False)) and player.shuffle
     player.resume_lookup = lambda tid: app.state.db.resume_point(tid)          # long tracks pick up where you left off
@@ -157,6 +162,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.warm_hint = warm_hint
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
+    app.state.songs = Songs(lambda: app.state.db)
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
@@ -170,6 +176,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, app.state.db, settings)
     app.state.loudness = Loudness(db, downloads, yt, lambda: app.state.http, settings.data_dir)
     loudness_box.append(app.state.loudness)
+    app.state.loudness.want_edges = lambda: player.skip_silence
+    app.state.loudness.on_edges = lambda tid: player.trims_changed() if player.skip_silence and tid in player.near() else None
 
     app.state.syncer = Syncer(db, settings.data_dir, on_change=lambda: player._broadcast({"type": "synced"}))
 
@@ -199,6 +207,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     app.include_router(api.router)
     app.include_router(library.router)
+    app.include_router(songs_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

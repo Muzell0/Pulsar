@@ -68,10 +68,18 @@ at the top right (on Home on a phone) makes it look like another music app inste
     Normal or Loud), like Spotify's Normalize volume. Never turned up so far it crackles.
   - **Equalizer:** 10 bands and 12 presets (Bass boost, Vocals, Late night and more). Each device keeps
     its own.
+  - **Speed and looping:** the sliders button in the player has 0.5x to 2x (the pitch stays, and long
+    mixes and podcasts remember theirs), **Loop a section**, and **Stop after this song**.
+  - **Where a song starts and ends:** cut a long intro once and it's gone everywhere you play it.
+  - **Skip silence**, **night listening** (loud parts down, quiet parts up), **mono** and **balance**,
+    and a playlist can have its own equalizer.
+  - **What am I hearing?** says the format and bitrate of the song that's playing.
   - **Autoplay:** when the queue runs out, similar songs keep it going. Turn it off in Settings.
   - **Smart shuffle:** press shuffle a second time to mix similar songs in with yours (marked ✦).
   - **Full screen:** <kbd>F</kbd>, or the button at the end of the player bar.
-  - **On a phone:** swipe the cover sideways to change songs.
+  - **On a phone:** swipe the cover sideways to change songs, or double-tap a side to jump 10 seconds.
+    Swipe a song to queue or like it, or hold it to hear a bit. You pick what each one does.
+  - **What played before:** at the top of the queue, to jump back to it.
   - **Queue:** shuffle that's a real switch, **Save** the queue as a playlist, and **Undo** after
     removing songs, unliking, clearing the queue, or playing something new over a queue you built.
   - **Song menu:** play next, add to queue or a playlist, start radio, download, or **Keep out of
