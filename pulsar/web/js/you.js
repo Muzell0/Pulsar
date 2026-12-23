@@ -2,8 +2,9 @@
 // Settings list. Laid out like Spotify's phone app; computers get the same pages, wider.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML } from "./ui.js";
+import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML, openMenu } from "./ui.js";
 import * as store from "./store.js";
+import * as past from "./past.js";
 
 let kit;  // { ctx, TrackList, topPage }: what these pages need from views.js
 export const init = (k) => { kit = k; };
@@ -51,6 +52,7 @@ export async function week(main, arg, alive) {
     ${subHead("Listening stats", d.plays ? `<button class="round-btn" data-share aria-label="Share"><svg><use href="#i-share"/></svg></button>` : "")}
     <h1 class="page-title">Listening stats</h1>
     ${rangeChips("")}
+    <a class="stat-card look-link" href="#/look"><span class="stat-name">Look back<svg aria-hidden="true"><use href="#i-chev-right"/></svg></span><small>On this day, your calendar, streaks, milestones and the time machine</small></a>
     <div class="week-head"><div><h2>${back === 0 ? "This week" : back === 1 ? "Last week" : name}</h2>${back < 2 ? `<p>${name}</p>` : ""}</div>
       ${d.plays ? `<button class="ghost small only-desktop" data-share>Share</button>` : ""}
       <a class="round-btn" href="#/stats/week/${back + 1}" aria-label="The week before"><svg><use href="#i-chev-left"/></svg></a>
@@ -64,9 +66,10 @@ export async function week(main, arg, alive) {
       </div></div>`
     : `<p class="empty" style="padding-left:0">Nothing played ${when}${back ? "" : " yet"}. Songs you play on any of your devices count here.</p>`}
   </div>`;
-  $$("[data-share]", main).forEach((b) => b.addEventListener("click", () => share([
+  const picture = () => past.picture({ title: `My week, ${name}`, big: d.minutes.toLocaleString(), unit: "minutes of music", songs: d.top_tracks, names: d.top_artists.map((a) => a.name) });
+  $$("[data-share]", main).forEach((b) => b.addEventListener("click", () => openMenu(b, [{ text: "As a picture", icon: "i-image", run: picture }, { text: "As text", icon: "i-link", run: () => share([
     `My week in music, ${name}`, `${plural(d.minutes, "minute")} listened`,
-    song && `Top song: ${song.title} by ${artists(song)}`, artist && `Top artist: ${artist.name}`].filter(Boolean).join("\n"))));
+    song && `Top song: ${song.title} by ${artists(song)}`, artist && `Top artist: ${artist.name}`].filter(Boolean).join("\n")) }])));
 }
 
 /** The phone's own share sheet, or the clipboard where there isn't one. */

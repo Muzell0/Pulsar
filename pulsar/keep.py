@@ -35,6 +35,19 @@ CREATE TABLE IF NOT EXISTS trash (
     data BLOB NOT NULL,
     deleted_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS old_plays (
+    app TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    key TEXT NOT NULL,          -- song_key: the same song in any app
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL,
+    album TEXT,
+    seconds INTEGER,            -- how long it really played, when the app says
+    yt TEXT,                    -- its YouTube id, when the app says
+    PRIMARY KEY (at, key, app)
+);
+CREATE INDEX IF NOT EXISTS old_plays_key ON old_plays(key);
+CREATE TABLE IF NOT EXISTS keep_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 pack = lambda v: zlib.compress(json.dumps(v, separators=(",", ":")).encode())  # noqa: E731

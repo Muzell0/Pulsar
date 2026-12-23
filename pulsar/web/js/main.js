@@ -27,6 +27,7 @@ import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
 import * as marks from "./marks.js";
+import * as find from "./find.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -57,6 +58,12 @@ async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
   if (start !== null && tracks[start]?.blocked) return toast(tracks[start].blocked);
   opts = { source: pageSource(), ...opts };
+  if (tracks.some((t) => t.lookup)) {  // some are only names from another app's history
+    const first = tracks[start ?? 0];
+    if (!(await store.real(first))) return;
+    tracks = tracks.filter((t) => !t.lookup);
+    start = start === null ? null : tracks.indexOf(first);
+  }
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
   else if (r && message) toast(message);
@@ -65,7 +72,7 @@ async function play(tracks, start = 0, opts = {}, message = "") {
 
 async function radio(t) {
   if (t.source !== "youtube") return toast("Radio works for YouTube songs");
-  const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}`));
+  const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}?title=${encodeURIComponent(t.title)}&artist=${encodeURIComponent((t.artists ?? [])[0] ?? "")}`));
   if (!data) return;
   await play([t, ...store.absorb(data.tracks)], 0, { source: null }, `Radio started from ${t.title}`);
 }
@@ -86,7 +93,8 @@ async function dislike() {
 $$(".dislike").forEach((b) => b.addEventListener("click", dislike));
 
 // next: right after the song playing (Play next), otherwise at the end of the queue.
-function enqueue(t, next = false) {
+async function enqueue(t, next = false) {
+  t = await store.real(t);
   if (!t) return;
   return attempt(async () => {
     await post(next ? "/api/player/next-up" : "/api/player/add", { tracks: [store.clean(t)] });
@@ -115,6 +123,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
     { text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
+      { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
@@ -846,6 +855,8 @@ function onEvent(msg) {
     store.refreshLibrary();
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
+  } else if (msg.type === "milestone") {
+    toast(`${msg.title}: your ${msg.plays.toLocaleString()}th play`, { action: "Look back", run: () => (location.hash = "#/look") });
   } else if (msg.type === "signin") { // the Sign in here window finished
     toast(msg.message);
     if (location.hash.startsWith("#/settings")) route();

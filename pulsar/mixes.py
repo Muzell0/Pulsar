@@ -30,6 +30,7 @@ DAY = 86400
 MIN_SONGS = 5         # a mix with fewer songs than this isn't worth showing
 MIX_SIZE = 40
 MAX_DAILY = 4
+KEEP_WHY = 2000       # how many suggested songs it remembers the reason for
 RETRY_AFTER = 15 * 60  # after YouTube didn't answer, leave it alone this long
 
 
@@ -64,6 +65,20 @@ class Mixes:
         self.path = Path(data_dir) / "mixes.json"
         self._lock = asyncio.Lock()
         self._failed_at = 0.0
+        self.why: dict[str, dict] = self._load().get("why", {})  # song id -> the song of yours it came from
+
+    async def _near(self, seed: Track, limit: int = 25) -> list[Track]:
+        """Songs like this one, remembering which song each came from (Why this song?)."""
+        found = await self.youtube.radio(seed.id, limit=limit)
+        self.note(seed, found)
+        return found
+
+    def note(self, seed: Track, found: list[Track]) -> None:
+        for t in found:
+            self.why.pop(t.id, None)
+            self.why[t.id] = {"title": seed.title, "artists": seed.artists[:2]}
+        while len(self.why) > KEEP_WHY:
+            self.why.pop(next(iter(self.why)))
 
     # ---- from your own history -------------------------------------------------------
     def local(self, now: float | None = None) -> list[dict]:
@@ -115,7 +130,7 @@ class Mixes:
                     fresh = await self._build_fresh()
                     if fresh:
                         saved.update(week=week, fresh=fresh)
-                self._save(saved)
+                self._save({**saved, "why": self.why})
             except SourceError as e:
                 self._failed_at = time.time()  # offline or blocked: yesterday's mixes still play
                 log.info("Mixes not built: %s", e)
@@ -146,7 +161,7 @@ class Mixes:
         while left and len(mixes) < MAX_DAILY:
             first = left.pop(0)
             seed = random.choice(by_artist[first][:3])
-            similar = await self.youtube.radio(seed.id, limit=MIX_SIZE)
+            similar = await self._near(seed, MIX_SIZE)
             # your other artists that YouTube Music plays next to this one go in the same mix
             near = {_fold(a) for t in similar for a in t.artists}
             group = [first, *[a for a in left if a in near][:4]]
@@ -174,7 +189,7 @@ class Mixes:
         found: dict[str, Track] = {}
         per_artist: dict[str, int] = {}
         for seed in random.sample(seeds[:30], min(5, len(seeds[:30]))):
-            for t in await self.youtube.radio(seed.id, limit=50):
+            for t in await self._near(seed, 50):
                 a = _lead(t)
                 if t.id in known_ids or t.id in found or any(_fold(x) in known for x in t.artists) or per_artist.get(a, 0) >= 2:
                     continue
@@ -196,7 +211,7 @@ class Mixes:
             t = random.choice(tracks)
             picks = (await self.youtube.search(f"{t.title} {' '.join(t.artists[:1])}".strip(), limit=1))[:1]
         have = {t.id for t in tracks} | {(_fold(t.title), _lead(t)) for t in tracks}
-        lists = await asyncio.gather(*(self.youtube.radio(t.id) for t in picks), return_exceptions=True)
+        lists = await asyncio.gather(*(self._near(t) for t in picks), return_exceptions=True)
         good = [x for x in lists if not isinstance(x, BaseException)]
         if lists and not good:
             raise lists[0]

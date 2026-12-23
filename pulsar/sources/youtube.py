@@ -257,6 +257,17 @@ class YouTubeSource:
             raise SourceError(f"Search failed: {_short(e)}.") from e
         return [t for t in (to_track(i) for i in items) if t][:limit]
 
+    async def find_album(self, title: str, artist: str) -> str | None:
+        """The browse id of an album or single, by name."""
+        from ..importers import _norm
+        items = await self._call("Looking for that album", lambda: self.ytm.search(f"{title} {artist}".strip(), filter="albums", limit=10))
+        for i in items:
+            by = " ".join(_norm(a.get("name") or "") for a in i.get("artists") or [])
+            lead = _norm(artist).split(" ")[0] if artist else ""
+            if i.get("browseId") and _norm(i.get("title") or "") == _norm(title) and lead in by:
+                return i["browseId"]
+        return None
+
     async def radio(self, track_id: str, limit: int = 25) -> list[Track]:
         """Endless-radio style 'up next' list seeded from one song."""
         vid = _yt_id(track_id)

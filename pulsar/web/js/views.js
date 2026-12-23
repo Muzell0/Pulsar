@@ -11,6 +11,8 @@ import { enableSwipe, SWIPES } from "./swipe.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
 import * as marks from "./marks.js";
+import * as past from "./past.js";
+import * as find from "./find.js";
 import { cleaning, setCleaning } from "./titles.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
@@ -41,6 +43,8 @@ let sidebar;        // the Your Library list on the left
 export function init(context) {
   ctx = context;
   you.init({ ctx, TrackList });
+  past.init({ ctx, TrackList });
+  find.init({ ctx });
   people.init(ctx);
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
@@ -431,7 +435,8 @@ const PAGES = {
       ...(s.local ? [{ href: "#/local", cover: coverHTML(null, { kind: "local" }), name: "Local files" }] : []),
       ...lib.allItems().filter((x) => x.kind === "playlist" && !x.saved).sort((a, b) => b.touched - a.touched)
         .slice(0, 5).map((x) => ({ href: x.href, cover: x.cover, name: x.name })),
-    ].slice(0, 8);
+    ].slice(0, 7);
+    if (tiles.length > 1) tiles.push({ surprise: true, cover: coverHTML(null, { kind: "surprise" }), name: "Surprise me" });
 
     const recentCards = data.recent.map((t) => ({ type: "song", title: t.title, subtitle: artists(t), cover: t.cover, track: t }));
     const releaseCards = data.releases ?? [];
@@ -448,10 +453,11 @@ const PAGES = {
         <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a>
         ${hasTab("settings") || shell().account ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
-      <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      <div class="tiles">${tiles.map((t) => t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
+      <section id="unfinished"></section>
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
       ${data.error ? `<p class="empty" style="padding-left:0">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
       ${!recentCards.length && !sections.length && !data.error ? `<p class="empty" style="padding-left:0">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
@@ -460,14 +466,17 @@ const PAGES = {
     drawMoods(main, alive);
     if (shell().waves) homeSide(main, data.recent, alive);
     if (shell().flow) flow(main, alive);
-    // The mixes can take a few seconds the first time each day, so they drop in when ready.
-    api("/api/mixes").then(({ mixes }) => {
-      const box = $("#made-for-you", main);
-      if (!alive() || !box || !mixes.length) return;
-      box.innerHTML = shelfHTML("Made for you", mixes);
-      wireCards(box, [mixes]);
+    $("[data-surprise]", main)?.addEventListener("click", find.surprise);
+    const drop = (id, title, cards) => {
+      const box = $(id, main);
+      if (!alive() || !box || !cards.length) return;
+      box.innerHTML = shelfHTML(title, cards);
+      wireCards(box, [cards]);
       wireShelves(box);
-    }).catch(() => {});
+    };
+    api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
+    // The mixes can take a few seconds the first time each day, so they drop in when ready.
+    api("/api/mixes").then(({ mixes }) => drop("#made-for-you", "Made for you", mixes)).catch(() => {});
   },
 
   // YouTube Music's Explore: new releases, moods and genres.
@@ -666,7 +675,7 @@ const PAGES = {
     }).join("");
     main.innerHTML = you.subHead("Listening stats") + heroHTML({ kind: "Your listening", title: "Your stats", coverHtml: coverHTML(data.top_tracks.slice(0, 4).map((t) => t.cover)), meta: esc(meta) })
       + you.rangeChips(range)
-      + (data.plays ? actionsHTML({ download: false }) : "")
+      + (data.plays ? actionsHTML({ download: false }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="picture">Make a picture</button><a class="ghost" href="#/look">Look back</a></div>`) : "")
       + `<div class="page stats-page">
           ${artistCards.length ? `<h2 class="shelf-title">Top artists</h2><div class="grid-cards">${cardsHtml}</div>` : ""}
           ${data.top_tracks.length ? `<h2 class="shelf-title">Top songs</h2>` : ""}
@@ -674,7 +683,7 @@ const PAGES = {
         <p class="empty stats-note">Counted from what Pulsar played on any of your devices. Minutes count each play as the whole song.</p>`;
     wireCards(main, [artistCards]);
     new TrackList($("#list"), data.top_tracks, { empty: "Play some songs and your most played ones show up here." });
-    if (data.plays) wireActions(main, () => data.top_tracks);
+    if (data.plays) wireActions(main, () => data.top_tracks, { picture: () => past.picture({ title: { month: "My last 4 weeks", half: "My last 6 months", all: "All my music" }[range], big: data.minutes.toLocaleString(), unit: "minutes of music", songs: data.top_tracks, names: data.top_artists.map((a) => a.name) }) });
   },
 
   async downloads(main, _, alive) {
@@ -827,9 +836,9 @@ const PAGES = {
     store.absorb(a.tracks);
     const by = a.artist_id ? `<a href="#/artist/${esc(a.artist_id)}"><b>${esc(a.artists.join(", "))}</b></a>` : `<b>${esc(a.artists.join(", "))}</b>`;
     main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
-      + actionsHTML({ save: true }) + `<div id="list"></div>`;
+      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
-    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks) });
+    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a) });
   },
 
   async ytplaylist(main, id, alive) {
@@ -856,6 +865,7 @@ const PAGES = {
       ${shows.length ? `<h2 class="shelf-title">Concerts near you <a href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
       ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty" style="padding-left:0">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
       ${older.length ? gridHTML(`Earlier this year`, older) : ""}
+      <p class="page-sub"><a href="#/labels"><b>Follow record labels</b></a> to see what they put out too.</p>
       ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
         : `<p class="empty" style="padding-left:0">Follow artists to hear about their new music. Open an artist's page and press <b>Follow</b>.</p>`}
     </div>`;
@@ -901,6 +911,10 @@ const PAGES = {
   timeline: (main, _, alive) => platforms.timeline(main, alive, ctx),
   tags: (main, arg, alive) => marks.page(main, arg, alive, { ctx, list: (el, tracks, opts) => new TrackList(el, tracks, opts) }),
   trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
+
+  labels: (main, arg, alive) => find.labels(main, arg, alive),
+  look: (main, arg, alive) => past.look(main, arg, alive),
+  apps: (main, arg, alive) => past.apps(main, arg, alive),
 
   async import(main, _, alive) {
     main.innerHTML = `<div class="page">
@@ -948,6 +962,7 @@ const PAGES = {
         <label class="drop" id="drop"><b>Choose files or drop them here</b><span>.zip, .xml, .json or .csv</span>
           <input type="file" id="file-input" multiple accept=".zip,.xml,.json,.csv" hidden></label>
       </section>
+      ${past.importHTML()}
       <section class="block">
         <h2>Take it with you</h2>
         <p>Your liked songs and every playlist as one CSV file, with dates. Transfer sites can put it into Apple Music, Amazon Music and others.</p>
@@ -956,6 +971,7 @@ const PAGES = {
       <section class="block" id="jobs-block" hidden><h2>Imports</h2><div id="jobs"></div></section>
     </div>`;
 
+    past.wireImport(main, alive);
     const bring = await platforms.wireImport(main, alive, () => pollJobs(alive));
     $("#link-form").addEventListener("submit", (e) => {
       e.preventDefault();

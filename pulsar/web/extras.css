@@ -84,3 +84,64 @@ input[type="range"].looping { --loop: linear-gradient(90deg, transparent var(--l
 .trash-list li > div { flex: 1; min-width: 0; }
 @media (max-width: 720px) { .days li, .trash-list li { flex-wrap: wrap; } .trash-list li > div { flex-basis: 100%; } }
 .tag-box input::-webkit-calendar-picker-indicator { display: none !important; }
+
+/* ---- looking back (js/past.js) ---- */
+.look h3 { font: 600 17px var(--body); margin: 22px 0 8px; }
+.look h3 small, .only-app h2 small { color: var(--haze); font: 400 13px var(--body); margin-left: 10px; }
+.look .shelf-title { margin-top: 34px; }
+.look-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.look-top .stat-card { align-content: start; }
+.look-link { margin-bottom: 22px; }
+.look-top .stat-big { font-size: 48px; }
+.look-rows { list-style: none; margin: 0; padding: 0; }
+.look-rows button { width: 100%; display: flex; align-items: center; gap: 14px; padding: 8px; text-align: left; border-radius: calc(6px * var(--round)); }
+.look-rows button:hover { background: color-mix(in srgb, var(--star) 8%, transparent); }
+.look-rows .cover { width: 48px; flex: none; }
+.look-rows span { flex: 1; min-width: 0; }
+.look-rows span > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-rows span b { font-weight: 500; }
+.look-rows small { color: var(--haze); font-size: 13px; }
+.look-rows i { font-style: normal; font-size: 13px; text-align: right; color: var(--haze); flex: none; }
+.look-rows i b { color: var(--star); font-size: 16px; }
+.look-rows i small { display: block; }
+.look-year { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin: 34px 0 12px; }
+.look-year .shelf-title { margin: 0; }
+.look-months { display: flex; flex-wrap: wrap; gap: 8px; }
+.look-months [aria-disabled] { opacity: .35; }
+.look-back { color: var(--haze); font-size: 13px; }
+.look-back:hover { color: var(--star); text-decoration: underline; }
+.cal { overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.cal-months, .cal-days { display: grid; grid-template-columns: repeat(54, 1fr); gap: 3px; min-width: 640px; }
+.cal-months { font-size: 11px; color: var(--haze); margin-bottom: 4px; }
+.cal-months span { white-space: nowrap; }
+.cal-days { grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; }
+.cal-days > * { aspect-ratio: 1; border-radius: 3px; padding: 0; min-width: 0; }
+.cal-days [data-level="0"] { background: color-mix(in srgb, var(--star) 8%, transparent); }
+.cal-days [data-level="1"] { background: color-mix(in srgb, var(--beam) 32%, var(--void)); }
+.cal-days [data-level="2"] { background: color-mix(in srgb, var(--beam) 55%, var(--void)); }
+.cal-days [data-level="3"] { background: color-mix(in srgb, var(--beam) 78%, var(--void)); }
+.cal-days [data-level="4"] { background: var(--beam); }
+.cal-days button:is(:hover, :focus-visible) { outline: 2px solid var(--star); outline-offset: 1px; }
+.picture-dialog { width: min(calc(94vw / var(--zoom)), 480px); max-width: 94vw; text-align: center; }
+.picture-dialog img { max-height: 66vh; max-width: 100%; border-radius: 12px; display: block; margin: 0 auto 18px; }
+.picture-dialog .dialog-actions { justify-content: center; }
+.app-rows { list-style: none; margin: 0 0 14px; padding: 0; }
+.app-rows li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid color-mix(in srgb, var(--star) 10%, transparent); }
+.app-rows li > div { flex: 1; min-width: 0; }
+.app-rows small { display: block; color: var(--haze); font-size: 13px; }
+.app-rows li > span { display: flex; align-items: center; gap: 12px; color: var(--haze); }
+.only-app .settings-row { margin: 0; }
+.only-app h2 { flex: 1; margin: 0; }
+.how-list { margin: 0 0 16px; padding-left: 18px; color: var(--haze); line-height: 1.5; }
+.how-list li { margin-bottom: 8px; }
+.how-list b { color: var(--star); }
+[data-lastfm] { margin-top: 12px; }
+
+/* ---- finding things (js/find.js) ---- */
+.cover.surprise { background: linear-gradient(135deg, #ff7a3d, #d83a8f 60%, #6a3df0); color: #fff; }
+button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: inherit; cursor: pointer; }
+.label-card { display: grid; gap: 4px; width: 100%; text-align: left; }
+.label-card .cover { width: 100%; margin-bottom: 8px; }
+.label-card b { font-weight: 500; }
+.label-card small { color: var(--haze); font-size: 13px; }
+.label-card > :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

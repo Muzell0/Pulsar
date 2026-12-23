@@ -20,13 +20,16 @@ from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
 from .cache import Downloads
+from .labels import Labels
+from .musicbrainz import MusicBrainz
+from .past import Past
 from .songs import Songs
 from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, keep as keep_routes, library, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -65,6 +68,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         if not player.private:
             app.state.db.add_history(t, player.played_from(t))
             app.state.friends.playing(t)
+            if n := app.state.past.reached(t):
+                player._broadcast({"type": "milestone", "plays": n, "title": t.title})
         if loudness_box:
             loudness_box[0].request(t.id)
 
@@ -163,6 +168,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
     app.state.songs = Songs(lambda: app.state.db)
+    app.state.past = Past(lambda: app.state.db)
+    app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
+    app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
@@ -208,6 +216,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(api.router)
     app.include_router(library.router)
     app.include_router(songs_routes.router)
+    app.include_router(past_routes.router)
+    app.include_router(find.router)
     app.include_router(keep_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)

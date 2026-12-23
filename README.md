@@ -40,6 +40,17 @@ at the top right (on Home on a phone) makes it look like another music app inste
   maximize and close buttons. Drag it to move the window, double-click it to maximize.
 - **On a phone,** your picture on Home opens your stats, Recents, new releases, downloads, settings and
   your devices (tap one to move the music there), and Settings opens one part at a time.
+- **Look back** (`#/look`, from your stats): what you played on this day in earlier years, a
+  calendar of every day, streaks, milestones, when you first and last heard your favorites, and a
+  time machine for any month. Any month or week can be saved as a picture or a playlist.
+- **Your old listening history** (Import page): Spotify's extended streaming history, Google
+  Takeout and Last.fm, counted once even when two apps saw the same play. **Your apps** then shows
+  which one you'd miss least for what it costs, and the songs that are only in one of them.
+- **Surprise me** (on Home) plays something you have and haven't heard in a year. **Finish the
+  album** lists albums you have three songs from and never heard all of. **Why this song?** (song
+  menu > About this song) says which of your songs or artists it came from.
+- **Record labels:** press Record label on an album to follow the label's new releases (from
+  [MusicBrainz](https://musicbrainz.org)).
 - **Made for you** (on Home): up to four **Daily mixes** around your top artists, **On repeat**,
   **Throwbacks**, a mix for this time of day, and **Fresh finds** (artists you've never played, new every
   week). They come from what you play in Pulsar, so they show up after some listening.
@@ -297,6 +308,7 @@ Stella can say out loud.
 - `pulsar/loudness.py` measures songs for Even out volume (`web/js/loudness.js` and `eq.js` do the turning up and down)
 - `pulsar/releases.py` followed artists and their new releases
 - `pulsar/alarm.py` the alarm clock
+- `pulsar/past.py` history from other apps and looking back; `pulsar/labels.py`, `musicbrainz.py` record labels
 - `pulsar/people.py`, `profiles.py`, `limits.py` profiles and parental controls
 - `pulsar/friends.py` friends and encrypted messages; `pulsar/concerts.py` concerts from Ticketmaster
 - `pulsar/taskbar.py` the buttons in the Windows taskbar preview

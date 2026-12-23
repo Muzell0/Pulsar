@@ -43,9 +43,11 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=200),
 
 
 @router.get("/radio/{track_id}")
-async def radio(track_id: str, request: Request):
+async def radio(track_id: str, request: Request, title: str = "", artist: str = ""):
     try:
         tracks = await _state(request).youtube.radio(track_id)
+        if title:  # so Why this song? can say where they came from
+            _state(request).mixes.note(Track(id=track_id, source="youtube", title=title, artists=[artist] if artist else []), tracks)
     except SourceError as e:
         raise HTTPException(502, str(e))
     return {"tracks": _with_likes(request, _state(request).db.radio_filter(tracks))}

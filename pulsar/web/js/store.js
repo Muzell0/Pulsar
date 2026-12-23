@@ -29,12 +29,24 @@ export const clean = (t) => {
   return rest;
 };
 
+/** A song from another app's history is only a name until it's looked up on YouTube Music. */
+export async function real(t) {
+  if (!t?.lookup) return t;
+  const r = await attempt(() => post("/api/past/find", { title: t.title, artist: (t.artists ?? [])[0] ?? "" }));
+  if (!r) return null;
+  delete t.lookup;
+  Object.assign(t, r.track);  // the same row, so playing it again doesn't look again
+  absorb([t]);
+  return t;
+}
+
 export async function refreshLibrary() {
   const s = await api("/api/library/summary").catch(() => null);
   if (s) { summary = s; emit("library"); }
 }
 
 export async function toggleLike(t) {
+  t = await real(t);
   if (!t) return;
   const was = liked.has(t.id);
   was ? liked.delete(t.id) : liked.add(t.id);
@@ -72,6 +84,7 @@ export async function removeDownload(t) {
 }
 
 export async function createPlaylist(tracks = []) {
+  tracks = tracks.filter((t) => !t.lookup);
   const name = await ask({ title: "New playlist", value: `My Playlist #${summary.playlists.length + 1}`, ok: "Create" });
   if (!name) return null;
   const r = await attempt(() => post("/api/playlists", { name, tracks: tracks.map(clean) }));
