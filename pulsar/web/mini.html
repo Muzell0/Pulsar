@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulsar mini player</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="mini.css">
+  <script type="module" src="js/mini.js"></script>
+</head>
+<body>
+  <main class="mini">
+    <img class="mini-back" alt="" aria-hidden="true" hidden>
+    <img class="mini-art" alt="" hidden>
+    <div class="mini-side">
+      <div class="mini-song"><b id="title">Nothing playing</b><span id="artist"></span><p id="line"></p></div>
+      <div class="mini-buttons">
+        <button data-do="like" aria-label="Like this song"><svg viewBox="0 0 24 24"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7-7.1l.8.8.8-.8a5 5 0 0 1 7 7.1z"/></svg></button>
+        <button data-do="previous" aria-label="Previous"><svg viewBox="0 0 24 24" class="fill"><path d="M19 5v14L8.5 12zM5 5h2.5v14H5z"/></svg></button>
+        <button data-do="toggle" class="big" aria-label="Play"><svg viewBox="0 0 24 24" class="fill"><path class="is-play" d="M8 5v14l11-7z"/><path class="is-pause" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+        <button data-do="next" aria-label="Next"><svg viewBox="0 0 24 24" class="fill"><path d="M5 5v14l10.5-7zM16.5 5H19v14h-2.500z"/></svg></button>
+        <button data-do="close" aria-label="Close the mini player"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="mini-progress" aria-hidden="true"><i id="fill"></i></div>
+  </main>
+</body>
+</html>

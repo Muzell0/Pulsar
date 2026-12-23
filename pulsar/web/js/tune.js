@@ -103,6 +103,8 @@ export function menu(el) {
         { text: `Balance: ${balanceWords(sound.balance).toLowerCase()}`, run: () => ctx.openSettings("quality", "#sound-block") },
         { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }] }]),
     { sep: true },
+    ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
+    { text: "Car mode", icon: "i-car", run: ctx.car },
     { text: "What am I hearing?", icon: "i-info", run: () => hearing(t) },
   ]);
 }
@@ -114,6 +116,7 @@ export function draw(s) {
     s.speed && s.speed !== 1 && ["speed", `${speedWords(s.speed)} speed`],
     s.loop && ["loop", `Looping ${clock(s.loop.start)} to ${clock(s.loop.end)}`]] : [];
   if (s.sleep?.end_of_song) on.push(["stop", "Stops after this song"]);
+  if (ctx?.focus?.words()) on.push(["focus", ctx.focus.words()]);
   const list = on.filter(Boolean), key = JSON.stringify(list);
   for (const id of ["#seek", "#m-seek", "#w-seek"]) {
     const el = $(id), dur = s.current?.duration;
@@ -127,7 +130,7 @@ export function draw(s) {
 }
 globalThis.document?.querySelector?.("#np-on")?.addEventListener("click", (e) => {
   const k = e.target.closest("[data-off]")?.dataset.off;
-  if (k) ({ speed: () => setSpeed(1), loop: () => loop({}), stop: stopAfter })[k]();
+  if (k) ({ speed: () => setSpeed(1), loop: () => loop({}), stop: stopAfter, focus: ctx.focus.stop })[k]();
 });
 
 // ---------- Settings > Media quality ----------

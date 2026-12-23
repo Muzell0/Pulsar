@@ -435,6 +435,8 @@ class AlarmBody(BaseModel):
     source: str | None = Field(default=None, max_length=200)  # "liked" or "playlist:<id>"
     volume: float | None = Field(default=None, ge=0.05, le=1)
     rise_minutes: float | None = Field(default=None, ge=0, le=30)
+    by_day: dict[str, str] | None = Field(default=None, max_length=7)  # {"0": "playlist:<id>"}: Monday's own music
+    snooze_minutes: int | None = Field(default=None, ge=1, le=60)
 
 
 @router.get("/alarm")
@@ -446,10 +448,27 @@ async def alarm(request: Request):
 async def set_alarm(body: AlarmBody, request: Request):
     st = _state(request)
     changes = body.model_dump(exclude_none=True)
-    src = changes.get("source")
-    if src and src != "liked" and not (src.startswith("playlist:") and st.db.playlist(src.split(":", 1)[1])):
-        raise HTTPException(400, "Pick Liked Songs or one of your playlists")
+    for src in (changes.get("source"), *(changes.get("by_day") or {}).values()):
+        if src and src != "liked" and not (src.startswith("playlist:") and st.db.playlist(src.split(":", 1)[1])):
+            raise HTTPException(400, "Pick Liked Songs or one of your playlists")
     return st.alarm.save(changes)
+
+
+@router.post("/alarm/snooze")
+async def snooze_alarm(request: Request):
+    """Quiet for a few minutes, then again."""
+    a = _state(request).alarm
+    if not a.snooze():
+        raise HTTPException(409, "The alarm isn't going off")
+    return a.status()
+
+
+@router.post("/alarm/up")
+async def alarm_up(request: Request):
+    """I'm up: the alarm is done for today and the music keeps playing."""
+    a = _state(request).alarm
+    a.done()
+    return a.status()
 
 
 @router.post("/alarm/try")
@@ -613,10 +632,10 @@ def _say(t: Track, mode: str, has_output: bool) -> str:
 
 # ---- live events (Server-Sent Events) -----------------------------------------
 @router.get("/events")
-async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60)):
+async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60), watch: bool = False):
     player = _state(request).player
     client = client[:64] or uuid.uuid4().hex
-    c = player.connect(client, name)
+    c = player.watch(client) if watch else player.connect(client, name)
 
     async def gen():
         try:

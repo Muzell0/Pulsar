@@ -151,7 +151,8 @@ def test_alarm_goes_off_once_on_its_days():
 
 def test_alarm_settings_are_cleaned():
     c = clean({"on": "yes", "time": "25:99", "days": [9, 1, "2", -1], "source": "http://evil", "volume": 7, "rise_minutes": -3})
-    assert c == {"on": True, "time": "07:30", "days": [1, 2], "source": "liked", "volume": 1.0, "rise_minutes": 0.0}
+    assert c == {"on": True, "time": "07:30", "days": [1, 2], "source": "liked", "volume": 1.0, "rise_minutes": 0.0,
+                 "by_day": {}, "snooze_minutes": 9}
 
 
 def test_alarm_plays_liked_songs_rising(client, monkeypatch):

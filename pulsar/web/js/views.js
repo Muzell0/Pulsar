@@ -13,6 +13,8 @@ import * as tune from "./tune.js";
 import * as marks from "./marks.js";
 import * as past from "./past.js";
 import * as find from "./find.js";
+import * as pc from "./pc.js";
+import * as tour from "./tour.js";
 import { cleaning, setCleaning } from "./titles.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
@@ -1119,6 +1121,9 @@ PAGES.settings = async function settings(main, arg, alive) {
         </div>
       </div>` : ""}
     </section>
+    <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
+    <section class="block" id="discord-block" hidden><h2>Discord</h2><div id="discord-body"></div></section>
+    <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1128,8 +1133,10 @@ PAGES.settings = async function settings(main, arg, alive) {
           `<button class="chip" data-w="${v}" aria-pressed="${st.whisper_model === v}"${lock}>${label}</button>`).join("")}
       </div>` : `<p><b>Whisper isn't installed.</b> Update Pulsar (or run install.bat again) to add it.</p>`}
     </section>
+    <section class="block" id="backup-block"><h2>Backups</h2><div id="backup-body"><p>Loading…</p></div></section>
     <section class="block" id="trouble-block">
       <h2>Troubleshooting</h2>
+      ${pc.troubleHTML()}
       <p>If songs won't play, Test YouTube checks each step a song goes through and shows which one breaks. YouTube changes things every few weeks; Update YouTube helpers gets the newest fixes.</p>
       <div class="settings-row"><button class="pill" id="yt-test">Test YouTube</button>
       <button class="ghost" id="yt-update"${lock}>Update YouTube helpers</button></div>
@@ -1140,12 +1147,13 @@ PAGES.settings = async function settings(main, arg, alive) {
       <h2>Keyboard shortcuts</h2>
       <dl class="keys">
         ${[["Space", "Play or pause"], ["Ctrl + Right / Left", "Next or previous song"], ["Shift + Right / Left", "Jump 5 seconds"],
-          ["Ctrl + Up / Down", "Volume"], ["/ or Ctrl + K", "Search"], ["L", "Like the song that's playing"], ["F", "Full screen"], ["Ctrl or Shift + Click", "Pick several songs"], ["N / P", "Next or previous song"]]
+          ["Ctrl + Up / Down", "Volume"], ["Ctrl + K", "Type what you want, like \"shuffle gym\""], ["/ or Ctrl + L", "Search"], ["L", "Like the song that's playing"], ["F", "Full screen"], ["Ctrl or Shift + Click", "Pick several songs"], ["N / P", "Next or previous song"]]
           .map(([k, what]) => `<div><dt>${k.split(" ").map((w) => (/^(\+|\/|or)$/.test(w) ? w : `<kbd>${w}</kbd>`)).join(" ")}</dt><dd>${what}</dd></div>`).join("")}
       </dl>
     </section>
     <section class="block" id="helpers-block">
       <h2>Helpers</h2>
+      <div class="settings-row" style="margin-bottom:14px"><button class="ghost" id="tour-open">Show me around again</button></div>
       ${status(st.tools.deno, "YouTube unlocker (Deno) is ready", "YouTube unlocker (Deno) is missing. Reinstall Pulsar, or run: winget install DenoLand.Deno")}
       ${status(st.tools.ffmpeg, "SoundCloud converter (ffmpeg) is ready", "SoundCloud converter (ffmpeg) is missing. SoundCloud songs won't play.")}
       ${st.config_path ? `<p style="margin-top:12px">Settings file: <code>${esc(st.config_path)}</code><br>Downloads and library: <code>${esc(st.data_dir)}</code></p>` : ""}
@@ -1227,6 +1235,11 @@ PAGES.settings = async function settings(main, arg, alive) {
   wireEq(main);
   tune.wireSound(main);
   renderAlarm(alive);
+  pc.wireTrouble();
+  pc.drawBackups();
+  pc.drawPc();
+  pc.drawSiri(st);
+  $("#tour-open")?.addEventListener("click", () => tour.open());
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
   syncui.wire(alive);
@@ -1407,6 +1420,11 @@ async function renderAlarm(alive) {
       <label>Up to <input type="range" id="alarm-volume" min="0.05" max="1" step="0.05" value="${a.volume}" aria-label="Alarm volume" style="--fill:${a.volume * 100}%"></label>
     </div>
     <div class="chips alarm-days" style="padding:4px 0 0">${DAY_NAMES.map((d, i) => `<button class="chip" data-day="${i}" aria-pressed="${a.days.includes(i)}">${d}</button>`).join("")}</div>
+    <details class="alarm-more"${Object.keys(a.by_day).length ? " open" : ""}><summary>Different music each day</summary>
+      <div class="alarm-grid">${DAY_NAMES.map((d, i) => `<label>${d} <select data-by="${i}"><option value="">The same</option><option value="liked"${a.by_day[i] === "liked" ? " selected" : ""}>Liked Songs</option>
+        ${lists.map((p) => `<option value="playlist:${esc(p.id)}"${a.by_day[i] === `playlist:${p.id}` ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>`).join("")}</div></details>
+    <label class="alarm-snooze">Snooze for <select id="alarm-snooze">${[5, 9, 10, 15, 20, 30].map((m) => `<option value="${m}"${a.snooze_minutes === m ? " selected" : ""}>${m} minutes</option>`).join("")}</select></label>
+    <p class="setting-sub">While it's going off, every device shows Snooze and I'm up.</p>
     <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
     <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button></div>`;
   const save = async (changes, msg) => {
@@ -1427,6 +1445,8 @@ async function renderAlarm(alive) {
     const days = a.days.includes(d) ? a.days.filter((x) => x !== d) : [...a.days, d];
     save({ days: days.sort() });
   }));
+  $$("[data-by]", body).forEach((s) => s.addEventListener("change", () => save({ by_day: Object.fromEntries($$("[data-by]", body).filter((x) => x.value).map((x) => [x.dataset.by, x.value])) })));
+  $("#alarm-snooze").addEventListener("change", (e) => save({ snooze_minutes: Number(e.target.value) }));
   $("#alarm-try").addEventListener("click", async () => {
     if (await attempt(() => post("/api/alarm/try"))) toast("This is what your alarm sounds like. Pause when you've heard enough.");
   });

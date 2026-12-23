@@ -22,14 +22,20 @@ from .profiles import Profiles
 from .cache import Downloads
 from .labels import Labels
 from .musicbrainz import MusicBrainz
+from .backup import Backups
+from .discord import Discord
+from .focus import Focus
+from .health import Health
+from .helpers import Helpers
 from .past import Past
+from . import pc
 from .songs import Songs
 from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -156,8 +162,13 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers)]
+            d = pc.load(settings.data_dir).get("discord") or {}
+            app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
         app.state.people.stop()
+        app.state.focus.stop(tell=False)
+        app.state.discord.set(False, "")
         for task in background:
             task.cancel()
         await app.state.http.aclose()
@@ -175,6 +186,15 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.soundcloud = sc
     app.state.downloads = downloads
     app.state.updater = Updater()
+    app.state.focus = Focus(player, lambda: app.state.db, yt)
+    app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()})
+    app.state.health = Health(on_change=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.helpers = Helpers(settings.data_dir, on_ready=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.health.waiting = lambda: app.state.helpers.waiting
+    app.state.health.fallback = lambda: bool(getattr(yt, "download_mode", False))
+    yt.health = app.state.health
+    app.state.desktop = None  # desktop.py fills this in: what the app's own window can do
+    app.state.discord = Discord(lambda: {**player.snapshot(with_queue=False)})
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
@@ -211,6 +231,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         here = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
         return {"name": "Pulsar", "version": __version__, "commit": up.commit, "auth": bool(settings.token),
                 "tools": tools.status(), "update_available": up.behind > 0,
+                "used": not here or bool(app.state.db.recent(limit=1) or app.state.db.local_count()),  # the first-run tour
                 "can_update": here and up.mode in ("git", "exe")}  # updates install only on this computer
 
     app.include_router(api.router)
@@ -218,6 +239,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(songs_routes.router)
     app.include_router(past_routes.router)
     app.include_router(find.router)
+    app.include_router(pc_routes.router)
     app.include_router(keep_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)

@@ -131,7 +131,12 @@ async def youtube_check(app_state) -> dict:
     return {"ok": works, "steps": steps, "versions": versions}
 
 
-def update_helpers() -> dict:
+def update_helpers(data_dir: Path | None = None) -> dict:
+    if data_dir and getattr(sys, "frozen", False):  # the installed app has no pip: helpers.py
+        from . import helpers
+        had = helpers.IN_USE["version"]
+        got = helpers.update(data_dir)
+        return {"changed": {"yt-dlp": f"{had} to {got}"} if got else {}, "restart_needed": bool(got)}
     """pip install -U the YouTube pieces. They change every few weeks as YouTube does."""
     python = Path(sys.executable)
     if python.name.lower() == "pythonw.exe" and python.with_name("python.exe").exists():

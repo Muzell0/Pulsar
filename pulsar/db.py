@@ -280,6 +280,17 @@ class Database:
                     c.execute(f"DROP TABLE IF EXISTS {table}")
         self.shared = shared
 
+    def refresh(self) -> None:
+        """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
+        with self.conn() as c:
+            c.executescript(SCHEMA)
+            c.executescript(keep.SCHEMA)
+            self._migrate(c)
+            if self.shared:
+                for table in SHARED:
+                    c.execute(f"DROP TABLE IF EXISTS main.{table}")
+        self._liked_cache = None
+
     def _migrate(self, c: sqlite3.Connection) -> None:
         version = c.execute("PRAGMA user_version").fetchone()[0]
         if version < 2:

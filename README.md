@@ -142,6 +142,17 @@ at the top right (on Home on a phone) makes it look like another music app inste
   tray icon, and go back any time. Downloads, history and settings stay on each PC.
 - **Alarm:** wakes you to Liked Songs or a playlist on the days you pick, starting quiet and getting
   louder. Needs the PC on with Pulsar open (the tray counts).
+  Each day can have its own music, and every device shows Snooze and I'm up while it's going off.
+- **Focus timer** (the moon button): music without words for 25 minutes, one song you love as a break, then again.
+- **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
+  understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
+- **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.
+- **Car mode** (player options on your phone): giant buttons and nothing to read.
+- **On your PC:** shortcuts that work in any game or app, your song on your Discord profile (needs a free
+  Application ID, explained in Settings), and your pinned playlists when you right-click Pulsar in the taskbar.
+- **Backups:** a copy of every profile's library each night, put back with one click (Settings > Backups).
+- **The YouTube light:** a small amber dot shows up at the top before songs start failing, and says how to fix it.
+  Pulsar gets new YouTube helpers on its own, checked against PyPI's fingerprint, and uses them from the next start.
 - **Settings:** updates and version history, playback (crossfade, even out volume), equalizer, alarm,
   songs kept out of radio, Spotify, music folders, sound quality, YouTube sign-in, phone pairing,
   Whisper, keyboard shortcuts, and troubleshooting.
@@ -271,8 +282,8 @@ Spotify doesn't let other apps see friend activity or messages, so friends need 
   Each one warns first, with a 5-second timer: YouTube can flag an account used this way, so use a
   spare Google account. The sign-in stays on the PC running Pulsar and only goes to YouTube. Friends
   using your Pulsar from their phones never sign in.
-- **YouTube changed something:** most fixes are a newer yt-dlp, which comes as a normal update. To get
-  it sooner, run `.venv\Scripts\python -m pip install -U "yt-dlp[default]" ytmusicapi` in the app folder.
+- **YouTube changed something:** most fixes are a newer yt-dlp. Pulsar looks for one twice a day and uses it from
+  the next start. To get it right now, click the amber dot, or **Settings > Troubleshooting > Update YouTube helpers**.
 
 ## Hook up Stella
 `examples/stella_music.py` is ready to copy into StellaAI: `play`, `play_next`, `queue`, `pause`,
@@ -307,6 +318,9 @@ Stella can say out loud.
 - `pulsar/lyrics.py`, `whisper.py` LRCLIB lookups and Whisper-made lyrics
 - `pulsar/loudness.py` measures songs for Even out volume (`web/js/loudness.js` and `eq.js` do the turning up and down)
 - `pulsar/releases.py` followed artists and their new releases
+- `pulsar/backup.py`, `helpers.py`, `health.py` nightly backups, newer yt-dlp without an update, the YouTube light
+- `pulsar/say.py` plain words ("shuffle gym") for the command box and Siri; `focus.py` the focus timer
+- `pulsar/hotkeys.py`, `discord.py`, `jumplist.py` this PC: shortcuts everywhere, Discord, the taskbar's playlists
 - `pulsar/alarm.py` the alarm clock
 - `pulsar/past.py` history from other apps and looking back; `pulsar/labels.py`, `musicbrainz.py` record labels
 - `pulsar/people.py`, `profiles.py`, `limits.py` profiles and parental controls

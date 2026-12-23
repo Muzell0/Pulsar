@@ -36,7 +36,12 @@ def _owned(st) -> dict[str, tuple[dict, float]]:
 @router.get("/surprise")
 def surprise(request: Request):
     """Songs you have and haven't heard in a year, in a random order."""
-    st, now = _st(request), time.time()
+    tracks, last = pick_surprise(_st(request))
+    return {"tracks": _decorate(request, tracks), "last": last}
+
+
+def pick_surprise(st) -> tuple[list[dict], float | None]:
+    now = time.time()
     last = {p.key: p.at for p in st.past.plays()}
     left = [(t, last.get(k)) for k, (t, got) in _owned(st).items()
             if (last[k] < now - YEAR if k in last else got < now - MONTH)]
@@ -44,9 +49,9 @@ def surprise(request: Request):
     random.shuffle(left)
     first = random.choice(heard) if heard and random.random() < 0.7 else left[0] if left else None
     if not first:
-        return {"tracks": [], "last": None}
+        return [], None
     rest = [t for t, _ in left if t["id"] != first[0]["id"]][:29]
-    return {"tracks": _decorate(request, [first[0], *rest]), "last": first[1]}
+    return [first[0], *rest], first[1]
 
 
 # ---- albums to finish ----

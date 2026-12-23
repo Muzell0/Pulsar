@@ -21,7 +21,7 @@ async def update_helpers(request: Request):
     if not _is_local(request):
         raise HTTPException(403, "Do this on the computer running Pulsar.")
     try:
-        result = await asyncio.to_thread(diagnostics.update_helpers)
+        result = await asyncio.to_thread(diagnostics.update_helpers, request.app.state.settings.data_dir)
     except Exception as e:
         raise HTTPException(500, str(e))
     restart = request.app.state.updater.restart

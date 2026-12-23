@@ -28,6 +28,10 @@ import * as touch from "./touch.js";
 import * as tune from "./tune.js";
 import * as marks from "./marks.js";
 import * as find from "./find.js";
+import * as pc from "./pc.js";
+import * as command from "./command.js";
+import * as car from "./car.js";
+import * as tour from "./tour.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -506,7 +510,9 @@ connect.init({
   control: (what) => (what === "play" ? setPlaying(!state?.playing) : attempt(() => post(`/api/player/${what === "next" ? "next" : "previous"}`))),
 });
 
-tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings });
+tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, car: () => car.open(() => state),
+  focus: { words: pc.focusWords, stop: pc.focusStop } });
+$("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
 touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.12 : 1)); } });
 touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
@@ -554,7 +560,9 @@ function sleepMenu(el) {
     { label: sl ? `Sleep timer: ${sleepWords().toLowerCase()}` : "Stop the music in" },
     ...mins.map(([m, text]) => ({ text, run: () => setSleep({ minutes: m }, `Sleep timer set. The music stops in ${text}.`) })),
     { text: "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
-    ...(sl ? [{ sep: true }, { text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
+    { sep: true },
+    pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
+    ...(sl ? [{ text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
   ]);
 }
 // The last seconds of a timed sleep fade out on the speaker instead of cutting off.
@@ -720,6 +728,7 @@ function render(prev) {
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
   stage.draw(s);
+  car.draw(s);
   followLyrics();
 }
 
@@ -803,7 +812,8 @@ function nudgeSeek(by) {
 document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (mod && !e.shiftKey && (e.key === "k" || e.key === "l")) { e.preventDefault(); return focusSearch(); }
+  if (mod && !e.shiftKey && e.key === "k") { e.preventDefault(); return command.open(); }
+  if (mod && !e.shiftKey && e.key === "l") { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing) return;
   if (mod && !e.shiftKey) {
@@ -853,6 +863,9 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
+  } else if (["health", "alarm", "focus"].includes(msg.type)) {
+    pc.onEvent(msg);
+    if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
   } else if (msg.type === "milestone") {
@@ -935,10 +948,14 @@ $("#btn-dots").addEventListener("click", (e) => openMenu(e.currentTarget, [
   { text: "Change the design", icon: "i-paint", run: () => designMenu($("#btn-dots")) },
   { text: "Import music", icon: "i-import", run: () => (location.hash = "#/import") },
   { text: "Full screen", icon: "i-full", run: () => stage.toggle(() => stage.draw(state)) },
+  { text: "Mini player", icon: "i-mini", run: pc.mini },
+  { text: "Type a command (Ctrl + K)", icon: "i-search", run: command.open },
   { sep: true },
   ...(upBtn.hidden ? [] : [{ text: update?.behind ? "Update Pulsar" : "Check for updates", icon: "i-update", run: () => upBtn.click() }]),
   { text: "Settings", icon: "i-gear", run: () => (location.hash = "#/settings") },
 ]));
+
+setInterval(() => { if (state && pc.focusOn()) tune.draw(state); }, 20000);  // the minutes left
 
 let wasDown = false;
 async function start() {
@@ -947,6 +964,10 @@ async function start() {
   await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
   route();
   people.load();
+  pc.init();
+  api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});
+  api("/api/alarm").then((a) => a.ringing && pc.onAlarm({ ringing: true, snooze: a.snooze_minutes })).catch(() => {});
+  tour.maybe(!info.used && !store.summary.liked && !store.summary.playlists?.length);
   if (info.can_update) {
     upBtn.hidden = false;
     update = { behind: info.update_available ? 1 : 0, incoming: [] };

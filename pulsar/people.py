@@ -179,7 +179,8 @@ class People:
 
 # What a kid profile can't do. Everything else that changes something is their own library or the player.
 _KEPT_FROM_KIDS = ("/api/settings", "/api/update", "/api/profiles", "/api/sync/peer", "/api/sync/remote", "/api/spotify/",
-                   "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms")
+                   "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms",
+                   "/api/backups", "/api/helpers", "/api/restart", "/api/pc/hotkeys", "/api/pc/discord")
 _FINE_FOR_KIDS = ("/api/profiles/switch", "/api/spotify/load/", "/api/spotify/sync")
 
 

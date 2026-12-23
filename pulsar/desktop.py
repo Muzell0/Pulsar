@@ -21,10 +21,11 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-from . import __version__
-from .app import create_app
+from . import __version__, helpers, jumplist
 from .config import load_settings, move_old_install, save_settings
+from . import pc
 from .diagnostics import setup_logging
+from .hotkeys import Hotkeys
 from .sync import PeerStore
 from .titlebar import WindowApi
 from .updater import relaunch, wait_for_port
@@ -84,6 +85,8 @@ def main() -> None:
     moved = move_old_install()  # first run of the installed app after an install.bat copy
     settings = load_settings()
     setup_logging(settings.data_dir)
+    helpers.activate(settings.data_dir)  # a newer yt-dlp, before anything uses it
+    from .app import create_app
     if moved:
         log.info("Moved your library and settings over from the install.bat copy: %s", moved)  # pythonw has no console, so the log file is the only record
     if settings.path and not settings.path.exists():
@@ -92,6 +95,13 @@ def main() -> None:
     server = None
     wait_for_port(settings.host, settings.port)  # after an update restart, let the old copy exit
     app = None
+    page = jumplist.page_from(sys.argv)
+    if page and not _port_free(settings.host, settings.port):  # a playlist picked from the taskbar while Pulsar is open
+        try:
+            if httpx.post(f"{local}/api/pc/show", json={"page": page, "play": True}, timeout=5).json().get("shown"):
+                return
+        except Exception as e:
+            log.info("Couldn't reach the open Pulsar: %s", e)
 
     if _port_free(settings.host, settings.port):
         app = create_app(settings)
@@ -132,7 +142,10 @@ def main() -> None:
     window.events.shown += lambda: _set_window_icon(window)
     _own_titlebar(window, controls)
 
-    tray = _start_tray(window, local, quitting, settings.data_dir)
+    if app is not None:
+        app.state.desktop = desk = Desk(webview, window, local, settings, app)
+        window.events.shown += lambda: desk.ready(page)
+    tray = _start_tray(window, local, quitting, settings.data_dir, on_quit=lambda: app and app.state.desktop.close_all())
     _start_taskbar(window, local, quitting, settings.data_dir, app)
 
     if app is not None:
@@ -143,6 +156,7 @@ def main() -> None:
             quitting.set()
             if tray:
                 tray.stop()
+            app.state.desktop.close_all()
             window.destroy()
 
         app.state.updater.restart = restart
@@ -150,6 +164,8 @@ def main() -> None:
 
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
+    if app is not None:
+        app.state.desktop.hotkeys.stop()
     if tray:
         tray.stop()
     if server:
@@ -165,6 +181,76 @@ def main() -> None:
             log.warning("Couldn't install the update on quit: %s", e)
     # The installed app: the new version's installer runs now that Pulsar has let go of its files.
     up.run_pending_installer(reopen=quitting_for_restart.is_set())
+
+
+class Desk:
+    """What the app's own windows can do for the page and the routes: the mini player, hotkeys, coming
+    forward, and the playlists in the taskbar menu."""
+
+    def __init__(self, webview, window, local: str, settings, app):
+        self.webview, self.window, self.local, self.app = webview, window, local, app
+        self.data_dir = settings.data_dir
+        self.hotkeys = Hotkeys(self.press)
+        self.small: dict[str, object] = {}  # the open little windows, by name
+        self._listed = None
+        self._started = False
+
+    def ready(self, page: str | None) -> None:
+        if self._started:
+            return
+        self._started = True
+        self.hotkeys.set(pc.load(self.data_dir).get("hotkeys") or {})
+        if page:
+            httpx.post(f"{self.local}/api/pc/show", json={"page": page, "play": True}, timeout=10)
+        threading.Thread(target=self._keep_list, name="pulsar-jumplist", daemon=True).start()
+
+    def _keep_list(self) -> None:
+        while True:
+            try:
+                db = self.app.state.db
+                meta = db.library_meta()
+                items = jumplist.entries([{**p, "pinned_at": (meta.get(f"playlist:{p['id']}") or {}).get("pinned_at")} for p in db.playlists()])
+                if items != self._listed:
+                    self._listed = items
+                    jumplist.show(items)
+            except Exception as e:
+                log.debug("Taskbar playlists: %s", e)
+            time.sleep(60)
+
+    def show(self, page: str = "") -> None:
+        self.window.show()
+        self.window.restore()
+        if page:
+            self.window.evaluate_js(f"location.hash = '#/{page}'")
+
+    def press(self, action: str) -> None:
+        """A hotkey."""
+        if action == "show":
+            return self.show()
+        if action == "mini":
+            return self.mini()
+        p = self.app.state.player
+        path, body = {"toggle": ("toggle", None), "next": ("next", None), "previous": ("previous", None), "like": ("", {"text": "like"}),
+                      "louder": ("volume", {"value": min(1, p.volume + .05)}), "quieter": ("volume", {"value": max(0, p.volume - .05)})}[action]
+        httpx.post(f"{self.local}/api/{f'player/{path}' if path else 'say'}", json=body, timeout=3)
+
+    def mini(self) -> None:
+        self.toggle("mini", "Pulsar mini player", "mini.html", width=340, height=132, min_size=(260, 110))
+
+    def toggle(self, name: str, title: str, path: str, **how) -> None:
+        """Open one of the little always-on-top windows, or close it when it's open."""
+        if name in self.small:
+            return self.small.pop(name).destroy()
+        w = self.webview.create_window(title, f"{self.local}/{path}", on_top=True, frameless=True, easy_drag=True, background_color="#121212", **how)
+        self.small[name] = w
+        w.events.closed += lambda: self.small.pop(name, None)
+
+    def close_all(self) -> None:
+        for w in list(self.small.values()):
+            try:
+                w.destroy()
+            except Exception:
+                pass
 
 
 def _signin_opener(webview):
@@ -347,7 +433,7 @@ def _has_tray() -> bool:
         return False
 
 
-def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | None = None):
+def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | None = None, on_quit=None):
     try:
         import pystray
         from PIL import Image
@@ -395,6 +481,8 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
 
     def quit_app(icon, *_):
         quitting.set()
+        if on_quit:
+            on_quit()
         icon.stop()
         window.destroy()
 

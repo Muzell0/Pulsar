@@ -238,6 +238,7 @@ class YouTubeSource:
         # Set when YouTube refuses Pulsar's own audio requests: songs then go
         # through yt-dlp's downloader (into the cache) instead, for this session.
         self.download_mode = False
+        self.health = None  # told how each song went (health.py)
 
     # ---- search ----------------------------------------------------------
     @property
@@ -412,9 +413,15 @@ class YouTubeSource:
             self._inflight[track_id] = task
         try:
             stream = await task
+        except SourceError as e:
+            if self.health:
+                self.health.note("bad", str(e.__cause__ or e))
+            raise
         finally:
             self._inflight.pop(track_id, None)
         self._cache[track_id] = stream
+        if self.health:
+            self.health.heard(stream.warnings)
         return stream
 
     def prefetch(self, track_id: str) -> None:

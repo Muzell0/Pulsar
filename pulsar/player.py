@@ -82,6 +82,7 @@ class Player:
         self.autoplay: bool = True
         self.smart: bool = False
         self._suggested: dict[str, str] = {}
+        self.watchers: dict[str, Client] = {}
         self._auto_asked: tuple | None = None   # the queue end autoplay was last asked about
         self.on_autoplay: Callable[[int], None] | None = None  # find songs, then extend_auto(...)
         self.on_smart: Callable[[int], None] | None = None     # find songs, then mix_in(...)
@@ -220,6 +221,12 @@ class Player:
             return None
 
     # ---- clients -----------------------------------------------------------
+    def watch(self, client_id: str) -> Client:
+        """A small window that shows what's playing (mini player, lyrics on the desktop). It's not a
+        device: it never plays anything and isn't in the list."""
+        c = self.watchers[client_id] = Client(client_id, "")
+        return c
+
     def connect(self, client_id: str, name: str) -> Client:
         old = self.clients.get(client_id)
         if old:  # same tab reconnecting: tell the old stream to close
@@ -230,6 +237,9 @@ class Player:
         return c
 
     def disconnect(self, client: Client) -> None:
+        if self.watchers.get(client.id) is client:
+            del self.watchers[client.id]
+            return
         if self.clients.get(client.id) is not client:
             return  # already replaced by a reconnect
         del self.clients[client.id]
@@ -977,7 +987,7 @@ class Player:
                 pass
 
     def _broadcast(self, msg: dict) -> None:
-        for c in list(self.clients.values()):
+        for c in [*self.clients.values(), *self.watchers.values()]:
             self._send(c, msg)
 
     @staticmethod

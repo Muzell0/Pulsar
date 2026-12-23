@@ -67,8 +67,11 @@ async def _via_download(request: Request, track_id: str):
     async def register():  # files it under downloads (temporary) once it's complete
         try:
             await app.downloads.ensure(track)
-        except DownloadError:
-            pass
+            how, words = "ok", ""
+        except DownloadError as e:
+            how, words = "bad", str(e)
+        if track.source == "youtube":
+            app.health.note(how, words)
     asyncio.get_running_loop().create_task(register())
 
     path, task = await app.downloads.growing(track)
