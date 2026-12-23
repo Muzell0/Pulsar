@@ -132,6 +132,6 @@ def test_sound_settings(tmp_path):
       assert.deepEqual(sides(-1), [1, 0]);
       assert.deepEqual(sides(0.5), [0.5, 1]);
       assert.equal(balanceWords(-0.25), "25% left");
-      assert.deepEqual(loadSound(), { night: false, mono: false, balance: 0, room: "", feed: "" });
+      assert.deepEqual(loadSound(), { night: false, mono: false, balance: 0, voice: false, room: "", feed: "" });
       console.log("ok");
     """)

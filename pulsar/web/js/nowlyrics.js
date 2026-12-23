@@ -48,4 +48,6 @@ export function tick(pos) {
     `<p class="${j + from === i ? "now" : j + from < i ? "past" : ""}">${esc(l.text) || "&nbsp;"}</p>`).join("");
 }
 
+/** After you changed them: look again. */
+export const again = () => { songId = null; };
 export const currentLine = (pos) => lines[lineAt(lines, pos)]?.text ?? "";

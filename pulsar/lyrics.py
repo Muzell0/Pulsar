@@ -58,14 +58,28 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", s.lower())
 
 
+def _seconds(m: str, s: str) -> float:
+    return round(int(m) * 60 + float(s.replace(":", ".")), 2)
+
+
+def _stamp(t: float) -> str:
+    m, s = divmod(round(max(0.0, t), 2), 60)
+    return f"{int(m):02d}:{s:05.2f}"
+
+
 def parse_lrc(text: str) -> list[dict]:
     """'[01:02.34] words' -> [{"t": 62.34, "text": "words"}], sorted by time."""
     lines = []
     for raw in (text or "").splitlines():
         stamps = re.findall(r"\[(\d+):(\d+(?:[.:]\d+)?)\]", raw)
-        words = re.sub(r"\[[^\]]*\]", "", raw).strip()
+        rest = re.sub(r"\[[^\]]*\]", "", raw).strip()
+        sung = [[_seconds(m, s), w] for m, s, w in re.findall(r"<(\d+):(\d+(?:[.:]\d+)?)>([^<]*)", rest) if w.strip()]
+        words = re.sub(r"\s+", " ", re.sub(r"<\d+:\d+(?:[.:]\d+)?>", "", rest)).strip()
         for m, s in stamps:
-            lines.append({"t": round(int(m) * 60 + float(s.replace(":", ".")), 2), "text": words})
+            line = {"t": _seconds(m, s), "text": words}
+            if len(sung) > 1 and len(stamps) == 1:
+                line["words"] = sung  # when each word is sung, for karaoke
+            lines.append(line)
     lines.sort(key=lambda x: x["t"])
     return lines
 
@@ -73,8 +87,8 @@ def parse_lrc(text: str) -> list[dict]:
 def to_lrc(lines: list[dict]) -> str:
     out = []
     for line in lines:
-        m, s = divmod(max(0.0, line["t"]), 60)
-        out.append(f"[{int(m):02d}:{s:05.2f}] {line['text']}")
+        text = "".join(f"<{_stamp(t)}>{w}" for t, w in line["words"]) if line.get("words") else line["text"]
+        out.append(f"[{_stamp(line['t'])}] {text}")
     return "\n".join(out)
 
 
@@ -94,6 +108,26 @@ class Lyrics:
             return self._shape(track, self.db.get_lyrics(track.id))
         self.db.save_lyrics(track.id, source="none", synced=None, plain=None)
         return self._shape(track, self.db.get_lyrics(track.id))
+
+    def nudge(self, track_id: str, by: float) -> None:
+        """All the lines earlier (minus) or later."""
+        row = self.db.get_lyrics(track_id)
+        if not row or not row["synced"]:
+            raise ValueError("These lyrics aren't timed")
+        lines = [{**x, "t": x["t"] + by, **({"words": [[t + by, w] for t, w in x["words"]]} if x.get("words") else {})} for x in parse_lrc(row["synced"])]
+        self.db.save_lyrics(track_id, source=row["source"], synced=to_lrc(lines), plain=row["plain"])
+
+    def write(self, track_id: str, lines: list[dict] | None, plain: str | None):
+        """Your own words, or your own timing. Gives back a way to undo it."""
+        before = self.db.get_lyrics(track_id)
+        text = plain if plain is not None else "\n".join(x["text"] for x in lines or [])
+        self.db.save_lyrics(track_id, source="yours", synced=to_lrc(sorted(lines, key=lambda x: x["t"])) if lines else None, plain=text)
+        def back():
+            if before:
+                self.db.save_lyrics(track_id, source=before["source"], synced=before["synced"], plain=before["plain"])
+            else:
+                self.db.delete_lyrics(track_id)
+        return back
 
     def _shape(self, track: Track, row: dict | None) -> dict:
         job = self.whisper.job(track.id) if self.whisper else None

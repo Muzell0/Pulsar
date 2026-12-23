@@ -601,3 +601,16 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
   .version-dialog .section-row { grid-template-columns: 1fr auto; } .version-dialog .section-row input { grid-area: 2 / 1 / 3 / 3; }
   .mood-pad { height: 44vh; }
 }
+
+/* ---- lyrics: karaoke, your language, timing ---- */
+.k-line span { background: linear-gradient(90deg, var(--k-on, var(--star)) 50%, color-mix(in srgb, var(--k-on, var(--star)) 38%, transparent) 50%) calc(100% - var(--sung, 0%)) 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; transition: background-position .22s linear; white-space: pre-wrap; }
+.lyric:has(.k-line) { text-shadow: none; }
+.meaning { display: block; font-size: .62em; font-weight: 500; font-style: italic; opacity: .8; margin-top: 2px; letter-spacing: 0; }
+.timing-dialog { position: fixed; inset: auto 0 110px; margin: 0 auto; z-index: 60; box-shadow: 0 20px 60px rgba(0, 0, 0, .6); }
+.nudges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .nudges .chip { justify-content: center; }
+.nudged { text-align: center; font-weight: 700; margin: 14px 0; }
+.tap-lines { height: 38vh; margin: 0 0 14px; padding: 12vh 0; overflow: auto; list-style: none; font: 700 20px/1.35 var(--body); }
+.tap-lines li { padding: 5px 0; opacity: .35; transition: opacity .2s; } .tap-lines li.next { opacity: 1; } .tap-lines li.done { opacity: .6; color: var(--beam); }
+.tap-big { display: block; width: 100%; padding: 20px; margin-bottom: 14px; border-radius: calc(12px * var(--round)); background: var(--beam); color: var(--on-beam); font-size: 18px; touch-action: manipulation; }
+.tap-big:active { scale: .98; } .tap-big span { display: block; font-size: 13px; opacity: .8; font-variant-numeric: tabular-nums; } .tap-big:disabled { opacity: .4; }
+.typewords-dialog textarea { width: 100%; padding: 12px 14px; border: 0; border-radius: calc(8px * var(--round)); background: color-mix(in srgb, var(--star) 10%, transparent); line-height: 1.5; resize: vertical; }

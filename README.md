@@ -114,6 +114,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
     Save the result as a new song.
   - **Smart crossfade:** listens to how one song ends and the next starts, and picks the length itself.
     "Mix it like a DJ" on a playlist also lines the beats up when two tempos are close.
+  - **Lyrics:** karaoke that lights up each word (and turns the singing down), a translation under each line,
+    and your own timing: move them earlier or later, tap along to the song, or type the words in yourself.
   - **Two queues:** put a queue aside, start another one, and swap between them. Each keeps its spot.
   - **Knows how songs sound:** Pulsar works out the tempo, key, energy and mood of your songs on your PC. Sort a
     list from calm to loud, by tempo or by key, point at a mood to play your songs that fit, and tune the

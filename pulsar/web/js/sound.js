@@ -22,7 +22,7 @@ const FEED = { light: 0.2, full: 0.4 };
 export function loadSound() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch {}
-  return { night: !!s.night, mono: !!s.mono, balance: clamp(s.balance), room: ROOMS[s.room] ? s.room : "", feed: FEED[s.feed] ? s.feed : "" };
+  return { night: !!s.night, mono: !!s.mono, voice: !!s.voice, balance: clamp(s.balance), room: ROOMS[s.room] ? s.room : "", feed: FEED[s.feed] ? s.feed : "" };
 }
 
 export function saveSound(changes) {
@@ -140,12 +140,32 @@ function makePitch(ctx, semitones) {
   return { input, output, stop: () => running.forEach((b) => b.stop()) };
 }
 
+/** Quieter singing: most songs have it in the middle, the same in both ears. Take the middle away between the
+    bass and the very top, and the voice sinks while the band stays. Songs mixed another way change less. */
+function makeQuietVoice(ctx) {
+  const input = ctx.createGain(), output = ctx.createGain(), middle = ctx.createGain(), take = ctx.createGain();
+  middle.channelCount = 1;
+  middle.channelCountMode = "explicit";
+  take.gain.value = -1;
+  input.connect(output);
+  input.connect(middle).connect(take).connect(output);
+  for (const [type, hz] of [["lowpass", 140], ["highpass", 9500]]) {  // the bass and the shine go back in
+    const keep = ctx.createBiquadFilter();
+    keep.type = type;
+    keep.frequency.value = hz;
+    keep.Q.value = -3;
+    middle.connect(keep).connect(output);
+  }
+  return { input, output };
+}
+
 /** The Web Audio nodes: connect to `input`, and `output` goes on. set(settings) changes them, pitch(semitones) too. */
 export function buildSound(ctx, settings, smooth = 0.12) {
-  const tone = patch(ctx, (k) => makePitch(ctx, Number(k)), smooth), room = patch(ctx, (k) => makeRoom(ctx, k), smooth);
+  const tone = patch(ctx, (k) => makePitch(ctx, Number(k)), smooth), room = patch(ctx, (k) => makeRoom(ctx, k), smooth), voice = patch(ctx, () => makeQuietVoice(ctx), smooth);
   const night = ctx.createDynamicsCompressor(), mix = ctx.createGain(), stereo = ctx.createGain();
   const split = ctx.createChannelSplitter(2), left = ctx.createGain(), right = ctx.createGain(), merge = ctx.createChannelMerger(2);
   for (const n of [mix, stereo]) { n.channelCountMode = "explicit"; n.channelInterpretation = "speakers"; n.channelCount = 2; }
+  voice.output.connect(tone.input);
   tone.output.connect(room.input);
   room.output.connect(night);
   night.connect(mix).connect(stereo).connect(split);
@@ -170,7 +190,8 @@ export function buildSound(ctx, settings, smooth = 0.12) {
     right.gain.setTargetAtTime(r * room_, now, smooth);
     for (const f of feeds) f.gain.setTargetAtTime(feed, now, smooth);
     room.set(s.room || "");
+    voice.set(s.voice ? "on" : "");
   };
   set(settings);
-  return { input: tone.input, output: merge, set, pitch: (n) => tone.set(n ? String(n) : "") };
+  return { input: voice.input, output: merge, set, pitch: (n) => tone.set(n ? String(n) : "") };
 }

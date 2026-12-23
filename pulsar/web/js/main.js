@@ -32,6 +32,7 @@ import * as marks from "./marks.js";
 import * as find from "./find.js";
 import * as tidy from "./tidy.js";
 import * as mood from "./mood.js";
+import * as timing from "./timing.js";
 import * as pc from "./pc.js";
 import * as command from "./command.js";
 import * as car from "./car.js";
@@ -534,6 +535,7 @@ connect.init({
 });
 
 mood.init({ play });
+timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, car: () => car.open(() => state),
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);

@@ -28,6 +28,8 @@ import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { eqHTML, wireEq, eqRow } from "./equalizer.js";
 import * as mood from "./mood.js";
+import * as karaoke from "./karaoke.js";
+import { fixTiming, typeWords } from "./timing.js";
 import { SORTS, BY_SOUND, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab, linkHTML } from "./shell.js";
 import * as account from "./account.js";
@@ -1644,7 +1646,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
 
   const sourceNote = data.source === "whisper"
     ? "Made by Whisper on this PC, so a few words may be off"
-    : data.source === "lrclib" ? "Lyrics from LRCLIB" : esc(artists(t));
+    : data.source === "lrclib" ? "Lyrics from LRCLIB" : data.source === "yours" ? "Your own lyrics" : esc(artists(t));
   const job = data.job;
 
   if (data.status === "synced") {
@@ -1680,12 +1682,16 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
       { text: "Fill a screen with them", icon: "i-full", run: words.wall },
       { text: "Make a lyrics card", icon: "i-image", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now"))) },
       { text: "Copy the lyrics", icon: "i-link", run: () => words.copyLines(said) },
+      ...(data.lines?.length ? [{ text: karaoke.on() ? "Karaoke is on" : "Karaoke", icon: "i-mic", sub: () => [{ text: "Light up each word", checked: karaoke.on(), run: () => { karaoke.set(!karaoke.on()); ctx.go(); } }, karaoke.voiceRow()] }] : []),
+      words.translateRow(() => ctx.go()),
+      { text: "Fix the timing", icon: "i-clock", run: () => fixTiming(t, data, said) },
       ...(words.canSpell(said) ? [{ text: words.spellingOn() ? "Hide sing-along spelling" : "Show sing-along spelling", icon: "i-mic", run: async () => { if (await words.toggleSpelling(data.lines?.length ? data.lines.map((l) => l.text) : (data.plain || "").split("\n"))) ctx.go(); } }] : []),
       { sep: true }] : []),
     ...(data.can_generate && data.source !== "whisper" ? [{ text: "Wrong lyrics? Make them with Whisper", icon: "i-mic", run: async () => {
       await attempt(() => api(`/api/lyrics/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
       makeLyrics(t);
     } }] : []),
+    { text: said.length ? "Change the words" : "Type or paste the words", icon: "i-note", run: () => typeWords(t, said.join("\n")) },
     { text: "Look them up again", run: async () => {
       await attempt(() => api(`/api/lyrics/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
       ctx.go();
@@ -1716,7 +1722,9 @@ function followAlong(main, lines, alive) {
     const pos = ctx.position() + 0.2; // show a line a hair early, like Spotify
     let i = -1;
     for (let k = 0; k < lines.length && lines[k].t <= pos; k++) i = k;
+    if (karaoke.on() && i >= 0) karaoke.sing(rows[i], lines[i], lines[i + 1], pos);
     if (i === current) return;
+    if (current >= 0) karaoke.stop(rows[current]);
     current = i;
     rows.forEach((r, k) => { r.classList.toggle("now", k === i); r.classList.toggle("past", k < i); });
     if (i >= 0 && performance.now() - userScrolledAt > 3500) {

@@ -15,6 +15,7 @@ const known = new Map();  // song id -> spelled lines
 
 /** Adds a small line under each lyric. rows: the <p>s, lines: their text. */
 export async function spell(id, rows, lines) {
+  translate(id, rows, lines);
   if (!spellingOn() || !canSpell(lines)) return;
   let r = known.get(id);
   if (!r) {
@@ -40,6 +41,31 @@ export async function toggleSpelling(lines) {
   try { localStorage.setItem(KEY, spellingOn() ? "0" : "1"); } catch {}
   return true;
 }
+
+// ---------- in your language ----------
+const TO = "pulsar.translate";
+export const LANGUAGES = Object.entries({ en: "English", es: "Spanish", fr: "French", de: "German", it: "Italian", pt: "Portuguese", nl: "Dutch", pl: "Polish", sv: "Swedish", tr: "Turkish", ru: "Russian", uk: "Ukrainian", ar: "Arabic", hi: "Hindi", id: "Indonesian", tl: "Filipino", vi: "Vietnamese", th: "Thai", ja: "Japanese", ko: "Korean", "zh-CN": "Chinese" });
+export const language = () => { try { return localStorage.getItem(TO) || ""; } catch { return ""; } };
+const told = new Map();  // song id + language -> its lines
+async function translate(id, rows, lines) {
+  const to = language();
+  if (!to) return;
+  const key = `${id} ${to} ${lines.length}`;
+  let r = told.get(key);
+  if (!r) {
+    r = await post("/api/lyrics/translate", { lines, to }).catch((e) => void toast(e.message));
+    if (!r) return;
+    told.set(key, r);
+    if (told.size > 40) told.delete(told.keys().next().value);
+  }
+  rows.forEach((p, i) => { if (r.lines[i] && p.isConnected && !$(".meaning", p)) p.insertAdjacentHTML("beforeend", `<small class="meaning" lang="${to}">${esc(r.lines[i])}</small>`); });
+}
+/** The menu row: pick a language, or stop translating. `done` draws the lyrics again. */
+export const translateRow = (done) => {
+  const now = language(), mine = navigator.language?.split("-")[0], pick = (k) => () => { try { localStorage.setItem(TO, k); } catch {} done(); };
+  const sorted = [...LANGUAGES].sort((a, b) => (b[0].startsWith(mine) ? 1 : 0) - (a[0].startsWith(mine) ? 1 : 0));
+  return { text: now ? "Translation" : "Translate them", icon: "i-chat", sub: () => [{ label: "By Google. Only the lyrics are sent." }, { text: "Don't translate", checked: !now, run: pick("") }, ...sorted.map(([k, n]) => ({ text: n, checked: now === k, run: pick(k) }))] };
+};
 
 // ---------- a picture of a few lines ----------
 export function pickLines(t, lines, now = 0) {

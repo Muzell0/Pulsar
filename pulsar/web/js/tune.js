@@ -134,7 +134,7 @@ export async function hearing(t = ctx.state().current) {
   const s = loadSound();
   notice("What you're hearing", [`${t.title}: ${r.where}.`, `${r.words}.`, r.lufs != null ? `It's mastered at ${r.lufs.toFixed(1)} LUFS.` : "",
     t.sound ? `It's about ${t.sound.bpm} beats a minute, in ${t.sound.key_name}.` : "",
-    s.night ? "Night listening is on." : "", s.room ? `Room: ${ROOMS[s.room].name}.` : "", s.feed ? "Crossfeed is on." : "", s.mono ? "Mono is on." : "", s.balance ? `Balance: ${balanceWords(s.balance)}.` : ""].filter(Boolean).join(" "));
+    s.night ? "Night listening is on." : "", s.voice ? "The singing is turned down." : "", s.room ? `Room: ${ROOMS[s.room].name}.` : "", s.feed ? "Crossfeed is on." : "", s.mono ? "Mono is on." : "", s.balance ? `Balance: ${balanceWords(s.balance)}.` : ""].filter(Boolean).join(" "));
 }
 
 const stopAfter = () => ctx.setSleep(ctx.state().sleep?.end_of_song ? {} : { end_of_song: true }, ctx.state().sleep?.end_of_song ? "The music keeps going" : "The music stops when this song ends");
@@ -152,7 +152,7 @@ export function menu(el) {
       { text: s.loop ? "Change the looping section" : "Loop a section", icon: "i-loop", run: loopSection },
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },
-      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), { sep: true },
+      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), { sep: true },
         { text: sound.room ? `Room: ${ROOMS[sound.room].name}` : "Put it in a room", sub: () => Object.entries(ROOMS).map(([k, r]) => ({ text: r.name, checked: sound.room === k, run: () => { saveSound({ room: k }); toast(k ? `${r.name}, on this device` : "No room"); } })) },
         { text: `Balance: ${balanceWords(sound.balance).toLowerCase()}`, run: () => ctx.openSettings("quality", "#sound-block") },
         { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }] }]),

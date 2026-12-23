@@ -1,9 +1,11 @@
 // Lyrics across a whole screen: a TV, a second monitor, or this one (wall.html). It watches what's
 // playing (?watch) without being one of your devices.
 
+import { on as karaoke, sing, stop } from "./karaoke.js";
+
 const $ = (s) => document.querySelector(s);
-let token = "", spell = false;
-try { token = localStorage.getItem("pulsar.token") || ""; spell = localStorage.getItem("pulsar.spelling") === "1"; } catch {}
+let token = "", spell = false, to = "";
+try { token = localStorage.getItem("pulsar.token") || ""; spell = localStorage.getItem("pulsar.spelling") === "1"; to = localStorage.getItem("pulsar.translate") || ""; } catch {}
 const id = crypto.randomUUID?.() ?? String(Math.random());
 const head = { "Content-Type": "application/json", ...(token ? { "X-Pulsar-Token": token } : {}) };
 const call = (path, body) => fetch(path, { method: "POST", headers: head, body: JSON.stringify(body ?? {}) }).then((r) => r.json()).catch(() => null);
@@ -28,11 +30,13 @@ async function load(t) {
   if (song !== t.id || r?.status !== "synced") return;  // no timed words: the title stays up
   const found = r.lines.filter((l, i, all) => l.text || (all[i + 1]?.t ?? 1e9) - l.t > 4);  // short gaps aren't worth a blank screen
   const spelled = spell ? (await call("/api/lyrics/spelling", { lines: found.map((l) => l.text) }))?.lines ?? [] : [];
+  const meant = to ? (await call("/api/lyrics/translate", { lines: found.map((l) => l.text), to }))?.lines ?? [] : [];
   if (song !== t.id) return;
   lines = found;
   words.replaceChildren(...lines.map((l, i) => {
     const p = Object.assign(document.createElement("p"), { textContent: l.text || "♪" });
     if (spelled[i]) p.append(Object.assign(document.createElement("small"), { textContent: spelled[i] }));
+    if (meant[i]) p.append(Object.assign(document.createElement("small"), { textContent: meant[i] }));
     return p;
   }));
   if (lines[0]?.t > 3) words.prepend(Object.assign(document.createElement("p"), { textContent: t.title })), lines = [{ t: 0, text: t.title }, ...lines];
@@ -44,7 +48,9 @@ function place() {
   if (!lines.length) return;
   let i = -1;
   while (i + 1 < lines.length && lines[i + 1].t <= pos) i += 1;
+  if (karaoke() && i >= 0 && lines[i].text) sing(rows[i], lines[i], lines[i + 1], pos);
   if (i === now) return;
+  if (rows[now]) stop(rows[now]);
   now = i;
   const mid = Math.max(0, i), gap = innerHeight * 0.05;
   rows.forEach((p, k) => {

@@ -6,6 +6,7 @@ import { api, post } from "./api.js";
 import { $, $$, esc, art, artists } from "./ui.js";
 import { spell } from "./words.js";
 import * as nowlyrics from "./nowlyrics.js";
+import * as karaoke from "./karaoke.js";
 import * as store from "./store.js";
 import * as wave from "./wave.js";
 import { shell } from "./shell.js";
@@ -140,9 +141,11 @@ export function tick(pos, dur = song?.duration ?? 0) {
   const lines = nowlyrics.current(song.id)?.lines;
   if (!lines?.length) return;
   const i = nowlyrics.lineAt(lines, pos);
-  if (i === line) return;
-  line = i;
   const rows = $$(".lyric", box);
+  if (karaoke.on() && i >= 0 && rows[i]) karaoke.sing(rows[i], lines[i], lines[i + 1], pos + 0.1);
+  if (i === line) return;
+  if (line >= 0 && rows[line]) karaoke.stop(rows[line]);
+  line = i;
   rows.forEach((r, k) => { r.classList.toggle("now", k === i); r.classList.toggle("past", k < i); });
   if (i >= 0 && performance.now() > heldUntil && box.scrollHeight > box.clientHeight) {
     const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;

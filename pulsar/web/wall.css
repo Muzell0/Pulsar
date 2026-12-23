@@ -26,3 +26,4 @@ nav button { font: 600 14px Figtree, sans-serif; color: #fff; background: rgba(2
 nav button:hover { background: rgba(255, 255, 255, .28); }
 @media (max-width: 720px) { #words p { font-size: 11vw; } }
 @media (prefers-reduced-motion: reduce) { .blobs img { animation: none; } #words p { transition: opacity .3s; } }
+.k-line span { background: linear-gradient(90deg, #fff 50%, rgba(255, 255, 255, .32) 50%) calc(100% - var(--sung, 0%)) 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; transition: background-position .22s linear; white-space: pre-wrap; }
