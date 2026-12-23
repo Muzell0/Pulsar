@@ -13,8 +13,8 @@ const THEMES_KEY = "pulsar.themes";   // your saved themes, so they work before 
 // app: borrows the look of another music app (offered first in the design menu, designs.js).
 export const THEMES = [
   { id: "spotify", name: "Spotify", app: true, hint: "Panels with rounded corners", colors: { night: "#121212", void: "#000000", deep: "#1f1f1f", star: "#ffffff", haze: "#b3b3b3", beam: "#1ed760" } },
-  { id: "ytmusic", name: "YouTube Music", app: true, hint: "Flat, controls on the left, thumbs", colors: { night: "#030303", void: "#030303", deep: "#212121", star: "#ffffff", haze: "#aaaaaa", beam: "#ff0033", heart: "#ffffff" } },
-  { id: "soundcloud", name: "SoundCloud", app: true, hint: "Light, with a dark header", light: true, colors: { night: "#ffffff", void: "#f2f2f2", deep: "#f2f2f2", star: "#333333", haze: "#757575", beam: "#ff5500" } },
+  { id: "ytmusic", name: "YouTube Music", app: true, hint: "Its own menu and a full-page player", colors: { night: "#030303", void: "#030303", deep: "#212121", star: "#ffffff", haze: "#aaaaaa", beam: "#ff0033", heart: "#ffffff" } },
+  { id: "soundcloud", name: "SoundCloud", app: true, hint: "Waveforms, a feed, menus along the top", light: true, colors: { night: "#ffffff", void: "#f2f2f2", deep: "#f2f2f2", star: "#333333", haze: "#757575", beam: "#ff5500" } },
   { id: "pandora", name: "Pandora", app: true, hint: "Big cover, thumbs up and down", colors: { night: "#0d1b3e", void: "#081330", deep: "#172a5a", star: "#ffffff", haze: "#a9b8dc", beam: "#00a0ee", heart: "#00a0ee" } },
   { id: "applemusic", name: "Apple Music", app: true, hint: "Light, player along the top", light: true, colors: { night: "#ffffff", void: "#f5f5f7", deep: "#f2f2f4", star: "#1d1d1f", haze: "#6e6e73", beam: "#fa2d48" } },
   { id: "tidal", name: "TIDAL", app: true, hint: "Black, sharp corners", colors: { night: "#000000", void: "#000000", deep: "#1a1a1a", star: "#ffffff", haze: "#a6a6a6", beam: "#00ffff" } },
@@ -175,6 +175,7 @@ function paint(r) {
   root.style.setProperty("--zoom", String(r.zoom));
   const bg = getComputedStyle(root).getPropertyValue("--night").trim();
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg || "#121212");
+  globalThis.dispatchEvent?.(new Event("pulsar:look"));  // shell.js: a design may bring its own menus and player
 }
 
 // ---- sharing ---------------------------------------------------------------------------

@@ -13,6 +13,8 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="designs/ytmusic.css">
+  <link rel="stylesheet" href="designs/soundcloud.css">
   <script>
     // Apply the saved theme before the page draws (no flash of the wrong colors).
     // theme.js keeps "pulsar.look.css" up to date: { base, vars, light, zoom }.
@@ -39,9 +41,11 @@
     <!-- top: back/forward, home, search (Spotify's top bar) -->
     <header class="top">
       <div class="top-left">
+        <button class="round-btn" id="btn-guide" aria-label="Shrink or widen the menu" title="Menu"><svg><use href="#i-menu"/></svg></button>
         <a class="logo" href="#/home" aria-label="Pulsar home"><svg><use href="#i-pulsar"/></svg></a>
         <button class="round-btn" id="nav-back" aria-label="Go back"><svg><use href="#i-chev-left"/></svg></button>
         <button class="round-btn" id="nav-fwd" aria-label="Go forward"><svg><use href="#i-chev-right"/></svg></button>
+        <nav class="top-nav" id="top-nav" aria-label="Main" hidden></nav>
       </div>
       <div class="top-center">
         <a class="home-btn" href="#/home" data-tab-link="home" aria-label="Home"><svg><use href="#i-home"/></svg></a>
@@ -62,6 +66,7 @@
 
     <!-- left: Your Library -->
     <aside class="panel lib" aria-label="Your Library">
+      <nav class="side-nav" id="side-nav" aria-label="Main" hidden></nav>
       <header class="lib-head">
         <a class="lib-title" href="#/library" data-tab-link="library"><svg><use href="#i-library"/></svg><span>Your Library</span></a>
         <button class="create-btn" id="new-playlist" aria-label="Create a playlist or folder" title="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg><span>Create</span></button>
@@ -96,6 +101,7 @@
           <div class="orb-blank" id="np-blank" aria-hidden="true"><svg><use href="#i-pulsar"/></svg></div>
         </div>
         <div class="np-meta">
+          <button class="play-btn np-play" data-ctl="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
           <div class="np-text">
             <h2 class="np-title" id="np-title">Nothing playing</h2>
             <p class="np-artist" id="np-artist">Pick a song to start</p>
@@ -104,6 +110,8 @@
           <button class="icon-btn" id="np-like" aria-label="Like" aria-pressed="false" disabled><svg class="as-heart"><use href="#i-heart"/></svg><svg class="as-thumb"><use href="#i-thumb"/></svg></button>
           <button class="icon-btn" id="np-more" aria-label="More options for this song" aria-haspopup="menu" disabled><svg><use href="#i-more"/></svg></button>
         </div>
+        <!-- designs with waveforms: the song's shape. The slider lies over it, unseen, so dragging and arrow keys work. -->
+        <div class="np-wave" id="np-wave"><canvas aria-hidden="true"></canvas><input type="range" id="w-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="w-pos">0:00</span><span id="w-dur">0:00</span></div>
         <!-- full controls, shown on phones where the bar is a mini player -->
         <div class="np-controls only-phone">
           <div class="seek"><span id="m-pos">0:00</span><input type="range" id="m-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="m-dur">0:00</span></div>
@@ -120,6 +128,8 @@
             <a class="icon-btn" href="#/lyrics" aria-label="Lyrics"><svg><use href="#i-mic"/></svg></a>
           </div>
         </div>
+        <div class="np-tabs" id="np-tabs" role="tablist" aria-label="Under the player"></div>
+        <div class="np-full" id="np-full"></div>
         <a class="np-card np-lyrics" id="np-lyrics" href="#/lyrics" aria-label="Open lyrics" hidden><h3>Lyrics</h3><div class="np-lines"></div></a>
         <section class="np-card">
           <div class="queue-head">
@@ -170,12 +180,7 @@
     </footer>
 
     <!-- phones: bottom tabs -->
-    <nav class="tabs" aria-label="Main">
-      <a href="#/home" data-tab-link="home"><svg><use href="#i-home"/></svg><span>Home</span></a>
-      <a href="#/search" data-tab-link="search"><svg><use href="#i-search"/></svg><span>Search</span></a>
-      <a href="#/library" data-tab-link="library"><svg><use href="#i-library"/></svg><span>Your Library</span></a>
-      <a href="#/settings" data-tab-link="settings"><svg><use href="#i-gear"/></svg><span>Settings</span></a>
-    </nav>
+    <nav class="tabs" aria-label="Main"></nav>
   </div>
 
   <div class="menu" id="menu" role="menu" hidden></div>
@@ -229,6 +234,9 @@
     <symbol id="i-np" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14.5 4v16" stroke="currentColor" stroke-width="2"/><rect x="16.5" y="7" width="2.5" height="2.5" rx=".6" fill="currentColor"/></symbol>
     <symbol id="i-thumb" viewBox="0 0 24 24"><path d="M7.5 10.5 11.6 3a2.4 2.4 0 0 1 2.4 2.8L13.4 9H19a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 17.6 20H7.5zM7.5 10.5H3.5V20h4" fill="var(--heart-fill, none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <symbol id="i-thumb-down" viewBox="0 0 24 24"><path d="M16.5 13.5 12.4 21a2.4 2.4 0 0 1-2.4-2.8l.6-3.2H5a2 2 0 0 1-2-2.4l1.4-7A2 2 0 0 1 6.4 4h10.1zM16.5 13.5h4V4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.8 8.2-2.2 5.4-5.4 2.2 2.2-5.4z" fill="currentColor"/></symbol>
+    <symbol id="i-feed" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 15.5h16M4 20h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-paint" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-1.3-1-1.6-1-2.7 0-.9.7-1.4 1.7-1.4H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="7.8" cy="11.5" r="1.3" fill="currentColor"/><circle cx="10.5" cy="7.5" r="1.3" fill="currentColor"/><circle cx="15.2" cy="8" r="1.3" fill="currentColor"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16M9.5 6V4h5v2M6.5 6.5 7.3 20h9.4l.8-13.5M10.3 10v6.5M13.7 10v6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>

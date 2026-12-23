@@ -101,5 +101,12 @@ $(".lib-title")?.addEventListener("click", (e) => {
   persist();
 });
 
+// Designs with a menu button (YouTube Music): it switches between the wide menu and icons.
+$("#btn-guide")?.addEventListener("click", () => {
+  saved.mini = !saved.mini;
+  apply();
+  persist();
+});
+
 export const libIsMini = () => app.classList.contains("lib-mini");
 apply();

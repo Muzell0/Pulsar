@@ -157,6 +157,13 @@ CREATE TABLE IF NOT EXISTS releases (
     seen       INTEGER NOT NULL DEFAULT 0
 );
 
+-- The shape of a song (loudness.py), for the waveforms in the SoundCloud design.
+CREATE TABLE IF NOT EXISTS waveforms (
+    track_id  TEXT PRIMARY KEY,
+    peaks     BLOB,             -- one byte per bar, 0 to 100; NULL = couldn't be read
+    made_at   REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS radio_hidden (
     kind     TEXT NOT NULL,   -- 'song' or 'artist'
     key      TEXT NOT NULL,   -- track id, or the artist's folded name
@@ -983,6 +990,24 @@ class Database:
         with self.conn() as c:
             c.execute("INSERT OR REPLACE INTO loudness (track_id, lufs, peak, measured_at) VALUES (?, ?, ?, ?)",
                       (track_id, lufs, peak, time.time()))
+
+    def waveform(self, track_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT peaks, made_at FROM waveforms WHERE track_id = ?", (track_id,)).fetchone()
+        return {"peaks": list(r["peaks"]) if r["peaks"] else None, "made_at": r["made_at"]} if r else None
+
+    def waveforms(self, track_ids: list[str]) -> dict[str, list[int]]:
+        if not track_ids:
+            return {}
+        marks = ",".join("?" * len(track_ids))
+        with self.conn() as c:
+            rows = c.execute(f"SELECT track_id, peaks FROM waveforms WHERE peaks IS NOT NULL AND track_id IN ({marks})", track_ids)
+            return {r["track_id"]: list(r["peaks"]) for r in rows}
+
+    def save_waveform(self, track_id: str, peaks: list[int] | None) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO waveforms (track_id, peaks, made_at) VALUES (?, ?, ?)",
+                      (track_id, bytes(peaks) if peaks else None, time.time()))
 
     def loudness_count(self) -> int:
         with self.conn() as c:

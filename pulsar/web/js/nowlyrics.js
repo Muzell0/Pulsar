@@ -9,6 +9,11 @@ const card = $("#np-lyrics");
 let songId = null;   // the song `lines` belongs to
 let lines = [];
 let drawn = null;
+let full = null;    // the server's whole answer, for the full-page player
+let told = () => {};
+export const onLoad = (fn) => { told = fn; };
+/** What we know about this song's lyrics, or null while they're loading. */
+export const current = (id) => (id === songId ? full : null);
 
 /** The line at `pos` seconds, and the ones around it. */
 export function lineAt(all, pos) {
@@ -21,13 +26,16 @@ export async function load(t) {
   if (t?.id === songId) return;
   songId = t?.id ?? null;
   lines = [];
+  full = null;
   drawn = null;
   card.hidden = true;
   if (!t) return;
   const data = await api("/api/lyrics", { method: "POST", body: clean(t) }).catch(() => null);
   if (songId !== t.id) return;  // skipped on while it loaded
+  full = data ?? { status: "none" };
   if (data?.status === "synced") lines = data.lines;
   card.hidden = !lines.length;
+  told();
 }
 
 export function tick(pos) {

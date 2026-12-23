@@ -83,6 +83,10 @@ at the top right (on Home on a phone) makes it look like another music app inste
     top, YouTube Music puts the controls on the left, and it and Pandora have thumbs (thumbs down skips
     the song and keeps it out of radio). Pulsar isn't made by or connected to any of these companies; the
     designs only borrow the general look.
+  - **YouTube Music and SoundCloud go further** than colors. YouTube Music has its own menu (Home, Explore,
+    Library), moods on top of Home, and a full-page player with Up next, Lyrics and Related. SoundCloud has
+    its menus along the top, a Feed, and waveforms you can click to jump around a song. A song's waveform
+    is read from its audio the first time it plays, so it shows a flat line until then.
   - **Color themes:** Pulsar and Midnight built in, plus your own. **Edit colors** to make one, with a
     live preview. Light themes work too.
   - **Get themes:** over 100 color schemes from the Spicetify community (spicetify-themes on GitHub).
