@@ -16,9 +16,9 @@ const months = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocal
 const pad = (x) => String(x).padStart(2, "0");
 
 /** Rows with a cover, a name and a line of your choosing. Click plays from there. */
-const rowsHTML = (key, list, line) => `<ol class="look-rows">${list.map((t, i) => `<li><button data-play="${key}.${i}" aria-label="Play ${esc(t.title)}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(artists(t))}</small></span><i>${line(t)}</i></button></li>`).join("")}</ol>`;
+export const rowsHTML = (key, list, line) => `<ol class="look-rows">${list.map((t, i) => `<li><button data-play="${key}.${i}" aria-label="Play ${esc(t.title)}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(artists(t))}</small></span><i>${line(t)}</i></button></li>`).join("")}</ol>`;
 
-function wire(main, lists) {
+export function wire(main, lists) {
   Object.values(lists).forEach((l) => store.absorb(l));
   main.addEventListener("click", (e) => {
     const b = e.target.closest("[data-play]");
@@ -56,6 +56,7 @@ export async function look(main, arg, alive) {
   main.innerHTML = `<div class="page look">
     <h1 class="page-title">Look back</h1>
     <p class="lede">${plural(d.plays, "play")} since ${at(d.since)}. <a href="#/import">Add another app's history</a> or see <a href="#/apps">what each app gets used for</a>.</p>
+    <div class="look-doors"><a href="#/wrapped/${d.years[0]}"><b>Wrapped ${d.years[0]}</b><small>Your year as a story</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a></div>
     <div class="look-top">
       <div class="stat-card"><span class="stat-name">Streak</span><strong class="stat-big">${n(s.now)}</strong><small>${s.now ? `${s.now === 1 ? "day" : "days in a row"} with music${s.played_today ? "" : ". Play something today to keep it"}` : "Play something today to start one"}</small></div>
       <div class="stat-card"><span class="stat-name">Longest streak</span><strong class="stat-big">${n(s.best)}</strong><small>days in a row${s.best_end ? `, up to ${at(new Date(`${s.best_end}T12:00`) / 1000)}` : ""}</small></div>
@@ -100,7 +101,7 @@ async function timeMachine(main, when, alive) {
   $("[data-pic]", page).addEventListener("click", () => picture({ title: name, big: n(d.minutes), unit: "minutes of music", songs: d.tracks, names: d.artists.map(([a]) => a) }));
 }
 
-async function save(name, tracks) {
+export async function save(name, tracks) {
   const r = await attempt(() => post("/api/past/save", { name, tracks: tracks.map((t) => ({ ...store.clean(t), artists: t.artists })) }));
   if (!r) return;
   if (!r.job) { await store.refreshLibrary(); toast(`Saved ${name}`, { action: "Open it", run: () => (location.hash = `#/playlist/${r.id}`) }); return; }

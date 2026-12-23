@@ -8,6 +8,7 @@ import * as store from "./store.js";
 import * as offline from "./offline.js";
 import * as platforms from "./platforms.js";
 import * as marks from "./marks.js";
+import * as tidy from "./tidy.js";
 
 // ---------- shared view settings (remembered per device) ----------
 const SORTS = [
@@ -79,6 +80,7 @@ export function allItems() {
     { key: "downloads", kind: "special", href: "#/downloads", name: "Downloads", cover: coverHTML(null, { kind: "saved" }), sub: plural(s.downloads ?? 0, "song"), order: -2 },
     ...(s.local ? [{ key: "local", kind: "special", href: "#/local", name: "Local files", cover: coverHTML(null, { kind: "local" }), sub: plural(s.local, "song"), order: -1 }] : []),
     ...(s.marked ? [{ key: "marks", kind: "special", href: "#/tags", name: "Tags and stars", cover: coverHTML(null, { kind: "marks" }), sub: plural(s.marked, "song"), order: -1 }] : []),
+    ...(s.smart ?? []).map((x) => ({ key: `smart:${x.id}`, kind: "smart", id: x.id, href: `#/smart/${x.id}`, name: x.name, cover: coverHTML(null, { kind: "smart" }), sub: "Smart playlist", created: x.made_at })),
     ...(saved.length ? [{ key: "saved", kind: "saved", href: "#/saved", name: "Saved playlists", cover: savedCover(), sub: `${plural(saved.length, "playlist")} from other people`, order: 0 }] : []),
     ...folders.map((f) => ({
       key: `folder:${f.id}`, kind: "folder", id: f.id, href: `#/folder/${f.id}`, name: f.name, cover: folderCover(),
@@ -210,7 +212,8 @@ async function playItem(it, queue = false) {
       return;
     }
     tracks = p?.tracks ?? [];
-  } else if (it.key === "liked") tracks = (await attempt(() => api("/api/likes")))?.tracks ?? [];
+  } else if (it.kind === "smart") tracks = (await attempt(() => api(`/api/smart/${it.id}`)))?.tracks ?? [];
+  else if (it.key === "liked") tracks = (await attempt(() => api("/api/likes")))?.tracks ?? [];
   else if (it.key === "downloads") tracks = (await attempt(() => api("/api/downloads")))?.tracks ?? [];
   if (!tracks.length) return toast("Nothing to play in there yet");
   store.absorb(tracks);
@@ -233,6 +236,10 @@ export function itemMenu(it) {
   const pin = pinItems(it);
   if (it.kind === "special" || it.kind === "saved") {
     return [...(it.kind === "special" && !["local", "marks"].includes(it.key) ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...pin];
+  }
+  if (it.kind === "smart") {
+    return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...pin,
+      { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => tidy.deleteSmart(it.id, it.name) }];
   }
   if (it.kind === "artist") {
     return [
@@ -323,9 +330,11 @@ export function createMenu(anchor, parent = null) {
       if (parent) { await api(`/api/playlists/${id}/folder`, { method: "PUT", body: { folder_id: parent } }); store.refreshLibrary(); }
       location.hash = `#/playlist/${id}`;
     } },
+    { text: "Smart playlist", icon: "i-tune", run: () => tidy.editRules() },
     { text: "Folder", icon: "i-folder", run: () => newFolder(parent) },
     { sep: true },
     { text: "Tags and stars", icon: "i-tag", run: () => (location.hash = "#/tags") },
+    { text: "Tidy up", icon: "i-library", run: () => (location.hash = "#/tidy") },
     { text: "Trash", icon: "i-trash", run: () => (location.hash = "#/trash") },
   ]);
 }

@@ -123,7 +123,7 @@ async def put_settings(body: SettingsIn, request: Request):
         if missing:
             raise HTTPException(400, f"Couldn't find this folder: {missing[0]}")
         st.music_dirs = dirs
-        asyncio.get_running_loop().run_in_executor(None, local.scan, app.db, st.music_dirs)
+        asyncio.get_running_loop().run_in_executor(None, local.scan, app.db, local.folders(st))
 
     if body.audio_quality is not None:
         if body.audio_quality not in FORMATS:

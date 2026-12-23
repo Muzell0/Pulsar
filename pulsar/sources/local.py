@@ -32,6 +32,12 @@ def track_id_for(path: Path) -> str:
     return f"local:{digest}"
 
 
+def folders(settings) -> list[Path]:
+    """Your music folders, and where songs you drop on Pulsar are kept."""
+    dropped = settings.data_dir / "dropped"
+    return [*settings.music_dirs, *([dropped] if dropped.is_dir() else [])]
+
+
 def scan(db: Database, music_dirs: list[Path]) -> dict:
     """Index every audio file under music_dirs. Returns a small report."""
     known = db.local_mtimes()

@@ -204,6 +204,7 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   if (kind === "liked") return `<div class="cover liked ${cls}"><svg><use href="#i-heart"/></svg></div>`;
   if (kind === "surprise") return `<div class="cover surprise ${cls}"><svg><use href="#i-dice"/></svg></div>`;
   if (kind === "saved") return `<div class="cover saved ${cls}"><svg><use href="#i-down"/></svg></div>`;
+  if (kind === "smart") return `<div class="cover marks ${cls}"><svg><use href="#i-tune"/></svg></div>`;
   if (kind === "marks") return `<div class="cover marks ${cls}"><svg><use href="#i-star"/></svg></div>`;
   if (kind === "local") return `<div class="cover local ${cls}"><svg><use href="#i-folder"/></svg></div>`;
   if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(art(u))}" alt="" loading="lazy">`).join("")}</div>`;

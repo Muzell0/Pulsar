@@ -44,6 +44,10 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Look back** (`#/look`, from your stats): what you played on this day in earlier years, a
   calendar of every day, streaks, milestones, when you first and last heard your favorites, and a
   time machine for any month. Any month or week can be saved as a picture or a playlist.
+  - **Wrapped** (`#/wrapped`): any year as a full-screen story, any day you like. Tap to go on, hold to
+    stop, and make a picture of any page.
+  - **When you play what** (`#/when`): your week hour by hour. Tap an hour to hear it.
+  - **Your eras** (`#/eras`): the stretches when you kept coming back to the same artists.
 - **Your old listening history** (Import page): Spotify's extended streaming history, Google
   Takeout and Last.fm, counted once even when two apps saw the same play. **Your apps** then shows
   which one you'd miss least for what it costs, and the songs that are only in one of them.
@@ -53,8 +57,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Record labels:** press Record label on an album to follow the label's new releases (from
   [MusicBrainz](https://musicbrainz.org)).
 - **Made for you** (on Home): up to four **Daily mixes** around your top artists, **On repeat**,
-  **Throwbacks**, a mix for this time of day, and **Fresh finds** (artists you've never played, new every
-  week). They come from what you play in Pulsar, so they show up after some listening.
+  **Throwbacks**, a mix for this time of day, and **Weekly discovery** (30 songs by artists you've
+  never played, new every Monday, and the older weeks stay). They come from what you play in Pulsar, so they show up after some listening.
 - **Search:** songs you already have (liked, downloaded, your files, your playlists) come first and
   work offline, then YouTube Music, all of YouTube and SoundCloud. Paste any YouTube or SoundCloud link.
   Before you type, it shows your recent searches and YouTube Music's moods and genres.
@@ -76,6 +80,15 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Covers:** upload a picture, use a song's cover, or colors with the playlist's name on them.
   - **How it changed over time:** every day a playlist changed, what changed, and a button to bring that
     day back or save it as a new playlist.
+  - **Smart playlists** (**Create**, then **Smart playlist**): set rules, like liked in 2019, played over
+    10 times or not played this month, and it fills itself.
+  - **Tidy up** (`#/tidy`): merge songs you have twice, find a stand-in for songs YouTube took down, and
+    compare two playlists. **Find a better copy** is in a song's menu under About this song.
+  - **When a song won't start,** Pulsar plays the same song from your files, another upload or
+    SoundCloud. The switch is in Tidy up, under Songs that went away.
+  - **Drop songs or folders** from your computer on the window to play them, queue them or add them to
+    the playlist that's open.
+  - **Family tree** (on an artist's page): a map of similar artists to wander, with yours lit up.
   - **Trash:** deleted playlists wait 30 days (**Create**, then **Trash**).
   - **Clean song names:** YouTube's "(Official Video) [4K]" is left out. The full name is still there
     under **Dates**, and Settings turns this off.

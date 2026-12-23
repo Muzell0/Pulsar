@@ -417,3 +417,87 @@ def only_on(playlists: list[tuple[str, list[Track]]]) -> dict[str, dict[str, Tra
             out[next(iter(apps))][k] = songs[k]
     return dict(out)
 
+
+
+# ---- your phases -----------------------------------------------------------------------------
+ERA_PLAYS = 40        # fewer plays than this isn't a phase
+ERA_ALIKE = 0.4       # how much two months have to share to be the same one
+
+
+def _alike(a: Counter, b: Counter) -> float:
+    dot = sum(n * b[k] for k, n in a.items() if k in b)
+    size = (sum(n * n for n in a.values()) * sum(n * n for n in b.values())) ** 0.5
+    return dot / size if size else 0.0
+
+
+def eras(plays: list[Play]) -> list[dict]:
+    """Stretches of months where you played the same kind of artists, newest first.
+    [{start, end, plays, minutes, artists: [(name, share)], one: bool, list: [Play]}]"""
+    months: dict[tuple, list[Play]] = defaultdict(list)
+    for p in plays:
+        d = datetime.fromtimestamp(p.at)
+        months[(d.year, d.month)].append(p)
+    groups: list[tuple[Counter, list[Play], tuple]] = []
+    for key in sorted(months):
+        ps = months[key]
+        who = Counter(p.artist for p in ps)
+        if groups and (key[0] * 12 + key[1]) - (groups[-1][2][0] * 12 + groups[-1][2][1]) <= 2 and (len(ps) < ERA_PLAYS / 2 or _alike(groups[-1][0], who) >= ERA_ALIKE):
+            groups[-1] = (groups[-1][0] + who, groups[-1][1] + ps, key)
+        else:
+            groups.append((who, ps, key))
+    total, overall = len(plays), Counter(p.artist for p in plays)
+    out = []
+    for who, ps, _ in groups:
+        n = len(ps)
+        if n < ERA_PLAYS:
+            continue
+        # the artists that say the most about it: played a lot then, and more than usual
+        told = sorted(((a, c / n) for a, c in who.items() if c >= 5), key=lambda x: -(x[1] ** 2) / (overall[x[0]] / total))[:4]
+        if not told:
+            continue
+        told.sort(key=lambda x: -x[1])
+        out.append({"start": ps[0].at, "end": ps[-1].at, "plays": n, "minutes": round(sum(p.seconds for p in ps) / 60),
+                    "artists": told, "one": told[0][1] >= 0.4, "list": ps})
+    return out[::-1]
+
+
+# ---- the year as a story ---------------------------------------------------------------------
+def wrapped(plays: list[Play], year: int) -> dict | None:
+    """Everything the story of one year needs."""
+    here = between(plays, datetime(year, 1, 1).timestamp(), datetime(year + 1, 1, 1).timestamp())
+    if len(here) < 20:
+        return None
+    first = {}
+    for p in plays:
+        first.setdefault(p.key, p.at)
+    songs, names = top(here, 5)
+    new = [p for p in here if first[p.key] >= here[0].at]
+    find = top(new, 1)[0] if new else []
+    days: dict[date, float] = defaultdict(float)
+    hours, months, minutes = [0] * 24, [0.0] * 12, defaultdict(float)
+    for p in here:
+        d = datetime.fromtimestamp(p.at)
+        days[d.date()] += p.seconds / 60
+        hours[d.hour] += 1
+        months[d.month - 1] += p.seconds / 60
+        minutes[p.artist] += p.seconds / 60
+    big = max(days, key=days.get)
+    late, early = sum(hours[0:5]) + sum(hours[22:]), sum(hours[5:9])
+    n, distinct = len(here), len({p.key for p in here})
+    repeat, fresh = songs[0][1] / n, len({p.key for p in new}) / distinct
+    if late / n > 0.3:
+        kind, why = "The night owl", f"{round(late / n * 100)}% of your music played after 10 at night."
+    elif early / n > 0.3:
+        kind, why = "The early bird", f"{round(early / n * 100)}% of your music played before 9 in the morning."
+    elif repeat > 0.05 and n >= 100:
+        kind, why = "The repeater", f"One song was {round(repeat * 100)}% of everything you played."
+    elif distinct / n > 0.7:
+        kind, why = "The explorer", f"{distinct:,} different songs in {n:,} plays. You rarely press play twice."
+    elif fresh < 0.4:
+        kind, why = "The loyal one", f"{round((1 - fresh) * 100)}% of your songs were old friends from earlier years."
+    else:
+        kind, why = "The collector", f"{len({p.artist for p in here}):,} artists, and room for more."
+    return {"year": year, "plays": n, "minutes": round(sum(p.seconds for p in here) / 60), "songs": distinct, "artists": len({p.artist for p in here}),
+            "top_songs": songs, "top_artists": [(a, c, round(minutes[a])) for a, c in names[:5]], "find": find[0][0] if find else None,
+            "new_songs": len({p.key for p in new}), "big_day": [big.isoformat(), round(days[big])], "hours": hours, "months": [round(m) for m in months],
+            "streak": streaks(here, date(year, 12, 31))["best"], "days": len(days), "kind": kind, "why": why}

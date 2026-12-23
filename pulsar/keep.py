@@ -49,6 +49,19 @@ CREATE TABLE IF NOT EXISTS old_plays (
     PRIMARY KEY (at, key, app)
 );
 CREATE INDEX IF NOT EXISTS old_plays_key ON old_plays(key);
+CREATE TABLE IF NOT EXISTS dead_songs (
+    track_id TEXT PRIMARY KEY,
+    track TEXT NOT NULL,
+    why TEXT NOT NULL,
+    at REAL NOT NULL,
+    kept INTEGER NOT NULL DEFAULT 0   -- you said to leave it alone
+);
+CREATE TABLE IF NOT EXISTS smart_lists (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    rules TEXT NOT NULL,       -- {"all": true, "rules": [[field, op, value]], "sort": "plays", "limit": 100}
+    made_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS keep_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """ + circles.SCHEMA + gigs.SCHEMA
 

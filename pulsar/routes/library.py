@@ -110,6 +110,7 @@ def summary(request: Request):
         "local": db.local_count(),
         "artists": db.followed_artists(),
         "tags": _st(request).songs.tags(),
+        "smart": _st(request).smart.all(),
         "marked": len(_st(request).songs.all()),
     }
 
@@ -130,11 +131,11 @@ class PlaylistFolderIn(BaseModel):
     folder_id: str | None = None
 
 
-PIN_ITEM = re.compile(r"(liked|downloads|local|saved|marks|playlist:[\w-]+|folder:[\w-]+)")
+PIN_ITEM = re.compile(r"(liked|downloads|local|saved|marks|smart:[\w-]+|playlist:[\w-]+|folder:[\w-]+)")
 
 
 class LibraryItemIn(BaseModel):
-    item: str = Field(pattern=r"^(liked|downloads|local|saved|marks|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
+    item: str = Field(pattern=r"^(liked|downloads|local|saved|marks|smart:[\w-]+|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
     pinned: bool = True
 
 

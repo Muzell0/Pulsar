@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from .. import pc
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
 from ..models import Track, source_of
@@ -46,9 +47,19 @@ async def stream(track_id: str, request: Request):
         return FileResponse(saved, media_type=cache_mime(saved))
 
     if track_id.startswith("yt:"):
-        if getattr(app.youtube, "download_mode", False):
-            return await _via_download(request, track_id)
-        return await _proxy_youtube(request, track_id)
+        other = app.tidy.standing.get(track_id)
+        if not other:
+            try:
+                return await _youtube(request, track_id)
+            except HTTPException as e:
+                if e.status_code != 502:
+                    raise
+                t = _known_track(app, track_id)
+                app.tidy.note_dead(track_id, str(e.detail))
+                other = await app.tidy.stand_in(t) if pc.load(app.settings.data_dir).get("stand_in", True) else None
+                if not other:
+                    raise
+        return await _other_copy(request, other)
     if track_id.startswith("sc:") and track_id[3:].isdigit():
         track = _known_track(app, track_id)
         try:
@@ -57,6 +68,29 @@ async def stream(track_id: str, request: Request):
             raise HTTPException(502, str(e))
         return FileResponse(path, media_type=cache_mime(path))
     raise HTTPException(400, "Unknown track source")
+
+
+async def _youtube(request: Request, track_id: str):
+    if getattr(request.app.state.youtube, "download_mode", False):
+        return await _via_download(request, track_id)
+    return await _proxy_youtube(request, track_id)
+
+
+async def _other_copy(request: Request, t: Track):
+    """The same song from somewhere else, under the name of the one that wouldn't start (tidy.py)."""
+    app = request.app.state
+    if t.id.startswith("local:"):
+        path = app.db.local_path(t.id)
+        if not path:
+            raise HTTPException(502, "That file isn't there anymore")
+        return FileResponse(path, media_type=local.mime_for(path))
+    if t.id.startswith("yt:"):
+        return await _youtube(request, t.id)
+    try:
+        path = await app.downloads.ensure(t)
+    except DownloadError as e:
+        raise HTTPException(502, str(e))
+    return FileResponse(path, media_type=cache_mime(path))
 
 
 async def _via_download(request: Request, track_id: str):

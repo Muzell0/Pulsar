@@ -99,7 +99,7 @@ async def library_search(request: Request, q: str = Query(min_length=1, max_leng
 @router.post("/library/rescan")
 async def rescan(request: Request):
     st = _state(request)
-    report = await asyncio.to_thread(local.scan, st.db, st.settings.music_dirs)
+    report = await asyncio.to_thread(local.scan, st.db, local.folders(st.settings))
     return report
 
 

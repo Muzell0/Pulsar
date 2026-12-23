@@ -105,6 +105,55 @@ def time_machine(when: str, request: Request):
             "new": _songs(request, [(x, {}) for x in new[:30]]), "new_count": len(new)}
 
 
+# ---- when, phases, and the year as a story ----
+@router.get("/when")
+def when(request: Request, days: int = Query(0, ge=0, le=20000)):
+    """How much you play in every hour of the week, and what each hour sounds like. days: only the last ones."""
+    plays = _st(request).past.plays()
+    if days:
+        plays = [p for p in plays if p.at >= datetime.now().timestamp() - days * 86400]
+    cells: dict[int, list[past.Play]] = {}
+    for p in plays:
+        d = datetime.fromtimestamp(p.at)
+        cells.setdefault(d.weekday() * 24 + d.hour, []).append(p)
+    parts = {}
+    for name, hours in (("morning", range(5, 12)), ("afternoon", range(12, 17)), ("evening", range(17, 22)), ("night", (22, 23, 0, 1, 2, 3, 4))):
+        for week, days_ in (("week", range(5)), ("weekend", (5, 6))):
+            here = [p for d in days_ for h in hours for p in cells.get(d * 24 + h, [])]
+            parts[f"{week}-{name}"] = {"plays": len(here), "artists": past.top(here, 3)[1][:3]}
+    return {"plays": len(plays), "grid": [len(cells.get(i, [])) for i in range(168)], "parts": parts}
+
+
+@router.get("/when/{cell}")
+def when_cell(cell: int, request: Request, days: int = Query(0, ge=0, le=20000)):
+    """What you play in one hour of the week (0: Monday at midnight)."""
+    since = datetime.now().timestamp() - days * 86400 if days else 0
+    here = [p for p in _st(request).past.plays() if p.at >= since and (lambda d: d.weekday() * 24 + d.hour)(datetime.fromtimestamp(p.at)) == cell]
+    songs, names = past.top(here, 30)
+    return {"plays": len(here), "artists": names[:5], "tracks": _songs(request, [(p, {"plays": n}) for p, n in songs])}
+
+
+@router.get("/eras")
+def eras(request: Request):
+    out = past.eras(_st(request).past.plays())
+    for e in out:
+        songs, _ = past.top(e.pop("list"), 30)
+        e["tracks"] = _songs(request, [(p, {"plays": n}) for p, n in songs])
+    return {"eras": out}
+
+
+@router.get("/wrapped/{year}")
+def wrapped(year: int, request: Request):
+    plays = _st(request).past.plays()
+    if not 1970 <= year <= 9998:
+        raise HTTPException(404)
+    w = past.wrapped(plays, year)
+    if not w:
+        raise HTTPException(404, f"Not enough music in {year} for a story yet")
+    songs = _songs(request, [(p, {"plays": n}) for p, n in w["top_songs"]])
+    return {**w, "top_songs": songs, "find": _songs(request, [(w["find"], {})])[0] if w["find"] else None}
+
+
 class FindIn(BaseModel):
     title: str = Field(max_length=500)
     artist: str = Field(default="", max_length=500)

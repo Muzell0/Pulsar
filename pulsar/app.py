@@ -32,13 +32,15 @@ from .spelling import Spelling
 from .words import Words
 from .past import Past
 from . import pc
+from .smart import Smart
 from .songs import Songs
+from .tidy import Tidy
 from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -161,7 +163,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         )
         background = []
         if scan_on_start:
-            asyncio.get_running_loop().run_in_executor(None, local.scan, db, settings.music_dirs)
+            asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
@@ -186,6 +188,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
     app.state.gigs = Gigs(lambda: app.state.db, settings.data_dir / "gigs")
     app.state.spelling = Spelling(settings.data_dir)
+    app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
+    app.state.tidy = Tidy(lambda: app.state.db, yt, sc, lambda: app.state.http, app.state.past, changed=lambda what: player._broadcast(what))
     app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
@@ -245,6 +249,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(songs_routes.router)
     app.include_router(past_routes.router)
     app.include_router(find.router)
+    app.include_router(tidy_routes.router)
     app.include_router(credits_routes.router)
     app.include_router(pc_routes.router)
     app.include_router(keep_routes.router)

@@ -30,6 +30,7 @@ import * as touch from "./touch.js";
 import * as tune from "./tune.js";
 import * as marks from "./marks.js";
 import * as find from "./find.js";
+import * as tidy from "./tidy.js";
 import * as pc from "./pc.js";
 import * as command from "./command.js";
 import * as car from "./car.js";
@@ -131,6 +132,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "About this song", icon: "i-info", sub: () => [
       { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
+      ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
@@ -405,7 +407,7 @@ async function songFailed() {
     failuresInARow = 0;
     return;
   }
-  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.");
+  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => tidy.copies(t)]] : []);
   setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
 }
 
@@ -872,6 +874,8 @@ function onEvent(msg) {
     if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
+  } else if (msg.type === "stand-in") {
+    toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
   } else if (msg.type === "milestone") {
     toast(`${msg.title}: your ${msg.plays.toLocaleString()}th play`, { action: "Look back", run: () => (location.hash = "#/look") });
   } else if (msg.type === "signin") { // the Sign in here window finished
@@ -969,6 +973,7 @@ async function start() {
   route();
   people.load();
   pc.init();
+  tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });
   api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});
   api("/api/alarm").then((a) => a.ringing && pc.onAlarm({ ringing: true, snooze: a.snooze_minutes })).catch(() => {});
   tour.maybe(!info.used && !store.summary.liked && !store.summary.playlists?.length);

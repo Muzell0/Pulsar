@@ -13,6 +13,8 @@ import * as tune from "./tune.js";
 import * as marks from "./marks.js";
 import * as past from "./past.js";
 import * as find from "./find.js";
+import * as tidy from "./tidy.js";
+import * as story from "./story.js";
 import * as pc from "./pc.js";
 import * as tour from "./tour.js";
 import { cleaning, setCleaning } from "./titles.js";
@@ -49,6 +51,8 @@ export function init(context) {
   you.init({ ctx, TrackList });
   past.init({ ctx, TrackList });
   find.init({ ctx });
+  tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
+  story.init({ ctx });
   people.init(ctx);
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
@@ -517,6 +521,7 @@ const PAGES = {
     main.innerHTML = heroHTML({ kind: "Made for you", title: m.name, coverHtml: coverHTML(covers), desc: m.description, meta: `${plural(m.tracks.length, "song")}, ${totalTime(m.tracks)}` })
       + actionsHTML({ save: true }) + `<div id="list"></div>`;
     new TrackList($("#list"), m.tracks);
+    if (id.startsWith("fresh-finds")) tidy.weeks(main, id, alive);
     wireActions(main, () => m.tracks, { save: () => saveCopy(`${m.name}, ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, m.tracks) });
   },
 
@@ -576,6 +581,7 @@ const PAGES = {
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/timeline">Timeline</a>
+        <a class="ghost small" href="#/tidy">Tidy up</a>
         <a class="ghost small" href="#/import">Import</a>
       </div>
       ${shell().rows ? `<nav class="lib-rows only-phone" aria-label="${esc(shell().words.library)}">${shell().rows.map((r) => (r.chip
@@ -814,6 +820,7 @@ const PAGES = {
         cover,
         older,
         queueAll,
+        { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
         ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(p.origin_url, "Link copied") }] : []),
@@ -827,6 +834,7 @@ const PAGES = {
         older,
         queueAll,
         { sep: true },
+        { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
@@ -899,7 +907,7 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio")
-        .replace(/<\/div>\s*$/, `<button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
+        .replace(/<\/div>\s*$/, `${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
       + `<h2 class="shelf-title" style="margin:4px 26px 12px">Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
@@ -926,6 +934,13 @@ const PAGES = {
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   look: (main, arg, alive) => past.look(main, arg, alive),
   apps: (main, arg, alive) => past.apps(main, arg, alive),
+  tidy: (main, arg, alive) => tidy.tidy(main, arg, alive),
+  compare: (main, arg, alive) => tidy.compare(main, arg, alive),
+  smart: (main, arg, alive) => tidy.smart(main, arg, alive),
+  when: (main, arg, alive) => story.when(main, arg, alive),
+  eras: (main, arg, alive) => story.eras(main, arg, alive),
+  wrapped: (main, arg, alive) => story.wrapped(main, arg, alive),
+  map: (main, arg, alive) => story.map(main, arg, alive, (fn) => { pageCleanup = fn; }),
 
   async import(main, _, alive) {
     main.innerHTML = `<div class="page">
@@ -1800,7 +1815,7 @@ async function runSearch() {
     searchState.libFor = q;
     showLibrary();
   }).catch(() => {});
-  words.searchLines($("#search-words"), q, { TrackList, still: () => seq === searchSeq && !!$("#search-words") });
+  words.searchLines($("#search-words"), q, { TrackList, still: () => seq === searchSeq && !!$("#search-words") }).then(webHeading);
   const data = await attempt(() => api(`/api/search?q=${encodeURIComponent(q)}&kind=${searchState.kind}`));
   if (seq !== searchSeq || !$("#search-web")) return;
   searchState.tracks = store.absorb(data?.tracks ?? []);
@@ -1826,13 +1841,18 @@ function showResults() {
   showWeb();
 }
 
+// The source gets its own heading only when something of yours is showing above it.
+function webHeading() {
+  const head = $("#search-web .shelf-title"), words = $("#search-words");
+  if (head) head.hidden = !searchState.lib.length && !(words?.childElementCount && !words.hidden);
+}
+
 function showLibrary() {
   const sec = $("#search-lib");
   if (!sec) return;
   const hits = searchState.lib;
   sec.hidden = !hits.length;
-  const webHead = $("#search-web .shelf-title");
-  if (webHead) webHead.hidden = !hits.length;
+  webHeading();
   if (!hits.length) { sec.innerHTML = ""; mounted = mounted.filter((m) => m.el.isConnected); return; }
   const more = hits.length > LIB_FIRST;
   sec.innerHTML = `<div class="search-head"><h2 class="shelf-title">In your library</h2>${more
@@ -1845,8 +1865,8 @@ function showLibrary() {
 function showWeb() {
   const sec = $("#search-web");
   if (!sec) return;
-  // The source gets its own heading only when your library is showing above it.
-  sec.innerHTML = `<h2 class="shelf-title"${searchState.lib.length ? "" : " hidden"}>On ${searchSources()}</h2><div></div>`;
+  sec.innerHTML = `<h2 class="shelf-title">On ${searchSources()}</h2><div></div>`;
+  webHeading();
   mounted = mounted.filter((m) => m.el.isConnected);
   new TrackList(sec.lastElementChild, searchState.tracks, {
     onPlay: () => rememberSearch(searchState.q),
