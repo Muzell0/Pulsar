@@ -160,10 +160,18 @@ def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
 
 
 # ---- player ------------------------------------------------------------------
+class PlayedFrom(BaseModel):
+    """The page a list was played from, so Recents can say "2 songs played, Playlist"."""
+    href: str = Field(pattern=r"^#/", max_length=400)
+    title: str = Field(min_length=1, max_length=300)
+    kind: str = Field("", max_length=40)
+
+
 class PlayBody(BaseModel):
     tracks: list[Track] = Field(min_length=1, max_length=20000)
     start: int | None = 0  # None: from the top (a random song when shuffle is on)
     shuffle: bool | None = None  # True/False also turns shuffle on/off (Shuffle play)
+    source: PlayedFrom | None = None
 
 
 class TracksBody(BaseModel):
@@ -238,7 +246,8 @@ async def player_state(request: Request):
 async def play(body: PlayBody, request: Request, client: str | None = Client):
     st = _state(request)
     before = st.player.replace_snapshot(body.tracks)  # so a Play that wiped your queue can be undone
-    _run(st.player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle)
+    _run(st.player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle,
+         source=body.source.model_dump() if body.source else None)
     return {**_ack(request), "undo": st.undo.add(lambda: st.player.unreplace(before)) if before else None}
 
 
@@ -330,6 +339,14 @@ async def sleep(body: SleepBody, request: Request):
     p = _state(request).player
     _run(p.set_sleep, body.minutes, body.end_of_song)
     return {**_ack(request), "sleep": p.sleep_state()}
+
+
+@router.post("/player/private")
+async def private(body: OnBody, request: Request):
+    """Private session: what plays isn't written to your history until it's off (or Pulsar restarts)."""
+    p = _state(request).player
+    p.set_private(body.on)
+    return {**_ack(request), "private": p.private}
 
 
 @router.post("/player/normalize")

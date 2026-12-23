@@ -1,0 +1,125 @@
+/* Apple Music: search and a plain menu down the left, the player across the top, Lyrics and Playing Next beside the page, and a full-page player on the colors of the cover. */
+:root[data-theme="applemusic"] { --bar-h: 60px; }
+:root[data-theme="applemusic"] .lib { background: var(--void); }
+:root[data-theme="applemusic"] .main { background: var(--night); }
+:root[data-theme="applemusic"] .card .cover { border-radius: calc(8px * var(--round)); }
+:root[data-theme="applemusic"] .app .card .cover { box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
+:root[data-theme="applemusic"] .shelf-more { color: var(--beam); }
+:root[data-theme="applemusic"] .pill { background: var(--beam); color: var(--on-beam); }
+:root[data-theme="applemusic"] .app .hero, :root[data-theme="applemusic"] .app .actions { background: none; }
+:root[data-theme="applemusic"] .hero .cover { box-shadow: 0 10px 30px rgba(0, 0, 0, .2); border-radius: calc(10px * var(--round)); }
+:root[data-theme="applemusic"] .hero-kind { display: none; }
+:root[data-theme="applemusic"] .hero h1 { font-size: clamp(26px, calc(2.6vw / var(--zoom)), 38px); letter-spacing: -.02em; }
+:root[data-theme="applemusic"] .hero-meta { color: var(--haze); }
+:root[data-theme="applemusic"] .np .play-btn { background: none; color: #fff; }
+:root[data-theme="applemusic"] .now-open .orb-art { transition: scale calc(.6s * var(--speed)) var(--spring); }
+:root[data-theme="applemusic"] .now-open:not(.is-playing) .orb-art { scale: .82; }
+:root[data-theme="applemusic"] .np-words .lyric { transition: color var(--t3), filter var(--t3), opacity var(--t3); }
+:root[data-theme="applemusic"] .now-open .np-words:not(.plain) .lyric:not(.now) { filter: blur(1.2px); opacity: .55; }
+:root[data-theme="applemusic"] .now-open .np-full:hover .lyric { filter: none !important; }
+@media (min-width: 721px) {
+  :root[data-theme="applemusic"] .app { --lib-d: 250px; }
+  :root[data-theme="applemusic"] .app, :root[data-theme="applemusic"] .app.np-off { grid-template-rows: var(--bar-h) 48px minmax(0, 1fr) 52px; grid-template-areas: "brand bar" "find main" "lib main" "foot main"; }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open), :root[data-theme="applemusic"] .app.queue-open.np-off:not(.now-open) { grid-template-columns: var(--lib-w, var(--lib-d)) minmax(0, 1fr) 330px; grid-template-areas: "brand bar bar" "find main np" "lib main np" "foot main np"; }
+  :root[data-theme="applemusic"] .app .top { display: contents; }
+  :root[data-theme="applemusic"] :is(.top-left, .top-center, .top-right) { background: var(--void); border-right: 1px solid var(--line); }
+  :root[data-theme="applemusic"] .top-left { grid-area: brand; padding: 0 10px; }
+  :root[data-theme="applemusic"] .top-center { grid-area: find; padding: 0 12px; }
+  :root[data-theme="applemusic"] .top-right { grid-area: foot; justify-content: center; align-items: center; border-top: 1px solid var(--line); }
+  :root[data-theme="applemusic"] .top-left .round-btn, :root[data-theme="applemusic"] .top-right .round-btn { background: none; }
+  :root[data-theme="applemusic"] .top-search { height: 34px; padding: 0 8px; border-radius: 8px; background: color-mix(in srgb, var(--star) 7%, transparent); }
+  :root[data-theme="applemusic"] .top-search > svg { width: 16px; height: 16px; }
+  :root[data-theme="applemusic"] .top-search input { font-size: 14px; }
+  :root[data-theme="applemusic"] .top-search-sep { display: none; }
+  :root[data-theme="applemusic"] .top-search-browse { width: 24px; height: 28px; }
+  :root[data-theme="applemusic"] .top-search-browse svg { width: 16px; height: 16px; }
+  :root[data-theme="applemusic"] .lib { border-right: 1px solid var(--line); }
+  :root[data-theme="applemusic"] .side-nav a { font-size: 14px; font-weight: 500; padding: 7px 10px; gap: 10px; }
+  :root[data-theme="applemusic"] .side-nav svg { color: var(--beam); width: 20px; height: 20px; }
+  :root[data-theme="applemusic"] .side-nav a[aria-current="page"] { background: color-mix(in srgb, var(--star) 9%, transparent); }
+  :root[data-theme="applemusic"] .resizer { grid-row: 3; }
+  :root[data-theme="applemusic"] .bar { background: var(--void); border-bottom: 1px solid var(--line); grid-template-columns: auto minmax(0, 1fr) auto; padding: 0 16px; }
+  :root[data-theme="applemusic"] .bar .transport { display: contents; }
+  :root[data-theme="applemusic"] .transport .buttons { order: -1; gap: 8px; }
+  :root[data-theme="applemusic"] .bar .play-btn { background: none; color: var(--star); }
+  :root[data-theme="applemusic"] .bar .play-btn svg { width: 26px; height: 26px; }
+  :root[data-theme="applemusic"] .bar-track { background: var(--night); border: 1px solid var(--line); border-radius: 6px; padding: 0 10px 0 0; height: 48px; width: 100%; max-width: 560px; justify-self: center; position: relative; overflow: hidden; }
+  :root[data-theme="applemusic"] .bar-open { flex: 1; }
+  :root[data-theme="applemusic"] .bar-open img { width: 46px; height: 46px; border-radius: 0; }
+  :root[data-theme="applemusic"] .bar .seek { position: absolute; bottom: -8px; left: 0; right: 0; width: auto; z-index: 6; gap: 0; }
+  :root[data-theme="applemusic"] .bar .seek span { display: none; }
+  :root[data-theme="applemusic"] #seek { --star: var(--beam); margin: 0; }
+  :root[data-theme="applemusic"] .page { padding: 26px clamp(22px, 4cqi, 48px) 48px; }
+  :root[data-theme="applemusic"] .greeting { font-size: 32px; }
+  :root[data-theme="applemusic"] h2.shelf-title { font-size: 19px; margin: 28px 0 12px; }
+  :root[data-theme="applemusic"] .hero { padding: 34px clamp(22px, 4cqi, 48px) 18px; align-items: center; }
+  :root[data-theme="applemusic"] .hero .cover { width: clamp(170px, calc(19vw / var(--zoom)), 260px); }
+  :root[data-theme="applemusic"] .actions { padding-left: clamp(22px, 4cqi, 48px); }
+  :root[data-theme="applemusic"] .actions :is(.big-play, [data-act="shuffle"]) { background: color-mix(in srgb, var(--star) 7%, transparent); color: var(--beam); }
+  :root[data-theme="applemusic"] .row:nth-child(odd) { background: color-mix(in srgb, var(--star) 3.5%, transparent); }
+  :root[data-theme="applemusic"] .row:hover { background: color-mix(in srgb, var(--star) 9%, transparent); }
+  /* the panel beside the page */
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np { display: flex; grid-area: np; background: var(--night); border-left: 1px solid var(--line); }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) :is(.orb, .np-meta, .np-controls, .np-wave) { display: none; }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np-head { position: absolute; right: 8px; top: calc(var(--bar-h) + 10px); padding: 0; z-index: 3; }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np-head b { display: none; }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np-tabs { padding-right: 40px; gap: 16px; font-size: 14px; }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np-words .lyric { font-size: 21px; }
+  /* the full page covers everything and has its own buttons */
+  :root[data-theme="applemusic"] .app.now-open .np { grid-area: 1 / 1 / -1 / -1; z-index: 20; }
+  :root[data-theme="applemusic"] .app.now-open .np-controls { display: block !important; grid-area: 4 / 1; justify-self: center; width: min(100%, calc(100dvh / var(--zoom) - 400px)); min-width: min(100%, 300px); padding-top: 12px; }
+  :root[data-theme="applemusic"] .app.now-open :is(.orb, .np-meta) { width: min(100%, calc(100dvh / var(--zoom) - 400px)); }
+  :root[data-theme="applemusic"] .app.now-open .np-controls .buttons { justify-content: space-between; padding: 8px 0; }
+  :root[data-theme="applemusic"] .app.now-open .np-controls .play-btn { width: 56px; height: 56px; }
+  :root[data-theme="applemusic"] .app.now-open .np-controls .play-btn svg { width: 40px; height: 40px; }
+  :root[data-theme="applemusic"] .app.now-open .np-controls .icon-btn svg { width: 24px; height: 24px; }
+  :root[data-theme="applemusic"] .np-controls .np-extra { display: none; }
+  :root[data-theme="applemusic"] .np-controls .np-vol { display: flex; align-items: center; gap: 10px; color: var(--haze); margin-top: 6px; }
+  :root[data-theme="applemusic"] .device-strip { bottom: 0; }
+  :root[data-theme="applemusic"] .toast, :root[data-theme="applemusic"] .pick-bar { bottom: 24px; }
+}
+/* plain names in the menu, when there's room for names */
+@media (min-width: 1061px) {
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib :is(.lib-chips, .lib-tools) { display: none; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib-head { padding: 6px 14px 4px 20px; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib-title { font-size: 12px; font-weight: 600; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib-title svg { display: none; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .create-btn { background: none; padding: 4px; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .create-btn span { display: none; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib .lib-list { display: block; padding: 0 10px 12px; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib .lib-item { grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 5px 10px; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib .lib-item .cover { display: grid; width: 20px; border-radius: 3px; font-size: 10px; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib .li-name { font-size: 14px; font-weight: 500; }
+  :root[data-theme="applemusic"] .app:not(.lib-mini) .lib .li-sub { display: none; }
+  :root[data-theme="applemusic"] .lib .lib-item[aria-current="page"] .li-name { color: var(--star); }
+}
+@media (min-width: 721px) and (max-width: 1060px) {
+  :root[data-theme="applemusic"] .app, :root[data-theme="applemusic"] .app.np-off { grid-template-areas: "brand bar" "lib top" "lib main" "foot main"; }
+  :root[data-theme="applemusic"] .app .top-center { grid-area: top; border: 0; background: var(--night); padding: 0 22px; }
+  :root[data-theme="applemusic"] .top-left { justify-content: center; }
+  :root[data-theme="applemusic"] .top-left .round-btn { display: none; }
+  :root[data-theme="applemusic"] .top-right { flex-wrap: wrap; }
+  :root[data-theme="applemusic"] .top-right .round-btn:is(#btn-update, .bell-btn) { display: none; }
+  :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np { grid-area: 2 / 2 / -1 / -1; z-index: 8; }
+}
+@media (max-width: 720px) {
+  :root[data-theme="applemusic"] .greeting-row .face { order: 9; }
+  :root[data-theme="applemusic"] .greeting, :root[data-theme="applemusic"] h1.page-title { font-size: 32px; }
+  :root[data-theme="applemusic"] .greeting-row .round-btn { background: none !important; color: var(--beam); }
+  :root[data-theme="applemusic"] .tabs { background: color-mix(in srgb, var(--night) 88%, transparent); border-top: 1px solid var(--line); }
+  :root[data-theme="applemusic"] .tabs a[aria-current="page"] { color: var(--beam); }
+  :root[data-theme="applemusic"] .app .bar { background: color-mix(in srgb, var(--night) 90%, transparent); border-radius: 16px; box-shadow: 0 4px 22px rgba(0, 0, 0, .18); margin-bottom: 8px; }
+  :root[data-theme="applemusic"] .top-search { background: var(--deep); color: var(--star); border-radius: 10px; }
+  :root[data-theme="applemusic"] .top-search > svg, :root[data-theme="applemusic"] .top-search input { color: var(--star); }
+  :root[data-theme="applemusic"] .hero { text-align: center; align-items: center; }
+  :root[data-theme="applemusic"] .hero .cover { width: 68%; }
+  :root[data-theme="applemusic"] .actions { justify-content: center; flex-wrap: wrap; }
+  :root[data-theme="applemusic"] .actions :is(.big-play, [data-act="shuffle"]) { order: -1; flex: 1 1 40%; width: auto; height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: var(--deep); color: var(--beam); font-weight: 600; font-size: 16px; box-shadow: none; }
+  :root[data-theme="applemusic"] .actions :is(.big-play, [data-act="shuffle"]) svg { width: 18px; height: 18px; }
+  :root[data-theme="applemusic"] .actions .act-word { display: inline; }
+  :root[data-theme="applemusic"] .np-controls .buttons.big { order: 0; }
+  :root[data-theme="applemusic"] .np .buttons.big .play-btn svg { width: 46px; height: 46px; }
+  :root[data-theme="applemusic"] .np .buttons.big .icon-btn svg { width: 30px; height: 30px; }
+  :root[data-theme="applemusic"] .np-controls .np-vol:not([hidden]) { display: flex !important; }
+  :root[data-theme="applemusic"] .np-meta .icon-btn { background: rgba(255, 255, 255, .16); border-radius: 50%; width: 34px; height: 34px; }
+}

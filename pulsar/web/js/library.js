@@ -3,7 +3,7 @@
 // sidebar on wide screens and the Library tab on phones.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu } from "./ui.js";
+import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as offline from "./offline.js";
 
@@ -274,7 +274,7 @@ export function itemMenu(it) {
         if (name && name !== it.name && await attempt(() => api(`/api/playlists/${it.id}`, { method: "PATCH", body: { name } }))) store.refreshLibrary();
       } },
     ] : []),
-    ...(it.url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => navigator.clipboard?.writeText(it.url).then(() => toast("Link copied")) }] : []),
+    ...(it.url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(it.url, "Link copied") }] : []),
     ...(it.editable ? [
       { sep: true },
       { text: "Delete playlist", icon: "i-x", run: async () => {

@@ -63,7 +63,7 @@ async def browse_genre(params: str, request: Request):
 def history(request: Request, before: float = 0, limit: int = Query(100, ge=1, le=500)):
     """Everything you've played, newest first. `next` is the `before` for the page after."""
     rows = _st(request).db.history(before or None, limit)
-    tracks = _decorate(request, [t for _, t in rows])
-    for d, (at, _) in zip(tracks, rows):
-        d["played_at"] = at
+    tracks = _decorate(request, [t for _, t, _ in rows])
+    for d, (at, _, source) in zip(tracks, rows):
+        d["played_at"], d["played_from"] = at, source
     return {"tracks": tracks, "next": rows[-1][0] if len(rows) == limit else None}

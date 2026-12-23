@@ -5,8 +5,9 @@ import asyncio
 import functools
 import re
 import time
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from ..cache import DownloadError
@@ -374,6 +375,29 @@ def listening_stats(request: Request, range: str = "month"):
     for d, t in zip(decorated, stats["top_tracks"]):
         d["plays"] = t["plays"]
     return {**stats, "top_tracks": decorated, "range": range if range in STATS_RANGES else "month"}
+
+
+def week_start(back: int = 0) -> float:
+    """Midnight on Monday, this week or some weeks ago, on this PC's clock."""
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    return (today - timedelta(days=today.weekday() + 7 * back)).timestamp()
+
+
+@router.get("/stats/week")
+def week_stats(request: Request, back: int = Query(0, ge=0, le=520)):
+    """One Monday to Sunday: totals, tops, songs you'd never played before, and the minutes of
+    the eight weeks up to it (oldest first)."""
+    db = _st(request).db
+    edges = [week_start(back + n) for n in range(7, -2, -1)]
+    since, until = edges[-2], edges[-1]
+    stats = db.listening_stats(since, 50, until)
+    top = _decorate(request, stats["top_tracks"])
+    for d, t in zip(top, stats["top_tracks"]):
+        d["plays"] = t["plays"]
+    minutes = db.minutes_between(edges)
+    return {**stats, "top_tracks": top, "back": back, "start": since, "end": until,
+            "new_tracks": _decorate(request, db.first_plays(since, until)),
+            "weeks": [{"start": s, "minutes": m} for s, m in zip(edges, minutes)]}
 
 
 @router.get("/home")

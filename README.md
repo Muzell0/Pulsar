@@ -15,15 +15,19 @@ the right, the player bar at the bottom. On a phone it's tabs with a mini player
 at the top right (on Home on a phone) makes it look like another music app instead.
 
 - **Home:** your pins, Recently played, YouTube Music's shelves, **New from artists you follow**, and
-  **Your stats** (top artists and songs for 4 weeks, 6 months or all time). Shelves have arrows that
-  scroll a screenful at a time.
+  your listening stats. Shelves have arrows that scroll a screenful at a time.
+- **Listening stats:** each week's minutes, top song, top artist and songs that were new to you, next to
+  the weeks before it, plus 4 weeks, 6 months and all time. Share a week as text.
+- **Recents:** what you played, by day and by the playlist or album you played it from.
+- **Private session** (Settings > Playback): what you play isn't added to Recents or your stats.
+- **On a phone,** your picture on Home opens your stats, Recents, new releases, downloads, settings and
+  your devices (tap one to move the music there), and Settings opens one part at a time.
 - **Made for you** (on Home): up to four **Daily mixes** around your top artists, **On repeat**,
   **Throwbacks**, a mix for this time of day, and **Fresh finds** (artists you've never played, new every
   week). They come from what you play in Pulsar, so they show up after some listening.
 - **Search:** songs you already have (liked, downloaded, your files, your playlists) come first and
   work offline, then YouTube Music, all of YouTube and SoundCloud. Paste any YouTube or SoundCloud link.
   Before you type, it shows your recent searches and YouTube Music's moods and genres.
-- **Recently played > Show all:** everything you've played, by day.
 - **Your Library**
   - **Playlists and folders:** pins you can drag into order, folders inside folders, Move to folder,
     filters like Spotify mobile (Playlists, Folders, Downloaded, Artists), five sorts, and list,
@@ -94,10 +98,12 @@ at the top right (on Home on a phone) makes it look like another music app inste
     top, YouTube Music puts the controls on the left, and it and Pandora have thumbs (thumbs down skips
     the song and keeps it out of radio). Pulsar isn't made by or connected to any of these companies; the
     designs only borrow the general look.
-  - **YouTube Music and SoundCloud go further** than colors. YouTube Music has its own menu (Home, Explore,
-    Library), moods on top of Home, and a full-page player with Up next, Lyrics and Related. SoundCloud has
-    its menus along the top, a Feed, and waveforms you can click to jump around a song. A song's waveform
-    is read from its audio the first time it plays, so it shows a flat line until then.
+  - **Each one has its own layout** on a computer and on a phone. YouTube Music has Explore, moods and a
+    full-page player with Up next, Lyrics and Related. SoundCloud has its menus along the top, a Feed, and
+    waveforms you can click to jump around a song (read from its audio the first time it plays, so it's a
+    flat line until then). Pandora and Amazon Music have their menus along the top and no sidebar, Apple
+    Music has lyrics beside the page, TIDAL is black and square, and Deezer starts with **Flow**, one
+    button that keeps playing your music.
   - **Color themes:** Pulsar and Midnight built in, plus your own. **Edit colors** to make one, with a
     live preview. Light themes work too.
   - **Get themes:** over 100 color schemes from the Spicetify community (spicetify-themes on GitHub).

@@ -1,0 +1,28 @@
+/* Spotify is what the rest of the app is built like (styles.css). Here: its phone app. */
+/* saved is a check in a circle, not saved is a plus */
+:root[data-theme="spotify"] :is(#bar-like, #np-like) svg { display: none; }
+:root[data-theme="spotify"] :is(#bar-like, #np-like)::before { content: ""; width: 22px; height: 22px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13.500v9M7.500 12h9' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat; }
+:root[data-theme="spotify"] :is(#bar-like, #np-like)[aria-pressed="true"]::before { background: var(--beam); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-1.300-5.300 6.700-6.700-1.500-1.500-5.200 5.200-2.600-2.600L6.600 12.600Z'/%3E%3C/svg%3E"); }
+@media (max-width: 720px) {
+  :root[data-theme="spotify"] .greeting-row { position: sticky; top: 0; z-index: 4; margin: -16px -14px 8px; padding: 12px 14px 10px; background: var(--night); }
+  :root[data-theme="spotify"] .greeting-row .round-btn { background: none !important; }
+  :root[data-theme="spotify"] .tabs a { flex: 1; }
+  :root[data-theme="spotify"] .hero { align-items: stretch; padding-bottom: 8px; }
+  :root[data-theme="spotify"] .hero h1 { font-size: 24px; }
+  :root[data-theme="spotify"] .hero-kind { display: none; }
+  :root[data-theme="spotify"] .actions { gap: 10px; }
+  :root[data-theme="spotify"] .actions .big-play { order: 9; margin-left: auto; }
+  :root[data-theme="spotify"] .actions [data-act="shuffle"] { order: 8; position: static; }
+  :root[data-theme="spotify"] .np-lyrics { border-radius: calc(12px * var(--round)); padding: 18px; }
+  :root[data-theme="spotify"] .np-lines p { font-size: 22px; }
+  :root[data-theme="spotify"] .greeting-row .round-btn { display: none !important; }
+  :root[data-theme="spotify"] .bar-device { display: grid !important; }
+  :root[data-theme="spotify"] .account { background: #1f1f1f; }
+  :root[data-theme="spotify"] .account-head { margin: 10px 8px; padding: 10px; border: 0; border-radius: 8px; background: #2a2a2a; }
+  :root[data-theme="spotify"] .account-head .icon-btn { display: none; }
+  :root[data-theme="spotify"] .account nav > div { padding: 0; }
+  :root[data-theme="spotify"] .updates-page .grid-cards { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  :root[data-theme="spotify"] .updates-page .grid-cards .card { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 14px; align-content: center; padding: 0; }
+  :root[data-theme="spotify"] .updates-page .grid-cards .card > :first-child { grid-row: 1 / 4; }
+  :root[data-theme="spotify"] .week-line em { color: #8fd3ff; }
+}

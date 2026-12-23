@@ -66,7 +66,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     loudness_box: list = []  # filled in below, once the app (and its web client) exists
 
     def track_started(t):
-        db.add_history(t)
+        if not player.private:
+            db.add_history(t, player.played_from(t))
         if loudness_box:
             loudness_box[0].request(t.id)
 

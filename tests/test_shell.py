@@ -12,6 +12,7 @@ from tests.test_loudness import needs_ffmpeg, wait_for
 
 WEB = Path(__file__).resolve().parents[1] / "pulsar" / "web"
 ID = "yt:aaaaaaaaaaa"
+DESIGNS = ["amazon", "applemusic", "deezer", "pandora", "soundcloud", "spotify", "tidal", "ytmusic"]
 
 
 # ---- waveforms -----------------------------------------------------------------------
@@ -77,14 +78,14 @@ def test_every_design_file_is_loaded_and_saved_for_offline():
     index, sw = (WEB / "index.html").read_text(), (WEB / "sw.js").read_text()
     shells = set(re.findall(r"^  (\w+): \{$", (WEB / "js/shell.js").read_text(), re.M))
     files = {f.stem for f in (WEB / "designs").glob("*.css")}
-    assert shells == files == {"ytmusic", "soundcloud"}
+    assert shells == files == set(DESIGNS)
     for f in files:
         assert f'href="designs/{f}.css"' in index and f'"designs/{f}.css"' in sw
-    for js in ("shell", "nowpage", "wave"):
+    for js in ("shell", "nowpage", "wave", "account", "you"):
         assert f'"js/{js}.js"' in sw
 
 
-@pytest.mark.parametrize("design", ["ytmusic", "soundcloud"])
+@pytest.mark.parametrize("design", DESIGNS)
 def test_a_design_file_only_touches_its_own_design(design):
     css = re.sub(r"/\*.*?\*/", "", (WEB / f"designs/{design}.css").read_text(), flags=re.S)
     css = re.sub(r"@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
@@ -99,7 +100,7 @@ def test_a_design_file_only_touches_its_own_design(design):
 
 def test_every_icon_exists():
     index = (WEB / "index.html").read_text()
-    for js in ("shell", "nowpage", "views"):
+    for js in ("shell", "nowpage", "views", "account", "you"):
         for icon in re.findall(r"""["#](i-[a-z-]+)["']""", (WEB / f"js/{js}.js").read_text()):
             assert f'id="{icon}"' in index, icon
 
@@ -110,3 +111,14 @@ def test_every_script_is_a_working_module():
     for f in sorted((WEB / "js").glob("*.js")):
         r = subprocess.run(["node", "--input-type=module", "--check"], input=f.read_text("utf-8"), capture_output=True, text=True, encoding="utf-8")
         assert r.returncode == 0, f"{f.name}: {r.stderr}"
+
+
+def test_every_settings_block_has_a_place_on_a_phone():
+    """The phone shows Settings one part at a time: a block in no part could never be opened there."""
+    you = (WEB / "js/you.js").read_text("utf-8")
+    listed = set(re.findall(r'"#([a-z-]+-block)"', you))
+    page = "".join((WEB / f"js/{f}.js").read_text("utf-8") for f in ("syncui", "offline"))
+    views = (WEB / "js/views.js").read_text("utf-8")
+    page += views[views.index("PAGES.settings = "):]
+    blocks = re.findall(r'<section class="block"(?: id="([a-z-]+)")?', page)
+    assert set(filter(None, blocks)) == listed

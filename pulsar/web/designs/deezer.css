@@ -1,0 +1,54 @@
+/* Deezer: Flow first, very round, favorites with a heart, and a player with its buttons on the left and the song in the middle. */
+:root[data-theme="deezer"] { --bar-h: 80px; --top-h: 68px; }
+:root[data-theme="deezer"] .app .card .cover { border-radius: calc(8px * var(--round)); }
+:root[data-theme="deezer"] .pill { background: var(--beam); color: var(--on-beam); }
+:root[data-theme="deezer"] .app .actions { background: none; }
+@media (min-width: 721px) {
+  :root[data-theme="deezer"] .app { --lib-d: 236px; grid-template-areas: "lib top" "lib main" "bar bar"; }
+  :root[data-theme="deezer"] .app.np-off { grid-template-areas: "lib top" "lib main" "bar bar"; }
+  :root[data-theme="deezer"] .resizer { grid-row: 1 / 3; }
+  :root[data-theme="deezer"] .lib { border-right: 1px solid var(--line); background: var(--void); padding-top: 6px; }
+  :root[data-theme="deezer"] .app .top { grid-template-columns: minmax(0, 1fr) auto auto; padding: 0 24px; border-bottom: 1px solid var(--line); }
+  :root[data-theme="deezer"] .top-center { order: -1; }
+  :root[data-theme="deezer"] .top-search { background: none; border-color: transparent; }
+  :root[data-theme="deezer"] .top-left .logo { display: none; }
+  :root[data-theme="deezer"] .round-btn { background: none; }
+  :root[data-theme="deezer"] .side-nav a { font-size: 16px; font-weight: 700; }
+  :root[data-theme="deezer"] .side-nav a[aria-current="page"] { color: var(--beam); background: none; }
+  :root[data-theme="deezer"] .page { padding: 24px clamp(24px, 4cqi, 60px) 48px; }
+  :root[data-theme="deezer"] .greeting, :root[data-theme="deezer"] .tiles { display: none; }
+  :root[data-theme="deezer"] .bar { border-top: 1px solid var(--line); padding: 0 20px; background: var(--night); grid-template-columns: auto minmax(0, 1fr) auto; gap: 28px; }
+  :root[data-theme="deezer"] .bar .transport { display: contents; }
+  :root[data-theme="deezer"] .transport .buttons { grid-area: 1 / 1; gap: 10px; }
+  :root[data-theme="deezer"] .bar .play-btn { width: 44px; height: 44px; }
+  :root[data-theme="deezer"] .bar-track { grid-area: 1 / 2; padding-bottom: 14px; }
+  :root[data-theme="deezer"] .bar-open { flex: 1; }
+  :root[data-theme="deezer"] .bar-open img { width: 44px; height: 44px; }
+  :root[data-theme="deezer"] .bar .seek { grid-area: 1 / 2; align-self: end; margin-bottom: 4px; padding-left: 56px; }
+  :root[data-theme="deezer"] .bar .seek span { width: auto; }
+  :root[data-theme="deezer"] #seek { --star: var(--beam); }
+  :root[data-theme="deezer"] .bar-side { grid-area: 1 / 3; }
+  :root[data-theme="deezer"] .actions .big-play { background: var(--beam); color: #fff; }
+  :root[data-theme="deezer"] .actions [data-act="shuffle"] { background: var(--deep); color: var(--star); }
+  :root[data-theme="deezer"] .actions :is(.big-play, [data-act="shuffle"]) { border-radius: 999px; }
+}
+@media (min-width: 1061px) {
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib :is(.lib-chips, .lib-tools) { display: none; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib-head { padding: 12px 14px 6px 22px; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib-title { font-size: 14px; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib-title svg { display: none; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .create-btn { background: none; padding: 4px; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .create-btn span { display: none; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib .lib-list { display: block; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib .lib-item { grid-template-columns: 32px minmax(0, 1fr); padding: 6px 22px; background: none; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib .lib-item .cover { display: grid; width: 32px; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib .li-name { font-size: 14px; }
+  :root[data-theme="deezer"] .app:not(.lib-mini) .lib .li-sub { display: none; }
+}
+@media (max-width: 720px) {
+  :root[data-theme="deezer"] .greeting { font-size: 26px; }
+  :root[data-theme="deezer"] .greeting-row .round-btn { background: none !important; }
+  :root[data-theme="deezer"] .tabs a[aria-current="page"] { color: var(--beam); }
+  :root[data-theme="deezer"] .app .bar { background: var(--deep); border-radius: 18px; margin-bottom: 6px; }
+  :root[data-theme="deezer"] .actions .big-play { order: 9; margin-left: auto; }
+}

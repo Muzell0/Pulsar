@@ -76,6 +76,9 @@ class Player:
         self._auto_asked: tuple | None = None   # the queue end autoplay was last asked about
         self.on_autoplay: Callable[[int], None] | None = None  # find songs, then extend_auto(...)
         self.on_smart: Callable[[int], None] | None = None     # find songs, then mix_in(...)
+        # What the queue was played from (a playlist, an album...) and which songs came with it.
+        self._source: tuple[dict, frozenset[str]] | None = None
+        self.private: bool = False  # private session: nothing is written to the history
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
@@ -123,6 +126,7 @@ class Player:
             "crossfade": self.crossfade,
             "normalize": self.normalize,
             "autoplay": self.autoplay,
+            "private": self.private,
             "smart_shuffle": self.smart and self.shuffle,
             "auto_next": self.auto_next(),
             "output": {"id": out.id, "name": out.name} if out else None,
@@ -205,7 +209,7 @@ class Player:
 
     # ---- queue commands ----------------------------------------------------
     def play(self, tracks: list[Track], start: int | None = 0, requester: str | None = None,
-             shuffle: bool | None = None) -> None:
+             shuffle: bool | None = None, source: dict | None = None) -> None:
         """Replace the queue with `tracks` and start at `start`.
 
         start=None means "from the top", which with shuffle on is a random song.
@@ -229,6 +233,7 @@ class Player:
         self._keys = [float(j) for j in order]
         self._play_gen += 1
         self._suggested = {}
+        self._source = (source, frozenset(t.id for t in tracks)) if source else None
         self._ensure_output(requester)
         self._start(start)
         self._ask_smart()
@@ -242,7 +247,7 @@ class Player:
             return None  # the same list again (another song in the same album or playlist)
         return {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
                 "suggested": dict(self._suggested), "position": self.live_position(), "playing": self.playing,
-                "replaced_by": frozenset(t.id for t in new_tracks)}
+                "source": self._source, "replaced_by": frozenset(t.id for t in new_tracks)}
 
     def unreplace(self, undo: dict) -> None:
         """Undo a Play that replaced the queue: the old queue comes back, at the same spot.
@@ -252,6 +257,7 @@ class Player:
             raise ValueError("Something else started playing since, so the old queue can't come back")
         self.queue, self._keys, self.index = list(undo["queue"]), list(undo["keys"]), undo["index"]
         self._suggested = dict(undo.get("suggested") or {})
+        self._source = undo.get("source")
         self._play_gen += 1
         self.position, self.position_at = float(undo["position"]), time.time()
         self.playing = bool(undo["playing"]) and self.output is not None
@@ -406,6 +412,15 @@ class Player:
         self._announce_upcoming()
 
     # ---- songs Pulsar adds by itself: autoplay and smart shuffle ----------------------
+    def set_private(self, on: bool) -> None:
+        if on != self.private:
+            self.private = on
+            self._changed()
+
+    def played_from(self, track: Track) -> dict | None:
+        """The playlist or album this song came from. None for songs added to the queue some other way."""
+        return self._source[0] if self._source and track.id in self._source[1] else None
+
     def set_autoplay(self, on: bool) -> None:
         """Keep going with similar songs when the queue runs out."""
         on = bool(on)

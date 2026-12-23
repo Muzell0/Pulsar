@@ -5,6 +5,7 @@ runs in a worker thread) without any locking gymnastics.
 """
 from __future__ import annotations
 
+import bisect
 import json
 import re
 import sqlite3
@@ -271,6 +272,13 @@ class Database:
             except sqlite3.OperationalError:
                 pass
             c.execute("PRAGMA user_version = 6")
+        if version < 7:
+            # 0.16: what each song was played from (a playlist, an album...), as JSON, for Recents.
+            try:
+                c.execute("ALTER TABLE history ADD COLUMN source TEXT")
+            except sqlite3.OperationalError:
+                pass
+            c.execute("PRAGMA user_version = 7")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -406,11 +414,12 @@ class Database:
             return {r["id"] for r in c.execute("SELECT id FROM likes")}
 
     # ---- history -----------------------------------------------------------
-    def add_history(self, track: Track) -> None:
+    def add_history(self, track: Track, source: dict | None = None) -> None:
+        """source: the playlist, album... it was played from ({"href", "title", "kind"})."""
         with self.conn() as c:
             c.execute(
-                "INSERT INTO history (id, track, played_at) VALUES (?, ?, ?)",
-                (track.id, track.model_dump_json(), time.time()),
+                "INSERT INTO history (id, track, played_at, source) VALUES (?, ?, ?, ?)",
+                (track.id, track.model_dump_json(), time.time(), json.dumps(source) if source else None),
             )
 
     def recent(self, limit: int = 50) -> list[Track]:
@@ -431,14 +440,30 @@ class Database:
             rows = c.execute("SELECT track, played_at FROM history WHERE played_at >= ? ORDER BY played_at", (since,)).fetchall()
         return [(r["played_at"], Track.model_validate_json(r["track"])) for r in rows]
 
-    def history(self, before: float | None = None, limit: int = 100) -> list[tuple[float, Track]]:
-        """One page of what you've played, newest first, every play listed."""
+    def history(self, before: float | None = None, limit: int = 100) -> list[tuple[float, Track, dict | None]]:
+        """One page of what you've played, newest first, every play listed with what it was played from."""
         with self.conn() as c:
-            rows = c.execute("SELECT track, played_at FROM history WHERE played_at < ? ORDER BY played_at DESC LIMIT ?",
+            rows = c.execute("SELECT track, played_at, source FROM history WHERE played_at < ? ORDER BY played_at DESC LIMIT ?",
                              (before if before is not None else 1e12, limit)).fetchall()
-        return [(r["played_at"], Track.model_validate_json(r["track"])) for r in rows]
+        return [(r["played_at"], Track.model_validate_json(r["track"]), json.loads(r["source"]) if r["source"] else None)
+                for r in rows]
 
-    def listening_stats(self, since: float = 0, top: int = 25) -> dict:
+    def minutes_between(self, times: list[float]) -> list[int]:
+        """Minutes listened in each stretch between these times (counted like listening_stats)."""
+        seconds = [0.0] * (len(times) - 1)
+        with self.conn() as c:
+            for r in c.execute("SELECT track, played_at FROM history WHERE played_at >= ? AND played_at < ?", (times[0], times[-1])):
+                seconds[bisect.bisect_right(times, r["played_at"]) - 1] += min(json.loads(r["track"]).get("duration") or 0, 900)
+        return [round(s / 60) for s in seconds]
+
+    def first_plays(self, since: float, until: float, limit: int = 50) -> list[Track]:
+        """Songs you played for the first time in this stretch, newest first."""
+        with self.conn() as c:
+            rows = c.execute("""SELECT track, MIN(played_at) AS first FROM history GROUP BY id
+                                HAVING first >= ? AND first < ? ORDER BY first DESC LIMIT ?""", (since, until, limit)).fetchall()
+        return [Track.model_validate_json(r["track"]) for r in rows]
+
+    def listening_stats(self, since: float = 0, top: int = 25, until: float = 1e12) -> dict:
         """What you played since `since` (a Unix time, 0 for always): totals, top songs, top artists.
 
         History notes when a song starts, not how long it played, so minutes count each play as
@@ -446,7 +471,7 @@ class Database:
         """
         with self.conn() as c:
             rows = c.execute(
-                "SELECT id, track FROM history WHERE played_at >= ? ORDER BY rowid", (since,)
+                "SELECT id, track FROM history WHERE played_at >= ? AND played_at < ? ORDER BY rowid", (since, until)
             ).fetchall()
         plays: dict[str, int] = {}
         tracks: dict[str, Track] = {}
