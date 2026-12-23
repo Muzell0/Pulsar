@@ -35,6 +35,7 @@ import { credits } from "./credits.js";
 import "./dress.js";
 import * as connect from "./connect.js";
 import "./window.js";
+import * as around from "./around.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
@@ -927,6 +928,8 @@ function onEvent(msg) {
     video.follow(state);
   } else if (msg.type === "incoming") {
     platforms.onIncoming(msg);
+  } else if (msg.type === "speaker") {
+    around.onSpeaker(msg);
   } else if (msg.type === "podcasts") {
     spoken.onEvent(msg);
   } else if (msg.type === "releases") {

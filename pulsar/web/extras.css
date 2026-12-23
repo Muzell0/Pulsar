@@ -791,3 +791,12 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .howto a { color: var(--star); text-decoration: underline; text-underline-offset: 3px; }
 #claude-block .chips { margin-bottom: 14px; }
 #claude-block textarea { display: block; width: 100%; max-width: 640px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--deep); color: var(--star); font: 14px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+
+/* ---------- TVs, speakers and lights ---------- */
+.connect-row span small { display: block; font-size: 12px; color: var(--haze); font-weight: 400; }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--star); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.light-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.light-row small { display: block; color: var(--haze); }
+#lights-body .chips { margin: 12px 0; }
+.light-bright { display: flex; align-items: center; gap: 14px; max-width: 420px; margin: 14px 0; }
+.light-bright input { flex: 1; }

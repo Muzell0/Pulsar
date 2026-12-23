@@ -1,0 +1,65 @@
+/* Pulsar on a TV (tv.html, js/tv.js). Sizes follow the width of the screen; no brand-new CSS, for old TV browsers. */
+@font-face { font-family: Figtree; src: url(fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #0a0a0d; color: #fff; font: 500 1.7vw Figtree, system-ui, sans-serif; }
+button { font: inherit; font-weight: 700; color: inherit; border: 0; cursor: pointer; }
+#bg { position: fixed; top: -15%; right: -15%; bottom: -15%; left: -15%; background: center / cover no-repeat; filter: blur(70px) saturate(1.4) brightness(.38); transition: background-image 1.2s; }
+#app { position: relative; height: 100%; padding: 3.4vw 5vw; display: flex; flex-direction: column; }
+nav { display: flex; flex: none; margin-bottom: 2vw; }
+nav button { padding: .7vw 1.8vw; margin-right: 1vw; border-radius: 9vw; background: transparent; color: rgba(255, 255, 255, .72); }
+nav button.on { color: #fff; background: rgba(255, 255, 255, .14); }
+.focus { outline: none; box-shadow: 0 0 0 .35vw #fff; }
+nav .focus, .buttons .focus, .pad .focus { background: #fff !important; color: #000 !important; box-shadow: 0 .6vw 2vw rgba(0, 0, 0, .4); }
+.cover { position: relative; overflow: hidden; border-radius: .7vw; background: linear-gradient(135deg, #5b3df5, #b9d8c8); }
+.cover::before { content: ""; display: block; padding-top: 100%; }
+.cover img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover svg { position: absolute; top: 30%; left: 30%; width: 40%; }
+.cover.four img { width: 50%; height: 50%; }
+.cover.four img:nth-child(2n) { left: 50%; }
+.cover.four img:nth-child(n + 3) { top: 50%; }
+.song { flex: 1; min-height: 0; display: flex; align-items: center; }
+.song > .cover { flex: none; width: 35vw; margin-right: 5vw; border-radius: 1.2vw; box-shadow: 0 2vw 6vw rgba(0, 0, 0, .55); }
+.words { flex: 1; min-width: 0; }
+.words h1 { font-size: 4vw; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; max-height: 2.2em; overflow: hidden; }
+.words h2 { font-size: 2.2vw; font-weight: 500; opacity: .8; margin-top: .6vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line { min-height: 2.7em; margin: 2vw 0; font-size: 2.3vw; line-height: 1.3; font-weight: 700; max-height: 2.7em; overflow: hidden; }
+.bar { height: .5vw; border-radius: 1vw; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 1vw; }
+.times { display: flex; justify-content: space-between; margin-top: .7vw; font-size: 1.4vw; opacity: .75; }
+.buttons { display: flex; align-items: center; flex-wrap: wrap; margin-top: 1.4vw; }
+.buttons button { margin: 0 1.2vw 1vw 0; padding: 0 1.8vw; height: 4.6vw; border-radius: 9vw; background: rgba(255, 255, 255, .15); font-size: 1.5vw; }
+.buttons .prev, .buttons .next, .buttons .play { position: relative; width: 4.6vw; padding: 0; }
+.buttons .play { width: 5.6vw; height: 5.6vw; background: rgba(255, 255, 255, .92); color: #000; }
+.play::before, .prev::before, .next::before { content: ""; position: absolute; top: 50%; left: 50%; border-style: solid; border-color: transparent transparent transparent currentColor; border-width: 1.15vw 0 1.15vw 1.8vw; transform: translate(-38%, -50%); }
+.play.pause::before { width: 1.7vw; height: 2vw; border-style: solid; border-color: currentColor; border-width: 0 .55vw; transform: translate(-50%, -50%); }
+.next::before, .prev::before { border-width: .85vw 0 .85vw 1.3vw; transform: translate(-60%, -50%); }
+.next::after, .prev::after { content: ""; position: absolute; top: 50%; left: 50%; width: .3vw; height: 1.7vw; background: currentColor; transform: translate(170%, -50%); }
+.buttons .prev { transform: scaleX(-1); }
+.buttons .like.on { color: #1ed760; }
+.page { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 0 -5vw; }
+.page h2 { font-size: 2.2vw; font-weight: 800; margin: 0 5vw 1vw; }
+.shelf { position: relative; display: flex; overflow: hidden; padding: .8vw 5vw 2.4vw; }
+.card { flex: none; width: 15vw; margin-right: 1.8vw; border-radius: 1vw; padding: 1vw; cursor: pointer; }
+.card.focus { background: rgba(255, 255, 255, .16); }
+.card b, .card span, .row b, .row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card b { margin-top: .8vw; font-size: 1.5vw; }
+.card span, .row span { font-size: 1.25vw; opacity: .72; margin-top: .2vw; }
+.list { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: .5vw; }
+.row { display: flex; align-items: center; padding: .8vw 1.2vw; border-radius: .9vw; cursor: pointer; }
+.row .cover { flex: none; width: 4.4vw; border-radius: .4vw; margin-right: 1.4vw; }
+.row > div:nth-child(2) { flex: 1; min-width: 0; }
+.row.on b { color: #1ed760; }
+.row.focus { background: rgba(255, 255, 255, .16); }
+.row i { font-style: normal; opacity: .7; margin-left: 2vw; }
+.empty, #app.pair { justify-content: center; align-items: center; text-align: center; }
+.empty { margin: auto; }
+.empty p, .pair > p { opacity: .78; margin: 1vw 0 2vw; max-width: 46vw; line-height: 1.4; }
+.empty h1, .pair h1 { font-size: 3.6vw; font-weight: 800; }
+.digits { display: flex; margin-bottom: 2vw; }
+.digits span { width: 4.6vw; height: 5.8vw; margin: 0 .5vw; border-radius: .8vw; background: rgba(255, 255, 255, .13); font-size: 3.2vw; font-weight: 800; line-height: 5.8vw; }
+.pad { width: 26vw; display: flex; flex-wrap: wrap; justify-content: center; }
+.pad button { width: 7.4vw; height: 4.8vw; margin: .5vw; border-radius: .9vw; background: rgba(255, 255, 255, .13); font-size: 2vw; }
+.pad .wide { font-size: 1.4vw; }
+#msg { position: fixed; bottom: 4vw; left: 50%; transform: translate(-50%, 2vw); padding: 1.1vw 2.2vw; border-radius: 9vw; background: #fff; color: #000; font-weight: 700; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; }
+#msg.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { #bg, #msg { transition: none; } }

@@ -46,6 +46,7 @@ import * as you from "./you.js";
 import * as people from "./people.js";
 import * as words from "./words.js";
 import * as creditsUI from "./credits.js";
+import * as around from "./around.js";
 import * as platforms from "./platforms.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
@@ -1186,6 +1187,7 @@ PAGES.settings = async function settings(main, arg, alive) {
         </div>
       </div>` : ""}
     </section>
+    ${around.settingsHTML(st)}
     <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
     <section class="block" id="scrobble-block"><h2>Last.fm and ListenBrainz</h2><div id="scrobble-body"></div></section>
     <section class="block" id="discord-block" hidden><h2>Discord</h2><div id="discord-body"></div></section>
@@ -1303,6 +1305,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   tune.wireSound(main);
   $("#tune-radio", main)?.addEventListener("click", mood.tuneRadio);
   renderAlarm(alive);
+  around.wireSettings(main, st, alive);
   pc.wireTrouble();
   pc.drawBackups();
   pc.drawPc();

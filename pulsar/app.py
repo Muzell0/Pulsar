@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -30,8 +30,10 @@ from .health import Health
 from .books import Books
 from .guests import Party
 from .incoming import Incoming
+from .lights import Lights
 from .helpers import Helpers
 from .gigs import Gigs
+from .speakers import Speakers
 from .spelling import Spelling
 from .words import Words
 from .past import Past
@@ -49,7 +51,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -191,15 +193,17 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.incoming)]
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.incoming, app.state.lights)]
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
+        await app.state.speakers.close()
         app.state.people.stop()
         app.state.focus.stop(tell=False)
         app.state.discord.set(False, "")
         for task in background:
             task.cancel()
+        await app.state.lights.put_back()
         await app.state.http.aclose()
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
@@ -222,6 +226,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.tidy = Tidy(lambda: app.state.db, yt, sc, lambda: app.state.http, app.state.past, changed=lambda what: player._broadcast(what))
     app.state.incoming = Incoming(settings.data_dir, lambda: app.state.db, on_new=lambda tracks, name: app.state.loop.call_soon_threadsafe(
         player._broadcast, {"type": "incoming", "count": len(tracks), "title": tracks[0].title, "artist": tracks[0].artist_line, "album": tracks[0].album}))
+    app.state.speakers = Speakers(app.state)
+    app.state.lights = Lights(app.state)
     app.state.books = Books(lambda: app.state.db)
     downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
@@ -265,7 +271,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     async def require_token(request: Request, call_next):
         from_this_pc = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
         # /api/pair checks its own 6-digit code instead of the token.
-        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair" and not request.url.path.startswith("/api/guest/"):  # guests.py checks its own code
+        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair" and not request.url.path.startswith(("/api/guest/", "/api/speaker/")):  # guests.py checks its own code
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
@@ -277,6 +283,10 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             app.state.offline.wake()
             app.state.friends._work.set()  # a shared playlist may have changed
         return res
+
+    @app.get("/tv")
+    def tv():
+        return RedirectResponse("tv.html")  # short enough to type with a remote
 
     @app.get("/api/info")
     def info(request: Request):
@@ -300,6 +310,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(extras_routes.router)
     app.include_router(guests_routes.router)
     app.include_router(spoken_routes.router)
+    app.include_router(around_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

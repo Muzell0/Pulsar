@@ -214,6 +214,9 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **TIDAL.** Connect it with a free app of your own from developer.tidal.com: liked tracks and playlists come in with their dates and stay in sync, and playlists can be copied out to it.
 - **Bandcamp and other stores.** Turn on "Add new music from my Downloads folder" (Import music) and albums you buy and download land in your library in full quality. A .zip dropped on Pulsar works too.
 - **Apps without an export.** Apple Music, Amazon Music and Pandora: copy the instructions on Import music into Claude in Chrome, and paste its answer back.
+- **TVs and speakers.** The device button finds Chromecasts, Google speakers, Sonos and other UPnP speakers and TVs on your network. They fetch each song from your PC at a one-time address and never get your access token. (No crossfade or equalizer there.)
+- **On your TV.** Open `<your PC's address>:8765/tv` in the TV's browser: covers and lyrics across the screen, all with the remote's arrows and OK, and the TV can play the sound.
+- **Lights that follow the music.** Philips Hue and WLED strips take the colors of the cover, slowly or with the beat (Settings).
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.
