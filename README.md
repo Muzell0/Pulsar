@@ -185,6 +185,16 @@ at the top right (on Home on a phone) makes it look like another music app inste
   louder. Needs the PC on with Pulsar open (the tray counts).
   Each day can have its own music, and every device shows Snooze and I'm up while it's going off.
 - **Focus timer** (the moon button): music without words for 25 minutes, one song you love as a break, then again.
+- **Last.fm and ListenBrainz:** Settings > Apps and devices saves what you play to your profile there, after half
+  a song or 4 minutes. Plays wait while you're offline, and private sessions are never sent.
+- **Samples and covers** (a song's menu > About this song): what it samples, who sampled it, the original and other
+  versions, each with a play button. From [MusicBrainz](https://musicbrainz.org).
+- **Setlists** (an artist's page, or a concert you've been to): what they really played that night, as a playlist.
+  Needs your own free setlist.fm key.
+- **Guess the song** (`#/guess`): five seconds of your own music, four answers, up to eight players.
+- **Where you were** (`#/places`, off until you turn it on): the songs of each place. It stays on your PC.
+- **Ask for more:** in the command box, Siri or Stella say "play what I had on last Friday", "add this to gym",
+  "who sings this?", "what album is this?" or "when did I last play this?".
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.

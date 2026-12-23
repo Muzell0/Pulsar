@@ -56,7 +56,7 @@ export async function look(main, arg, alive) {
   main.innerHTML = `<div class="page look">
     <h1 class="page-title">Look back</h1>
     <p class="lede">${plural(d.plays, "play")} since ${at(d.since)}. <a href="#/import">Add another app's history</a> or see <a href="#/apps">what each app gets used for</a>.</p>
-    <div class="look-doors"><a href="#/wrapped/${d.years[0]}"><b>Wrapped ${d.years[0]}</b><small>Your year as a story</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a></div>
+    <div class="look-doors"><a href="#/wrapped/${d.years[0]}"><b>Wrapped ${d.years[0]}</b><small>Your year as a story</small></a><a href="#/places"><b>Where you were</b><small>The songs of each place</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a></div>
     <div class="look-top">
       <div class="stat-card"><span class="stat-name">Streak</span><strong class="stat-big">${n(s.now)}</strong><small>${s.now ? `${s.now === 1 ? "day" : "days in a row"} with music${s.played_today ? "" : ". Play something today to keep it"}` : "Play something today to start one"}</small></div>
       <div class="stat-card"><span class="stat-name">Longest streak</span><strong class="stat-big">${n(s.best)}</strong><small>days in a row${s.best_end ? `, up to ${at(new Date(`${s.best_end}T12:00`) / 1000)}` : ""}</small></div>

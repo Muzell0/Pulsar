@@ -31,6 +31,10 @@ import * as mood from "./mood.js";
 import * as karaoke from "./karaoke.js";
 import { shelf } from "./vinyl.js";
 import { floatRows } from "./floats.js";
+import * as origins from "./origins.js";
+import * as guess from "./guess.js";
+import * as places from "./places.js";
+import { scrobbleBlock } from "./scrobble.js";
 import { fixTiming, typeWords } from "./timing.js";
 import { SORTS, BY_SOUND, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab, linkHTML } from "./shell.js";
@@ -922,13 +926,14 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio")
-        .replace(/<\/div>\s*$/, `${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
+        .replace(/<\/div>\s*$/, `${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
       + `<h2 class="shelf-title" style="margin:4px 26px 12px">Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
     new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
     wireActions(main, () => a.songs, {
       radio: () => a.songs[0] && ctx.radio(a.songs[0]),
+      shows: () => origins.setlists(a.name),
       follow: async (b) => {
         const on = b.getAttribute("aria-pressed") === "true";
         const ok = on ? await lib.unfollowArtist(id, a.name) : await lib.followArtist(id, a.name, a.cover);
@@ -948,6 +953,8 @@ const PAGES = {
 
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   shelf: (main, _, alive) => shelf(main, alive),
+  guess: (main, _, alive) => guess.page(main, alive, (fn) => { pageCleanup = fn; }),
+  places: (main, _, alive) => places.page(main, alive),
   look: (main, arg, alive) => past.look(main, arg, alive),
   apps: (main, arg, alive) => past.apps(main, arg, alive),
   tidy: (main, arg, alive) => tidy.tidy(main, arg, alive),
@@ -1163,6 +1170,7 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>` : ""}
     </section>
     <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
+    <section class="block" id="scrobble-block"><h2>Last.fm and ListenBrainz</h2><div id="scrobble-body"></div></section>
     <section class="block" id="discord-block" hidden><h2>Discord</h2><div id="discord-body"></div></section>
     <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
     ${syncui.sectionHTML()}
@@ -1280,6 +1288,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   pc.wireTrouble();
   pc.drawBackups();
   pc.drawPc();
+  scrobbleBlock();
   pc.drawSiri(st);
   $("#tour-open")?.addEventListener("click", () => tour.open());
   renderRadioHidden(alive);

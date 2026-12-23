@@ -5,6 +5,7 @@ The command box and Siri both send what you typed or said here, and get back one
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
 from .importers import _norm
@@ -40,6 +41,78 @@ def closest(name: str, options: dict[str, object], least: float = 0.72):
         if s > best_score:
             best, best_score = value, s
     return best
+
+
+DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
+MONTHS = "january february march april may june july august september october november december".split()
+FEASTS = (("christmas eve", "december 24"), ("christmas", "december 25"), ("halloween", "october 31"), ("new year's eve", "december 31"), ("new years eve", "december 31"),
+          ("new year", "january 1"), ("valentine", "february 14"))
+PARTS = {"morning": (5, 12), "afternoon": (12, 18), "evening": (17, 23), "night": (19, 29)}   # 29: 5 the next morning
+
+
+def span(text: str, now: datetime | None = None) -> tuple[float, float, str] | None:
+    """(from, to, words) for "last friday night", "yesterday", "june 2024", "3 days ago". None when it isn't a time."""
+    now = now or datetime.now()
+    text = re.sub(r"^(?:on|in|from|the) ", "", text.strip().lower())
+    text = re.sub(r"^(?:last )?(christmas eve|christmas|halloween|new year'?s eve|new year'?s(?: day)?|valentine'?s(?: day)?)\b", lambda m: next(v for k, v in FEASTS if m[1].startswith(k)), text)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    part = next((p for p in PARTS if re.search(rf"\b{p}$", text)), None)
+    rest = re.sub(r"\s*\b(?:morning|afternoon|evening|night)$", "", text)
+
+    def out(day: datetime, days: int, words: str):
+        a, b = PARTS[part] if part else (0, 24 * days)
+        return (day + timedelta(hours=a)).timestamp(), min((day + timedelta(hours=b)).timestamp(), now.timestamp()), words
+    if rest in ("today", "this", "earlier today", "earlier"):
+        return out(today, 1, f"this {part}" if part else "today")
+    if rest in ("yesterday", "last") and (part or rest == "yesterday"):
+        return out(today - timedelta(days=1), 1, f"last {part}" if rest == "last" else f"yesterday{f' {part}' if part else ''}")
+    if m := re.fullmatch(r"(?:last |this |past )?(\w+day)", rest):
+        if m[1] in DAYS:
+            back = (now.weekday() - DAYS.index(m[1])) % 7 or 7
+            return out(today - timedelta(days=back), 1, f"on {m[1].capitalize()}{f' {part}' if part else ''}")
+    if m := re.fullmatch(r"(.+?) (day|week|month|year)s? ago", rest):
+        n = 1 if m[1] in ("a", "an") else number(m[1])
+        if n:
+            size = {"day": 1, "week": 7, "month": 30, "year": 365}[m[2]]
+            return out(today - timedelta(days=n * size), 1 if size == 1 else 7 if size == 7 else 30, f"{n:g} {m[2]}{'' if n == 1 else 's'} ago")
+    if m := re.fullmatch(r"(last|this|past) (week|month|year|weekend)", rest):
+        if m[2] == "weekend":
+            sat = today - timedelta(days=(now.weekday() - 5) % 7 or 7)
+            return out(sat, 2, "last weekend")
+        days = {"week": 7, "month": 30, "year": 365}[m[2]]
+        return out(today - timedelta(days=days - 1), days, f"{'last' if m[1] != 'this' else 'this'} {m[2]}")
+    if m := re.fullmatch(r"(?:([a-z]+) )?(?:(\d{1,2})(?:st|nd|rd|th)?,? ?)?((?:19|20)\d\d ?)?", rest + " "):
+        month = next((i + 1 for i, x in enumerate(MONTHS) if m[1] and (x == m[1] or x[:3] == m[1])), None) if m[1] else None
+        if m[1] and not month:
+            return None
+        year = int(m[3]) if m[3] else now.year
+        if month:
+            try:
+                a = datetime(year, month, int(m[2] or 1))
+                if a > now and not m[3]:
+                    a = a.replace(year=year - 1)
+            except ValueError:
+                return None
+            days = 1 if m[2] else ((a.replace(day=28) + timedelta(days=4)).replace(day=1) - a).days
+            return out(a, days, f"{'on' if m[2] else 'in'} {MONTHS[month - 1].capitalize()}{f' {m[2]}' if m[2] else ''}{f' {a.year}' if a.year != now.year else ''}")
+        if m[3] and not m[2]:
+            return out(datetime(year, 1, 1), 366 if year % 4 == 0 else 365, f"in {year}")
+    return None
+
+
+async def _heard(st, a: float, b: float) -> list:
+    """What played between two moments, each song once, in the order it came."""
+    from .past import between
+    songs: dict[str, object] = {}
+    for x in between(st.past.plays(), a, b):
+        songs.setdefault(x.key, x)
+    all_ = [st.past.song(x) for x in songs.values()]
+    ready = [t for t in all_ if not t.get("lookup")][-300:]
+    if not ready:  # only plays from another app, which are just names
+        for t in all_[:12]:
+            if found := await st.past.find(st.youtube, t["title"], t["artists"][0]):
+                ready.append(found)
+    return [_track(t) for t in ready]
 
 
 def _playlists(st) -> dict[str, dict]:
@@ -106,6 +179,52 @@ async def do(st, text: str, requester: str | None = None) -> str:
         st.db.like(t)
         p._changed()
         return f"Added {t.title} to Liked Songs"
+    if re.fullmatch(r"(?:who(?:'s| is) (?:this|singing|singing this|it)(?: by)?|who (?:sings|made|plays|does) (?:this|it)(?: song)?)", low):
+        t = need()
+        return f"{', '.join(t.artists) or 'Nobody wrote down who'}. The song is {t.title}"
+    if re.fullmatch(r"(?:what|which) album is (?:this|it)(?: (?:on|from))?", low):
+        t = need()
+        return f"{t.title} is on {t.album}" if t.album else f"I don't know the album {t.title} is on"
+    if re.fullmatch(r"(?:when|how often) (?:did|have) i (?:last |first )?(?:play|played|hear|heard|listen to)(?:ed)? (?:this|it)(?: song)?(?: last)?", low):
+        t = need()
+        from .db import song_key
+        at = [x.at for x in st.past.plays() if x.key == song_key(t)]
+        if len(at) < 2:
+            return f"This is the first time you've played {t.title}"
+        d = datetime.fromtimestamp(at[0] if "first" in low else at[-2])
+        return f"You {'first' if 'first' in low else 'last'} played {t.title} on {d:%A, %B} {d.day}, {d.year}. {len(at)} plays in all"
+    if m := re.fullmatch(r"(?:add|put|save|throw) (?:this|this song|it|that)(?: song| one)? (?:to|in|into|on) (.+)", said, re.I):
+        t = need()
+        name = re.sub(r"^(?:my |the )+|\s+playlist$", "", m[1].strip(), flags=re.I)
+        if name.lower() == "queue":
+            p.add([t], requester)
+            return f"Added {t.title} to the queue"
+        if name.lower() in ("likes", "liked songs", "favorites", "library"):
+            st.db.like(t)
+            p._changed()
+            return f"Added {t.title} to Liked Songs"
+        pl = closest(name, _playlists(st), 0.72)
+        if not pl:
+            raise Unclear(f"You don't have a playlist called {name}")
+        if any(x.id == t.id for x in st.db.playlist(pl["id"])["tracks"]):
+            return f"{t.title} is already in {pl['name']}"
+        st.db.add_to_playlist(pl["id"], [t])
+        p._broadcast({"type": "synced"})
+        return f"Added {t.title} to {pl['name']}"
+    if m := re.fullmatch(r"(play|shuffle|queue)(?: me)? (?:what|the (?:songs?|music|stuff)) (?:that )?(?:i|we) (?:had on|was playing|were playing|played|listened to|was listening to|heard|had playing)(?: (?:on|in|from))? (.+)", low):
+        found = span(m[2])
+        if not found:
+            raise Unclear(f"I don't know when \"{m[2]}\" is. Try: last friday, yesterday, or june 2024")
+        a, b, words = found
+        tracks = await _heard(st, a, b)
+        if not tracks:
+            raise Unclear(f"Nothing played {words}")
+        if m[1] == "queue":
+            p.add(tracks, requester)
+            return f"Added {len(tracks)} songs from {words} to the queue"
+        mix = m[1] == "shuffle"
+        p.play(tracks, start=None if mix else 0, requester=requester, shuffle=mix)
+        return f"Playing what you heard {words}"
     if m := re.fullmatch(r"(?:sleep|sleep timer|stop)(?: in| after| timer)?(?: (.+))?", low):
         rest = m[1] or ""
         if re.search(r"off|cancel", rest):
@@ -177,7 +296,7 @@ async def do(st, text: str, requester: str | None = None) -> str:
         mix = m[1].lower() == "shuffle" or bool(re.search(r" (?:on|and) shuffle$", said, re.I))
         p.play(tracks, start=None if mix else 0, requester=requester, shuffle=True if mix else None, source=source)
         return f"{'Shuffling' if mix else 'Playing'} {words}"
-    raise Unclear(f"I don't know \"{said}\". Try: shuffle gym, sleep 30, volume 40, next")
+    raise Unclear(f"I don't know \"{said}\". Try: shuffle gym, add this to gym, play what I had on last friday, sleep 30")
 
 
 def _track(t):

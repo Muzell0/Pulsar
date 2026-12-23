@@ -32,6 +32,9 @@ from .spelling import Spelling
 from .words import Words
 from .past import Past
 from . import pc
+from .places import Places
+from .scrobble import Scrobbler
+from .setlists import Setlists
 from .smart import Smart
 from .ear import Ear
 from .headphones import Headphones
@@ -42,7 +45,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -80,6 +83,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     def track_started(t):
         if not player.private:
             app.state.db.add_history(t, player.played_from(t))
+            app.state.places.started()
+            app.state.scrobble.started(t)
             app.state.friends.playing(t)
             if n := app.state.past.reached(t):
                 player._broadcast({"type": "milestone", "plays": n, "title": t.title})
@@ -171,7 +176,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers)]
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble)]
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
@@ -190,6 +195,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.songs = Songs(lambda: app.state.db)
     app.state.past = Past(lambda: app.state.db)
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
+    app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
+    app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
+    app.state.places = Places(lambda: app.state.db, app.state.past)
     app.state.gigs = Gigs(lambda: app.state.db, settings.data_dir / "gigs")
     app.state.spelling = Spelling(settings.data_dir)
     app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
@@ -266,6 +274,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(credits_routes.router)
     app.include_router(pc_routes.router)
     app.include_router(keep_routes.router)
+    app.include_router(extras_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

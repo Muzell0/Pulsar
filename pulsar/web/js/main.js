@@ -18,6 +18,9 @@ import * as stage from "./stage.js";
 import * as gadgets from "./gadgets.js";
 import * as wave from "./wave.js";
 import * as vinyl from "./vinyl.js";
+import * as origins from "./origins.js";
+import * as guess from "./guess.js";
+import * as places from "./places.js";
 import "./designs.js";
 import { shell, markTab } from "./shell.js";
 import * as nowpage from "./nowpage.js";
@@ -137,6 +140,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
       { text: "Credits", icon: "i-people", run: () => credits(t) },
+      { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
       ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
@@ -547,6 +551,9 @@ stage.init(() => {
   };
 });
 vinyl.init({ play });
+origins.init({ play, current: () => state?.current });
+guess.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
+places.init({ play, speaker: () => !!state?.playing && isOutput() });
 gadgets.init({
   volume: () => state?.volume ?? 1, setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
   seek: (x) => attempt(() => post("/api/player/seek", { value: x * (state?.current?.duration ?? 0) })),

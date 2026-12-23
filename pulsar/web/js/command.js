@@ -10,7 +10,7 @@ const DO = [["surprise me", "Something you used to love"], ["sleep 30", "Stop th
   ["repeat this song", "Play it over and over"], ["pause", "Stop for now"], ["next", "Skip this song"], ["previous", "Go back a song"], ["what's playing", "Name this song"]];
 const GO = [["Home", "#/home"], ["Search", "#/search"], ["Liked Songs", "#/liked"], ["Lyrics", "#/lyrics"], ["Settings", "#/settings"], ["Customize", "#/settings/customize"], ["Your stats", "#/stats"],
   ["Look back", "#/look"], ["Downloads", "#/downloads"], ["Recents", "#/history"], ["What's new", "#/new"], ["Your timeline", "#/timeline"], ["Friends", "#/friends"], ["Concerts", "#/concerts"],
-  ["Import music", "#/import"], ["Your apps", "#/apps"], ["Labels you follow", "#/labels"], ["Your record shelf", "#/shelf"], ["Version history", "#/settings/history"]];
+  ["Import music", "#/import"], ["Your apps", "#/apps"], ["Labels you follow", "#/labels"], ["Your record shelf", "#/shelf"], ["Guess the song", "#/guess"], ["Where you were", "#/places"], ["Version history", "#/settings/history"]];
 
 const plain = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N} ]/gu, "").trim();
 /** What fits what's typed so far: [{ kind, text, hint, run }] */

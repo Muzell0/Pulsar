@@ -90,3 +90,51 @@ async def facts(mb: MusicBrainz, name: str) -> dict:
     tags = sorted((t for t in a.get("tags") or [] if int(t.get("count") or 0) > 0), key=lambda t: -int(t["count"]))
     return {"from": ", ".join(dict.fromkeys(places)), "group": group, "begin": (span.get("begin") or "")[:4], "end": (span.get("end") or "")[:4],
             "tags": [t["name"] for t in tags[:4]]}
+
+
+async def kin(mb: MusicBrainz, title: str, artist: str) -> dict:
+    """{samples, sampled_by, covers, original}: what a song borrowed, who borrowed it, and who else recorded it.
+    Each one is {title, artist, year}."""
+    q = f"recording:{quoted(plain(title))}" + (f" AND artist:{quoted(artist)}" if artist else "")
+    found = [r for r in (await mb.get("recording", query=q, limit=10)).get("recordings") or [] if int(r.get("score") or 0) >= 85][:3]
+    out: dict[str, dict[str, dict]] = {"samples": {}, "sampled_by": {}, "covers": {}}
+    works: dict[str, bool] = {}   # the written song, and whether this recording is a cover of it
+    mine = {_fold(artist)}
+    for r in found:
+        d = await mb.get(f"recording/{r['id']}", inc="recording-rels+work-rels+artist-credits")
+        for x in d.get("relations") or []:
+            if x.get("type") == "samples material" and x.get("recording"):
+                other = x["recording"]
+                side = "samples" if x.get("direction") == "forward" else "sampled_by"
+                out[side].setdefault(_fold(other["title"]), {"title": other["title"], "artist": _who(other.get("artist-credit")), "rid": other["id"], "year": ""})
+            elif x.get("type") == "performance" and x.get("work"):
+                works[x["work"]["id"]] = works.get(x["work"]["id"], False) or "cover" in (x.get("attributes") or [])
+        if works:
+            break
+    original = None
+    for wid, is_cover in list(works.items())[:2]:
+        d = await mb.get(f"work/{wid}", inc="recording-rels")
+        rels = [x for x in d.get("relations") or [] if x.get("type") == "performance" and x.get("recording")]
+        covers = [x["recording"]["id"] for x in rels if "cover" in (x.get("attributes") or [])]
+        first = [x["recording"]["id"] for x in rels if not set(x.get("attributes") or []) & {"cover", "live", "instrumental", "karaoke", "medley"}] if is_cover else []
+        ids = list(dict.fromkeys([*first[:25], *covers[:75]]))
+        if not ids:
+            continue
+        got = (await mb.get("recording", query=" OR ".join(f"rid:{i}" for i in ids), limit=100)).get("recordings") or []
+        for r in sorted(got, key=lambda r: r.get("first-release-date") or "9999"):
+            who = _who(r.get("artist-credit"))
+            item = {"title": r["title"], "artist": who, "year": (r.get("first-release-date") or "")[:4]}
+            if r["id"] in first:
+                if original is None and _fold(who) not in mine:
+                    original = item
+            elif _fold(who) not in mine:
+                out["covers"].setdefault(_fold(who), item)
+    missing = [x for side in ("samples", "sampled_by") for x in out[side].values() if not x["artist"]][:80]
+    if missing:
+        got = (await mb.get("recording", query=" OR ".join(f"rid:{x['rid']}" for x in missing), limit=100)).get("recordings") or []
+        by = {r["id"]: r for r in got}
+        for x in missing:
+            if r := by.get(x["rid"]):
+                x["artist"], x["year"] = _who(r.get("artist-credit")), (r.get("first-release-date") or "")[:4]
+    keys = ("title", "artist", "year")
+    return {**{side: [{k: x[k] for k in keys} for x in items.values()][:60] for side, items in out.items()}, "original": original}

@@ -2,6 +2,7 @@
 // for your calendar (pulsar/credits.py, pulsar/gigs.py).
 
 import { api, getToken, post } from "./api.js";
+import { setlists } from "./origins.js";
 import { $, esc, art, artists, attempt, confirmBox, openDialog, openMenu, plural, toast } from "./ui.js";
 
 const back = `<button class="icon-btn" data-back-to aria-label="Back"><svg><use href="#i-chev-left"/></svg></button>`;
@@ -98,7 +99,7 @@ export function showGig(g) {
       ${g.note ? `<p class="gig-note">${esc(g.note)}</p>` : ""}
       <div class="gig-photos">${g.photos.map((p) => `<figure><a href="${esc(photo(p))}" target="_blank" rel="noopener"><img src="${esc(photo(p))}" alt="Your photo"></a><button class="icon-btn" data-drop="${esc(p)}" aria-label="Remove this photo"><svg><use href="#i-x"/></svg></button></figure>`).join("")}
         <label class="gig-add"><svg aria-hidden="true"><use href="#i-plus"/></svg>Add photos<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label></div>
-      <div class="dialog-actions"><button class="ghost" data-delete>Delete</button><button class="ghost" data-edit>Edit</button><button class="pill" data-close>Done</button></div>`;
+      <div class="dialog-actions"><button class="ghost" data-delete>Delete</button><button class="ghost" data-played>What they played</button><button class="ghost" data-edit>Edit</button><button class="pill" data-close>Done</button></div>`;
     $("input", d).onchange = async (e) => {
       const files = [...e.target.files];
       for (const [i, f] of files.entries()) {
@@ -115,6 +116,7 @@ export function showGig(g) {
   d.onclick = async (e) => {
     const drop = e.target.closest("[data-drop]");
     if (e.target.closest("[data-close]")) d.close();
+    else if (e.target.closest("[data-played]")) { d.close(); setlists(g.artist, g.day); }
     else if (e.target.closest("[data-edit]")) { d.close(); editGig(g); }
     else if (drop) { const r = await attempt(() => api(`/api/gigs/${g.id}/photos/${drop.dataset.drop}`, { method: "DELETE" })); if (r) { g = r; draw(); again(); } }
     else if (e.target.closest("[data-delete]")) {
