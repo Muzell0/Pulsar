@@ -12,6 +12,7 @@ import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
 import { tintOf } from "./tint.js";
+import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
 import "./designs.js";
@@ -113,6 +114,7 @@ views.init({
   normalize: () => state?.normalize ?? "normal",
   go: () => route(),
 });
+motion.init();
 nowpage.init({
   play, enqueue,
   position: () => currentPosition(),
@@ -124,7 +126,9 @@ function route() {
   const hash = location.hash.replace(/^#\/?/, "") || "home";
   const parts = hash.split("/");
   // Now playing (phones, narrow windows) opens over whatever page you were on; that page stays as it is.
+  const opened = parts[0] === "now" ? motion.playerOpens() : null;
   app.classList.toggle("now-open", parts[0] === "now");
+  opened?.();
   if (parts[0] === "now" && state) { followLyrics(); nowpage.follow(state.current); }
   if (parts[0] === "now") return;
   const tab = ["home", "search", "library", "settings", "explore", "feed"].includes(parts[0]) ? parts[0] : "page";
@@ -139,6 +143,7 @@ function route() {
   if (hash === shownPage && cameFromNow && $("#main").childElementCount) { cameFromNow = false; return; }
   cameFromNow = false;
   shownPage = hash;
+  motion.pageStart(parts);
   views.render(parts);
 }
 let shownPage = null;      // the page drawn in the main panel
@@ -281,7 +286,7 @@ let failuresInARow = 0;  // songs in a row that wouldn't play (see songFailed)
 const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
   onError: () => songFailed(),
-  onEnergy: (e) => document.documentElement.style.setProperty("--energy", e.toFixed(3)),
+  onEnergy: motion.beat,
   onPlaying: () => { failuresInARow = 0; },
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
@@ -532,7 +537,7 @@ function renderQueue() {
 function drawPlayButtons() {
   const playing = !!state?.playing;
   $$('[data-ctl="play"]').forEach((b) => {
-    $("use", b).setAttribute("href", playing ? "#i-pause" : "#i-play");
+    motion.swapIcon($("svg", b), playing ? "#i-pause" : "#i-play");
     b.setAttribute("aria-label", playing ? "Pause" : "Play");
   });
 }
@@ -552,14 +557,15 @@ function render(prev) {
     $("#bar-artist").textContent = t ? artists(t) : "";
     for (const id of ["#np-art", "#bar-art"]) {
       const img = $(id);
+      if (t?.cover) motion.changeCover(img, art(t.cover));
       img.hidden = !t?.cover;
-      if (t?.cover) img.src = art(t.cover);
     }
     // The player takes on the color of the cover (phone player, mini player, lyrics, Now playing).
     tintOf(art(t?.cover)).then((c) => {
       if (state?.current?.id !== t?.id) return;
-      c ? app.style.setProperty("--song-tint", c) : app.style.removeProperty("--song-tint");
+      motion.songColor(app, c, t?.cover ? art(t.cover) : null);
     });
+    motion.newSong(!prev);
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $$(".dislike").forEach((b) => (b.disabled = !t));
@@ -569,7 +575,7 @@ function render(prev) {
     updateMediaSession(t);
     nowpage.follow(t);
     views.playing(t);
-    if (prev && location.hash.startsWith("#/lyrics")) route(); // new song: show its lyrics
+    if (location.hash.startsWith("#/lyrics")) route(); // new song: show its lyrics
   }
   syncLikeButtons();
 

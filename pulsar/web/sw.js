@@ -3,7 +3,7 @@
 const SHELL = "pulsar-shell-v26";
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg",
-  "js/main.js", "js/api.js", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/customize.js", "js/syncui.js", "js/shelves.js", "js/swipe.js", "js/listview.js", "js/nowlyrics.js", "js/stage.js", "js/shell.js", "js/nowpage.js", "js/wave.js", "js/offline.js", "designs/ytmusic.css", "designs/soundcloud.css", "js/designs.js", "js/select.js", "js/tint.js", "js/loudness.js", "js/eq.js", "js/crossfade.js", "fonts/figtree.woff2",
+  "js/main.js", "js/api.js", "js/engine.js", "js/ui.js", "js/store.js", "js/views.js", "js/library.js", "js/panels.js", "js/video.js", "js/theme.js", "js/customize.js", "js/syncui.js", "js/shelves.js", "js/swipe.js", "js/listview.js", "js/nowlyrics.js", "js/stage.js", "js/shell.js", "js/nowpage.js", "js/wave.js", "js/offline.js", "designs/ytmusic.css", "designs/soundcloud.css", "js/designs.js", "js/select.js", "js/tint.js", "js/motion.js", "polish.css", "js/loudness.js", "js/eq.js", "js/crossfade.js", "fonts/figtree.woff2",
   "fonts/unbounded.woff2", "fonts/instrument-sans.woff2", "icons/icon-192.png",
 ];
 

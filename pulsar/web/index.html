@@ -15,9 +15,10 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="designs/ytmusic.css">
   <link rel="stylesheet" href="designs/soundcloud.css">
+  <link rel="stylesheet" href="polish.css">
   <script>
     // Apply the saved theme before the page draws (no flash of the wrong colors).
-    // theme.js keeps "pulsar.look.css" up to date: { base, vars, light, zoom }.
+    // theme.js keeps "pulsar.look.css" up to date: { base, vars, light, attrs, zoom }.
     (function () {
       var root = document.documentElement;
       root.dataset.theme = "spotify";
@@ -29,6 +30,7 @@
         }
         root.dataset.theme = look.base || "spotify";
         for (var k in look.vars) root.style.setProperty(k, look.vars[k]);
+        for (var a in look.attrs) root.dataset[a] = look.attrs[a];
         if (look.light) root.dataset.light = "";
         if (look.zoom && look.zoom !== 1) { root.style.zoom = look.zoom; root.style.setProperty("--zoom", look.zoom); }
       } catch (e) {}
@@ -37,6 +39,7 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
+  <div class="backdrop" id="backdrop" aria-hidden="true"><img alt=""><img alt=""><i></i><i></i><i></i></div>
   <div class="app" data-tab="home">
     <!-- top: back/forward, home, search (Spotify's top bar) -->
     <header class="top">
@@ -95,6 +98,7 @@
       <div class="np-scroll">
         <div class="orb" id="orb">
           <div class="beam" aria-hidden="true"></div>
+          <img class="orb-halo" id="np-halo" alt="" aria-hidden="true" hidden>
           <img class="orb-art" id="np-art" alt="" hidden>
           <div class="orb-video" id="np-video" hidden><div id="np-video-player"></div></div>
           <button class="video-switch" id="np-video-btn" hidden aria-pressed="true" title="Show the music video">Video</button>

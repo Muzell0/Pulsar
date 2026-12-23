@@ -28,6 +28,9 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Playlists and folders:** pins you can drag into order, folders inside folders, Move to folder,
     filters like Spotify mobile (Playlists, Folders, Downloaded, Artists), five sorts, and list,
     compact or grid views.
+  - **Keep a playlist downloaded:** press its download button (Liked Songs too). New songs download by
+    themselves, songs you take out are deleted, and a song in several playlists is saved once. Set how
+    much space to use, or smaller files, in Settings > Downloads. The files are on the PC running Pulsar.
   - **Liked Songs, Downloads, Local files:** each with **Find in this list** and a **Sort** button.
     Play and Shuffle follow what you see.
   - **Recommended:** under each of your playlists, songs that would fit, with an **Add** button.
@@ -78,6 +81,14 @@ at the top right (on Home on a phone) makes it look like another music app inste
   songs kept out of radio, Spotify, music folders, sound quality, YouTube sign-in, phone pairing,
   Whisper, keyboard shortcuts, and troubleshooting.
 - **Customize** (Settings > Customize), per device:
+  - **Finishes:** True to the app, Luxe, Crisp, Neon, Vinyl, Cozy and Quiet: a whole feel in one click,
+    with Undo. **Surprise me** makes one up.
+  - **Background and light:** plain, the album cover, or a drifting aurora behind see-through panels,
+    with sliders for the glass and the glow.
+  - **Motion:** full, calm or off, and its speed. Covers can move with the beat and tilt under the mouse.
+  - **Everything else:** nine fonts, corners, covers, a spinning record, list and card sizes, a floating
+    player, progress lines, lyrics style and size, and which columns and marks to show.
+  - **Send a look:** copy it all as a code for your phone or a friend.
   - **Look like another app:** Spotify, YouTube Music, SoundCloud, Pandora, Apple Music, TIDAL, Amazon
     Music and Deezer. They change the layout, not just the colors: Apple Music puts the player along the
     top, YouTube Music puts the controls on the left, and it and Pandora have thumbs (thumbs down skips
@@ -93,8 +104,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
     Click one to use it. Pulsar takes their colors, not their CSS.
   - **Import a theme:** paste a Spicetify `color.ini`, drop the file, paste a GitHub link to one, or
     paste a share code. **Share** gives you a code for your own theme.
-  - Accent color (any color), font, corners (sharp to soft), cover art shape, and size of everything
-    (85% to 125%, on a PC).
+  - Accent color (any color, or the color of the song's cover) and size of everything (80% to 130%, on a
+    PC).
   - Themes you save show up on every device; which one each device uses stays its own.
 
 Pages, players and lyrics take on the color of the cover. Keys: <kbd>Space</kbd> play/pause,
@@ -233,4 +244,5 @@ host or share any music: it plays what those services send to you, the same way 
 do. Their terms of service may not allow apps like this, so use it for yourself, your friends and
 family, and not to make money.
 
-Fonts: Figtree, Unbounded and Instrument Sans, all under the SIL Open Font License (`pulsar/web/fonts`).
+Fonts: Figtree, Unbounded, Instrument Sans, Manrope, Plus Jakarta Sans, Outfit, Space Grotesk, Fraunces
+and JetBrains Mono, all under the SIL Open Font License (`pulsar/web/fonts`).

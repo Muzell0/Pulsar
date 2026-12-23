@@ -28,6 +28,7 @@ export const BASES = THEMES.map((t) => t.id);
 
 export const ACCENTS = [
   { id: "", name: "Theme default" },
+  { id: "song", name: "The song's cover" },
   { id: "#1ed760", name: "Green" },
   { id: "#7df3ff", name: "Cyan" },
   { id: "#509bf5", name: "Blue" },
@@ -44,6 +45,12 @@ export const FONTS = [
   { id: "figtree", name: "Figtree", display: `"Figtree", ${STACK}`, body: `"Figtree", ${STACK}`, weight: 800, spacing: "-0.03em" },
   { id: "instrument", name: "Instrument Sans", display: `"Instrument Sans", ${STACK}`, body: `"Instrument Sans", ${STACK}`, weight: 700, spacing: "-0.02em" },
   { id: "unbounded", name: "Unbounded", display: `"Unbounded", ${STACK}`, body: `"Instrument Sans", ${STACK}`, weight: 700, spacing: "-0.035em" },
+  { id: "manrope", name: "Manrope", display: `"Manrope", ${STACK}`, body: `"Manrope", ${STACK}`, weight: 800, spacing: "-0.035em" },
+  { id: "jakarta", name: "Plus Jakarta Sans", display: `"Plus Jakarta Sans", ${STACK}`, body: `"Plus Jakarta Sans", ${STACK}`, weight: 800, spacing: "-0.035em" },
+  { id: "outfit", name: "Outfit", display: `"Outfit", ${STACK}`, body: `"Outfit", ${STACK}`, weight: 700, spacing: "-0.025em" },
+  { id: "space-grotesk", name: "Space Grotesk", display: `"Space Grotesk", ${STACK}`, body: `"Space Grotesk", ${STACK}`, weight: 700, spacing: "-0.035em" },
+  { id: "fraunces", name: "Fraunces", display: `"Fraunces", ${STACK}`, body: `"Instrument Sans", ${STACK}`, weight: 650, spacing: "-0.025em" },
+  { id: "jetbrains-mono", name: "JetBrains Mono", display: `"JetBrains Mono", ${STACK}`, body: `"JetBrains Mono", ${STACK}`, weight: 700, spacing: "-0.05em" },
   { id: "system", name: "Your computer's", display: STACK, body: STACK, weight: 700, spacing: "-0.01em" },
 ];
 export const CORNERS = [
@@ -56,13 +63,7 @@ export const ART = [
   { id: "square", name: "Square", radius: "4px" },
   { id: "rounded", name: "Rounded", radius: "18px" },
   { id: "round", name: "Round", radius: "50%" },
-];
-export const SIZES = [
-  { id: "", name: "100%", zoom: 1 },
-  { id: "85", name: "85%", zoom: 0.85 },
-  { id: "90", name: "90%", zoom: 0.9 },
-  { id: "110", name: "110%", zoom: 1.1 },
-  { id: "125", name: "125%", zoom: 1.25 },
+  { id: "vinyl", name: "Spinning record", radius: "50%" },
 ];
 // The colors a theme can set, in the order the editor shows them.
 export const COLOR_FIELDS = [
@@ -103,18 +104,79 @@ export function palette(c) {
   };
 }
 
+// ---- the finish: motion, light and layout (styles in polish.css) -------------------------
+// Every choice is { id, name }; "" is what the theme or design does by itself.
+export const OPTIONS = {
+  motion: [["", "Automatic"], ["full", "Full"], ["calm", "Calm"], ["none", "Off"]],
+  backdrop: [["", "Theme default"], ["plain", "Plain"], ["cover", "Album cover"], ["aurora", "Aurora"]],
+  hero: [["", "Color"], ["art", "Blurred cover"], ["plain", "Plain"]],
+  covers: [["", "Theme default"], ["square", "Square"], ["rounded", "Rounded"], ["round", "Round"]],
+  density: [["", "Normal"], ["compact", "Compact"], ["roomy", "Roomy"]],
+  cards: [["small", "Small"], ["", "Normal"], ["large", "Large"]],
+  bar: [["", "Attached"], ["float", "Floating"]],
+  seek: [["", "Normal"], ["thin", "Thin"], ["thick", "Thick"], ["glow", "Glowing"]],
+  lyrics: [["", "Normal"], ["focus", "Focus"], ["center", "Centered"]],
+};
+// Switches: on or off, and which way they start.
+export const SWITCHES = [
+  ["beat", "Covers move with the beat", "The cover and its glow in Now playing pulse with the music. Works when this device is the speaker.", false],
+  ["tilt", "Covers tilt under your mouse", "They lean toward the pointer and catch the light.", true],
+];
+// Parts you can hide.
+export const PARTS = [
+  ["album", "Album column"], ["added", "Date added"], ["numbers", "Song numbers"], ["thumbs", "Covers in song lists"],
+  ["source", "YouTube and SoundCloud marks"], ["tiles", "Shortcuts on Home"], ["greeting", "Greeting on Home"], ["halo", "Glow behind the cover"],
+];
+// Sliders: [lowest, highest, step, start, unit]
+export const SLIDERS = {
+  glow: [0, 100, 5, 50, "%"], glass: [0, 70, 5, 40, "%"], round: [0, 2.5, 0.1, 1, "x"],
+  size: [80, 130, 5, 100, "%"], words: [70, 150, 5, 100, "%"], speed: [50, 200, 10, 100, "%"],
+};
+const BACKDROPS = { pulsar: "aurora", midnight: "cover" };  // themes that come with one
+
+// One click for a whole feel. Each starts from the default finish; your theme and design stay.
+export const FINISHES = [
+  { id: "faithful", name: "True to the app", hint: "What your design does by itself", look: {} },
+  { id: "luxe", name: "Luxe", hint: "Glass, album light, floating player", look: { backdrop: "cover", glass: 45, glow: 85, round: 1.7, art: "rounded", bar: "float", hero: "art", lyrics: "focus", accent: "song" } },
+  { id: "crisp", name: "Crisp", hint: "Tight, sharp and quick", look: { backdrop: "plain", glow: 15, round: 0.5, density: "compact", seek: "thin", speed: 150, font: "manrope", hero: "plain" } },
+  { id: "neon", name: "Neon", hint: "Aurora, moves with the beat", look: { backdrop: "aurora", glass: 55, glow: 100, accent: "song", seek: "glow", beat: true, font: "space-grotesk", bar: "float" } },
+  { id: "vinyl", name: "Vinyl", hint: "A spinning record and a bookish font", look: { art: "vinyl", backdrop: "cover", glass: 35, glow: 60, font: "fraunces", lyrics: "center" } },
+  { id: "cozy", name: "Cozy", hint: "Round, soft and roomy", look: { round: 2.2, covers: "rounded", density: "roomy", cards: "large", backdrop: "cover", glass: 25, glow: 40, font: "jakarta", speed: 80 } },
+  { id: "calm", name: "Quiet", hint: "Nothing you don't need", look: { backdrop: "plain", glow: 0, motion: "calm", hero: "plain", tilt: false, hide: ["album", "added", "source", "tiles"] } },
+];
+
 // ---- what you picked -----------------------------------------------------------------
+export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
+  beat: null, tilt: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
+const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
+
 export function look() {
   const l = read(LOOK_KEY, null);
-  if (l) return { theme: "spotify", accent: "", font: "", corners: "", art: "", size: "", ...l };
+  if (l) return { ...PLAIN, ...l };
   // before Customize: just a theme and an accent
   let theme = "spotify", accent = "";
   try { theme = localStorage.getItem("pulsar.theme") || theme; accent = localStorage.getItem("pulsar.accent") || ""; } catch {}
-  return { theme, accent, font: "", corners: "", art: "", size: "" };
+  return { ...PLAIN, theme, accent };
 }
 export function setLook(patch) {
   write(LOOK_KEY, { ...look(), ...patch });
   applyTheme();
+}
+export const resetLook = () => setLook(PLAIN);
+export const useFinish = (f) => setLook({ ...FINISH, accent: "", ...f.look });
+/** Which finish the look matches right now, if any. */
+export function currentFinish(l = look()) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return FINISHES.find((f) => { const w = { ...FINISH, accent: "", ...f.look }; return Object.keys(w).every((k) => same(l[k], w[k])); });
+}
+export const lookNumber = (key, l = look()) => (key === "size" ? Number(l.size) || 100
+  : key === "round" ? l.round ?? CORNERS.find((c) => c.id === l.corners)?.round ?? 1
+  : typeof l[key] === "number" ? l[key] : SLIDERS[key][3]);
+export const lookSwitch = (key, l = look()) => l[key] ?? SWITCHES.find((s) => s[0] === key)[3];
+
+/** How much things may move: "full", "calm" (fades only) or "none". */
+export function motion(l = look()) {
+  return l.motion || (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "calm" : "full");
 }
 
 export const savedThemes = () => read(THEMES_KEY, []);
@@ -142,21 +204,40 @@ export function resolve(l = look(), preview = null) {
     Object.assign(vars, p.vars);
     light = p.light;
   }
-  if (l.accent) {
+  const own = vars["--beam"] || t.colors.beam;
+  if (l.accent === "song") {  // the color of the cover that's playing (motion.js), the theme's own until then
+    vars["--beam"] = `var(--song-accent, ${own})`;
+    vars["--on-beam"] = `var(--song-on, ${luminance(own) > 0.55 ? "#000000" : "#ffffff"})`;
+  } else if (l.accent) {
     vars["--beam"] = l.accent;
     vars["--on-beam"] = luminance(l.accent) > 0.55 ? "#000000" : "#ffffff";
     if (t.mine && !t.colors.heart) vars["--heart"] = l.accent;
   }
   const f = FONTS.find((x) => x.id === l.font && x.id);
   if (f) Object.assign(vars, { "--display": f.display, "--body": f.body, "--display-weight": String(f.weight), "--display-spacing": f.spacing });
-  const c = CORNERS.find((x) => x.id === l.corners && x.id);
-  if (c) vars["--round"] = String(c.round);
+  const round = lookNumber("round", l);
+  if (round !== 1) vars["--round"] = String(round);
   const a = ART.find((x) => x.id === l.art && x.id);
   if (a) vars["--art-radius"] = a.radius;
-  const s = canResize() ? SIZES.find((x) => x.id === l.size && x.id) : null;
-  return { base, vars, light, zoom: s ? s.zoom : 1 };
+  const size = canResize() ? Math.max(80, Math.min(130, lookNumber("size", l))) : 100;
+  vars["--glow"] = String(lookNumber("glow", l) / 100);
+  vars["--speed"] = String(100 / lookNumber("speed", l));
+  if (l.words) vars["--words"] = String(l.words / 100);
+  // what polish.css looks for: <html data-motion data-backdrop ...>
+  const attrs = { motion: motion(l) };
+  for (const k of ["hero", "covers", "density", "cards", "bar", "seek", "lyrics"]) if (l[k]) attrs[k] = l[k];
+  if (l.art) attrs.art = l.art;
+  if (l.hide?.length) attrs.hide = l.hide.join(" ");
+  if (lookSwitch("beat", l)) attrs.beat = "on";
+  const backdrop = l.backdrop || BACKDROPS[base] || "plain";
+  if (backdrop !== "plain") {
+    attrs.backdrop = backdrop;
+    vars["--glass"] = `${lookNumber("glass", l)}%`;
+  }
+  return { base, vars, light, attrs, zoom: size / 100 };
 }
 
+const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "backdrop"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {
   const r = resolve(look(), preview);
@@ -169,6 +250,7 @@ function paint(r) {
   for (const k of shown) if (!(k in r.vars)) root.style.removeProperty(k);
   for (const [k, v] of Object.entries(r.vars)) root.style.setProperty(k, v);
   shown = Object.keys(r.vars);
+  for (const k of ATTRS) if (r.attrs[k]) root.dataset[k] = r.attrs[k]; else delete root.dataset[k];
   root.dataset.theme = r.base;
   r.light ? (root.dataset.light = "") : delete root.dataset.light;
   root.style.zoom = r.zoom === 1 ? "" : String(r.zoom);
@@ -179,10 +261,32 @@ function paint(r) {
 }
 
 // ---- sharing ---------------------------------------------------------------------------
-export function shareCode(t) {
-  const json = JSON.stringify({ name: t.name, base: t.base, colors: t.colors });
-  const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(json)));
-  return "pulsar-theme:" + b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const pack = (o) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const shareCode = (t) => "pulsar-theme:" + pack({ name: t.name, base: t.base, colors: t.colors });
+
+/** The whole look as text, to send to a friend or your phone. Your own theme's colors go along. */
+export function lookCode(l = look()) {
+  const t = themeOf(l.theme), out = { ...l };
+  for (const k of Object.keys(out)) if (JSON.stringify(out[k]) === JSON.stringify(PLAIN[k])) delete out[k];
+  out.theme = l.theme;
+  if (t.mine) out.mine = { name: t.name, base: t.base, colors: t.colors };
+  return LOOK_CODE + pack(out);
+}
+export const LOOK_CODE = "pulsar-look:";
+/** Reads a look code. Only known choices are kept; null when it isn't one. */
+export function readLook(code) {
+  try {
+    const b64 = code.trim().slice(LOOK_CODE.length).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
+    const l = { ...PLAIN };
+    for (const [k, list] of Object.entries({ ...OPTIONS, font: FONTS.map((f) => [f.id]), art: ART.map((a) => [a.id]), corners: CORNERS.map((c) => [c.id]) })) if (list.some(([id]) => id === raw[k])) l[k] = raw[k];
+    for (const [k, [lo, hi]] of Object.entries(SLIDERS)) if (k !== "size" && typeof raw[k] === "number") l[k] = Math.max(lo, Math.min(hi, raw[k]));
+    for (const [k] of SWITCHES) if (typeof raw[k] === "boolean") l[k] = raw[k];
+    if (Array.isArray(raw.hide)) l.hide = PARTS.map(([id]) => id).filter((id) => raw.hide.includes(id));
+    if (raw.accent === "song" || /^#[0-9a-f]{6}$/i.test(raw.accent)) l.accent = raw.accent;
+    if (THEMES.some((t) => t.id === raw.theme)) l.theme = raw.theme;
+    return { look: l, mine: raw.mine && typeof raw.mine === "object" ? raw.mine : null };
+  } catch { return null; }
 }
 
 // The settings page from before Customize still calls these.
@@ -192,3 +296,4 @@ export const setTheme = (theme) => setLook({ theme });
 export const setAccent = (accent) => setLook({ accent });
 
 applyTheme();
+globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.addEventListener?.("change", () => applyTheme());

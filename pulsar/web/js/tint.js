@@ -64,3 +64,14 @@ export function tintOf(url) {
   cache.set(url, p);
   return p;
 }
+
+/** A cover's color, bright enough for buttons and the text on them, or null for a gray cover. */
+export function accentOf(tint, light = false) {
+  const [, h, s] = /^hsl\((\d+) (\d+)%/.exec(tint ?? "") ?? [];
+  if (!h || Number(s) < 14) return null;
+  const l = light ? 38 : 66, sat = Math.max(Number(s), light ? 65 : 78) / 100;
+  const f = (n) => { const k = (n + h / 30) % 12, a = sat * Math.min(l / 100, 1 - l / 100); return l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  const rgb = [f(0), f(8), f(4)];
+  const bright = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+  return { color: "#" + rgb.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join(""), on: bright > 0.55 ? "#000000" : "#ffffff" };
+}

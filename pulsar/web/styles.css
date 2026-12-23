@@ -733,7 +733,7 @@ input[type="range"]:hover::-moz-range-thumb, input[type="range"]:focus-visible::
 .menu button[aria-checked="true"] { color: var(--beam); }
 .menu button[aria-checked="true"]::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--beam); margin-left: auto; }
 .menu .back { color: var(--haze); }
-.toast { position: fixed; left: 50%; bottom: calc(var(--bar-h) + 18px); translate: -50% 0; z-index: 30; padding: 11px 16px; border-radius: calc(8px * var(--round)); background: #3d91f4; color: #fff; font-weight: 600; max-width: min(calc(90vw / var(--zoom)), 520px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.toast { position: fixed; left: 50%; bottom: calc(var(--bar-h) + 18px); translate: -50% 0; z-index: 30; padding: 11px 16px; border-radius: calc(8px * var(--round)); background: var(--star); color: var(--void); font-weight: 600; max-width: min(calc(90vw / var(--zoom)), 520px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 :root[data-theme="pulsar"] .toast { background: var(--star); color: var(--void); }
 .toast:has(.toast-btn) { display: flex; align-items: center; gap: 14px; padding-right: 8px; }
 .toast[hidden] { display: none; }
