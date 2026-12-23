@@ -61,7 +61,7 @@ export function fromMenu(anchor) {
 }
 export const fromChip = () => {
   const app = showing();
-  return `<button class="chip chip-from" data-from aria-haspopup="menu" aria-label="Show playlists from: ${esc(app ? nameOf(app) : "every app")}">${esc(app ? nameOf(app) : "All apps")}<svg aria-hidden="true"><use href="#i-chev-down"/></svg></button>`;
+  return `<button class="chip chip-from" data-from aria-haspopup="menu" title="Show playlists from one app">${esc(app ? nameOf(app) : "All apps")}<svg aria-hidden="true"><use href="#i-chev-down"/></svg></button>`;
 };
 /** The same choice for the design menu. */
 export function designRows() {

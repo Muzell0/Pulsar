@@ -9,6 +9,9 @@ import {
   THEMES, ACCENTS, FONTS, ART, COLOR_FIELDS, FINISHES, OPTIONS, SWITCHES, PARTS, SLIDERS, LOOK_CODE, canResize,
   look, setLook, resetLook, useFinish, currentFinish, lookNumber, lookSwitch, lookCode, readLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode, motion,
 } from "./theme.js";
+import * as layout from "./layout.js";
+
+const CONTRAST = SWITCHES.find((s) => s[0] === "contrast");
 
 const hexOf = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
@@ -93,11 +96,12 @@ export async function page(main, alive, tabsHTML) {
       <p>Automatic follows this device's own reduce motion setting. Calm only fades. Off is the lightest on an old PC.</p>
       ${pick(l, "motion", "Animations")}
       ${slideHTML("speed", "Speed")}
-      ${SWITCHES.map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
+      ${SWITCHES.filter(([id]) => id !== "contrast").map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
     </section>
     <section class="block" id="c-text">
       <h2>Text and shapes</h2>
       <p class="label">Font</p>${chipsHTML("font", FONTS, l.font)}
+      <label class="switch"><input type="checkbox" data-switch="contrast" ${document.documentElement.dataset.contrast ? "checked" : ""}>${CONTRAST[1]}</label><p class="setting-sub">${CONTRAST[2]} Follows your device until you choose.</p>
       ${slideHTML("round", "Round corners")}
       ${canResize() ? slideHTML("size", "Size of everything") : ""}
       ${pick(l, "covers", "Covers")}
@@ -105,6 +109,7 @@ export async function page(main, alive, tabsHTML) {
     </section>
     <section class="block" id="c-layout">
       <h2>Layout</h2>
+      <div class="settings-row" id="own-layout"><button class="ghost" data-own-layout>Move things around</button><span class="setting-sub">Drag Your Library, Now playing and the player where you want them. Save layouts by name.</span></div>
       ${pick(l, "density", "Lists")}
       ${pick(l, "cards", "Size of cards")}
       ${pick(l, "bar", "Player at the bottom")}
@@ -229,6 +234,7 @@ function wire(main, alive) {
     redraw();
     toast(say, { action: "Undo", run: () => { setLook(before); if (alive()) redraw(); } });
   };
+  $("[data-own-layout]", main).addEventListener("click", layout.start);
   $("#reset-look", main).addEventListener("click", () => whole(resetLook, "Back to the default look"));
   $(".finishes", main).addEventListener("click", (e) => {
     const f = FINISHES.find((x) => x.id === e.target.closest("[data-finish]")?.dataset.finish);

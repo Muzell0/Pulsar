@@ -28,7 +28,7 @@ export async function when(main, arg, alive) {
   const cell = (x, i) => { const w = `${dayName(Math.floor(i / 24))} ${hourName(i % 24)}: ${x ? plural(x, "play") : "nothing"}`; return x ? `<button data-cell="${i}" data-level="${level(x)}" title="${esc(w)}" aria-label="${esc(w)}"></button>` : `<i data-level="0"></i>`; };
   const part = (k) => { const p = d.parts[k]; return p.plays ? p.artists.map(([a]) => `<b>${esc(a)}</b>`).join(", ") : "<small>Quiet</small>"; };
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/look">Look back</a><h1 class="page-title">When you play what</h1>
-    <div class="chips flat">${SPANS.map(([x, w]) => `<a class="chip" href="#/when/${x}" aria-pressed="${x === days}">${w}</a>`).join("")}</div>
+    <div class="chips flat">${SPANS.map(([x, w]) => `<a class="chip" href="#/when/${x}" ${x === days ? 'aria-current="page"' : ""}>${w}</a>`).join("")}</div>
     ${d.plays ? `<p class="lede">You play the most on ${dayName(Math.floor(peak / 24))}s around ${hourName(peak % 24)}. Tap an hour to hear it.</p>
       <div class="clock-grid">${`<span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hour">${h % 6 ? "" : hourName(h)}</span>`).join("")}`}
         ${DAYS.map((_, w) => `<span class="day">${dayName(w, "short")}</span>${d.grid.slice(w * 24, w * 24 + 24).map((x, h) => cell(x, w * 24 + h)).join("")}`).join("")}</div>

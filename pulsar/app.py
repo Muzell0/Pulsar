@@ -20,6 +20,7 @@ from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
 from .cache import Downloads
+from .calls import Calls
 from .labels import Labels
 from .musicbrainz import MusicBrainz
 from .backup import Backups
@@ -176,7 +177,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble)]
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls)]
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
@@ -195,6 +196,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.songs = Songs(lambda: app.state.db)
     app.state.past = Past(lambda: app.state.db)
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
+    app.state.calls = Calls(player._broadcast)
+    app.state.calls.set(pc.load(settings.data_dir).get("calls"))
     app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
     app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
     app.state.places = Places(lambda: app.state.db, app.state.past)

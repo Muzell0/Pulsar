@@ -18,6 +18,9 @@ import * as stage from "./stage.js";
 import * as gadgets from "./gadgets.js";
 import * as wave from "./wave.js";
 import * as vinyl from "./vinyl.js";
+import * as speakers from "./speakers.js";
+import * as access from "./access.js";
+import "./layout.js";
 import * as origins from "./origins.js";
 import * as guess from "./guess.js";
 import * as places from "./places.js";
@@ -207,7 +210,7 @@ function route() {
   cameFromNow = false;
   shownPage = hash;
   motion.pageStart(parts);
-  views.render(parts);
+  access.pageChanged(views.render(parts));
 }
 let shownPage = null;      // the page drawn in the main panel
 let cameFromNow = false;   // the last thing on screen was Now playing
@@ -291,7 +294,7 @@ function closeNow() {
 }
 $("#np-close").addEventListener("click", () => {
   if (app.classList.contains("queue-open")) return app.classList.remove("queue-open");
-  if (nowpage.isPage()) return closeNow();
+  if (nowpage.isPage() || nowpage.both()) return closeNow();
   if (matchMedia("(max-width: 1060px)").matches) return closeNow();
   setNp(true);
 });
@@ -913,6 +916,7 @@ function onEvent(msg) {
     stateAt = performance.now();
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
+    access.songChanged(state.current, state.playing);
     video.follow(state);
   } else if (msg.type === "releases") {
     // New albums or singles from artists you follow (or someone looked at What's new).
@@ -924,6 +928,7 @@ function onEvent(msg) {
     store.refreshLibrary();
   } else if (["health", "alarm", "focus"].includes(msg.type)) {
     pc.onEvent(msg);
+    if (msg.type === "call") speakers.onCall(msg);
     if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
@@ -1026,6 +1031,7 @@ async function start() {
   route();
   people.load();
   pc.init();
+  speakers.init({ engine, state: () => state, mine: () => isOutput() && !state?.external, redraw: connect.redraw });
   tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });
   api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});
   api("/api/alarm").then((a) => a.ringing && pc.onAlarm({ ringing: true, snooze: a.snooze_minutes })).catch(() => {});

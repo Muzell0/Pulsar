@@ -17,9 +17,12 @@ const shuffled = (list, r = Math.random) => { const a = [...list]; for (let i = 
 export function questions(tracks, count, r = Math.random) {
   const seen = new Set(), all = shuffled(tracks.filter((t) => { const k = `${t.title}|${t.artists?.[0]}`.toLowerCase(); return !seen.has(k) && seen.add(k); }), r);
   return all.slice(0, count).map((t) => {
-    const others = all.filter((x) => x !== t && x.title.toLowerCase() !== t.title.toLowerCase());
-    const near = others.filter((x) => x.artists?.[0] === t.artists?.[0]).slice(0, 1);
-    return { song: t, choices: shuffled([t, ...near, ...shuffled(others.filter((x) => !near.includes(x)), r).slice(0, 3 - near.length)], r) };
+    const used = new Set([t.title.toLowerCase()]), take = (x) => !used.has(x.title.toLowerCase()) && used.add(x.title.toLowerCase());
+    const others = shuffled(all, r).sort((x, y) => (y.artists?.[0] === t.artists?.[0]) - (x.artists?.[0] === t.artists?.[0]));
+    const near = others.filter((x) => x.artists?.[0] === t.artists?.[0]).filter(take).slice(0, 1);
+    used.clear(); [t, ...near].forEach(take);
+    const wrong = [...near, ...shuffled(others.filter((x) => x.artists?.[0] !== t.artists?.[0] || !near.length), r).filter(take)].slice(0, 3);
+    return { song: t, choices: shuffled([t, ...wrong], r) };
   });
 }
 /** 100 to 1000: quicker is more. */

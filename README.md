@@ -195,6 +195,14 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Where you were** (`#/places`, off until you turn it on): the songs of each place. It stays on your PC.
 - **Ask for more:** in the command box, Siri or Stella say "play what I had on last Friday", "add this to gym",
   "who sings this?", "what album is this?" or "when did I last play this?".
+- **Tablets:** tap the song for its cover with the whole lyrics beside the queue, upright or sideways.
+- **Your own layout** (Settings > Customize > Layout > Move things around): drag Your Library, Now playing and the
+  player to another side, stack or hide them, and save layouts by name. For Spotify's design and Pulsar's own ones.
+- **Pick the speaker** (the device button): Pulsar in your headphones while a game stays on the speakers.
+- **Quiet for calls** (Settings > Playback, Windows): turns the music down or pauses it while Discord, Zoom, Teams or a
+  browser call uses the microphone. Pulsar only sees that it's in use and never listens.
+- **Screen readers and the keyboard:** pages, songs and sliders are read out, menus work with the arrow keys, and
+  Customize has a **Stronger contrast** switch that follows your device until you choose.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.

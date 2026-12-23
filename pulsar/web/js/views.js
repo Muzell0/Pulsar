@@ -1122,7 +1122,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="folders-block">
       <h2>Music folders</h2>
       <p>Pulsar plays every song in these folders and their subfolders. One folder per line.</p>
-      <textarea id="set-dirs" spellcheck="false"${lock}>${esc(st.music_dirs.join("\n"))}</textarea>
+      <textarea id="set-dirs" aria-label="Your music folders, one on each line" spellcheck="false"${lock}>${esc(st.music_dirs.join("\n"))}</textarea>
       <div class="settings-row"><button class="pill" id="save-dirs"${lock}>Save and rescan</button></div>
     </section>
     <section class="block" id="quality-block">
@@ -1172,6 +1172,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
     <section class="block" id="scrobble-block"><h2>Last.fm and ListenBrainz</h2><div id="scrobble-body"></div></section>
     <section class="block" id="discord-block" hidden><h2>Discord</h2><div id="discord-body"></div></section>
+    <section class="block" id="calls-block" hidden><h2>Quiet for calls</h2><div id="calls-body"></div></section>
     <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">

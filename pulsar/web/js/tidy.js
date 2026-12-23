@@ -341,7 +341,7 @@ export async function weeks(main, now, alive) {
   const { weeks: w } = await api("/api/discoveries").catch(() => ({ weeks: [] }));
   if (!alive() || w.length < 2) return;
   const name = (m) => { const d = new Date(`${m}T12:00`); return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }); };
-  $(".actions", main)?.insertAdjacentHTML("afterend", `<nav class="chips flat week-chips" aria-label="Earlier weeks">${w.map((x, i) => `<a class="chip" href="#/mix/${encodeURIComponent(x.id)}" aria-pressed="${x.id === now}">${i ? name(x.monday) : "This week"}</a>`).join("")}</nav>`);
+  $(".actions", main)?.insertAdjacentHTML("afterend", `<nav class="chips flat week-chips" aria-label="Earlier weeks">${w.map((x, i) => `<a class="chip" href="#/mix/${encodeURIComponent(x.id)}" ${x.id === now ? 'aria-current="page"' : ""}>${i ? name(x.monday) : "This week"}</a>`).join("")}</nav>`);
 }
 
 // ---------- files dropped on the window ----------

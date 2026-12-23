@@ -47,6 +47,7 @@
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
+  <a class="skip" href="#main">Skip to the page</a>
   <div class="backdrop" id="backdrop" aria-hidden="true"><img alt=""><img alt=""><i></i><i></i><i></i></div>
   <!-- the desktop window's own buttons, when Pulsar's top bar is the title bar (titlebar.py, js/window.js) -->
   <div class="win-buttons" id="win-buttons" role="group" aria-label="Window">
@@ -103,8 +104,8 @@
     <!-- middle: the current page -->
     <main class="panel main" id="main" tabindex="-1"></main>
     <!-- drag these to resize the side panels (double-click to reset) -->
-    <div class="resizer resizer-lib" data-resize="lib" role="separator" aria-orientation="vertical" aria-label="Resize Your Library" tabindex="0" title="Drag to resize. Double-click to reset."></div>
-    <div class="resizer resizer-np" data-resize="np" role="separator" aria-orientation="vertical" aria-label="Resize Now playing" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+    <div class="resizer resizer-lib" data-resize="lib" role="separator" aria-valuemin="76" aria-valuemax="560" aria-valuenow="300" aria-orientation="vertical" aria-label="Resize Your Library" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+    <div class="resizer resizer-np" data-resize="np" role="separator" aria-valuemin="260" aria-valuemax="560" aria-valuenow="340" aria-orientation="vertical" aria-label="Resize Now playing" tabindex="0" title="Drag to resize. Double-click to reset."></div>
 
     <!-- right: Now playing view -->
     <aside class="panel np" aria-label="Now playing">
@@ -131,7 +132,7 @@
           <button class="icon-btn" id="np-like" aria-label="Like" aria-pressed="false" disabled><svg class="as-heart"><use href="#i-heart"/></svg><svg class="as-thumb"><use href="#i-thumb"/></svg></button>
           <button class="icon-btn" id="np-more" aria-label="More options for this song" aria-haspopup="menu" disabled><svg><use href="#i-more"/></svg></button>
         </div>
-        <div class="np-on" id="np-on" aria-label="What's changed about how it plays"></div>
+        <div class="np-on" id="np-on" role="group" aria-label="What's changed about how it plays"></div>
         <!-- designs with waveforms: the song's shape. The slider lies over it, unseen, so dragging and arrow keys work. -->
         <div class="np-wave" id="np-wave"><canvas aria-hidden="true"></canvas><input type="range" id="w-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="w-pos">0:00</span><span id="w-dur">0:00</span></div>
         <!-- full controls, shown on phones where the bar is a mini player -->
@@ -170,7 +171,7 @@
     <!-- bottom: player bar (a floating mini player on phones) -->
     <footer class="bar">
       <div class="bar-track">
-        <a class="bar-open" href="#/now" aria-label="Open now playing">
+        <a class="bar-open" href="#/now" title="Open now playing">
           <img id="bar-art" alt="" hidden>
           <div class="bar-text"><b id="bar-title">Nothing playing</b><span id="bar-artist"></span></div>
         </a>
@@ -212,6 +213,7 @@
   </div>
 
   <div class="menu" id="menu" role="menu" hidden></div>
+  <div class="sr-only" id="say" role="status" aria-live="polite"></div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <button class="unlock" id="unlock" hidden>Pulsar wants to play on this device. Tap to allow sound.</button>
 

@@ -271,8 +271,20 @@ export class Engine {
     this.applyVolume();
   }
 
+  /** Softer for a while (a call), under whatever the volume is. */
+  setQuiet(q) {
+    this.quiet = q;
+    this.applyVolume();
+  }
+
+  /** Which speaker this device plays on: an id from the browser, or "" for its own choice. */
+  async useSpeaker(id) {
+    this.speaker = id;
+    if (this.ctx?.setSinkId && this.ctx.sinkId !== id) await this.ctx.setSinkId(id);
+  }
+
   applyVolume() {
-    const v = Math.max(0, Math.min(1, Number(this.volume) || 0));
+    const v = Math.max(0, Math.min(1, Number(this.volume) || 0)) * (this.quiet ?? 1);
     this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
     if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
   }
@@ -501,6 +513,7 @@ export class Engine {
     if (this.ctx || !window.AudioContext) return;
     try {
       this.ctx = new AudioContext();
+      if (this.speaker) this.useSpeaker(this.speaker).catch(() => {});
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.7;

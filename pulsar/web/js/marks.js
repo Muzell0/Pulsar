@@ -111,7 +111,7 @@ export async function page(main, arg, alive, { list, ctx }) {
   const { tracks } = await api(`/api/marks/${at}?tag=${encodeURIComponent(tag)}`);
   if (!alive()) return;
   store.absorb(tracks);
-  const chip = (href, text, on, n) => `<a class="chip" href="${href}" ${on ? 'aria-current="page"' : ""} aria-pressed="${on}">${esc(text)}<small>${n}</small></a>`;
+  const chip = (href, text, on, n) => `<a class="chip" href="${href}" ${on ? 'aria-current="page"' : ""}>${esc(text)}<small>${n}</small></a>`;
   main.innerHTML = `<div class="page marks-page"><h1 class="page-title">Tags and stars</h1>
     <div class="chips flat">${chip("#/tags/rated", "Stars", at === "rated", m.rated)}${chip("#/tags/notes", "Notes", at === "notes", m.notes)}
       ${m.tags.map((x) => chip(`#/tags/tag/${encodeURIComponent(x.tag)}`, x.tag, at === "tag" && x.tag === tag, x.count)).join("")}</div>

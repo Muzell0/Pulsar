@@ -65,7 +65,7 @@ export async function look(main, arg, alive) {
     <h2 class="shelf-title">On this day</h2>
     ${d.day.length ? d.day.map((x) => `<h3>${x.year}<small>${plural(new Date().getFullYear() - x.year, "year")} ago, ${plural(x.plays, "play")}</small></h3>${rowsHTML(`d${x.year}`, x.tracks, (t) => (t.plays > 1 ? plural(t.plays, "play") : ""))}`).join("")
       : `<p class="lede">Nothing from ${new Date().toLocaleDateString(undefined, { month: "long", day: "numeric" })} in earlier years yet.</p>`}
-    <div class="look-year"><h2 class="shelf-title">Your ${d.year}</h2><div class="chips flat">${d.years.map((y) => `<a class="chip" href="#/look/${y}" aria-pressed="${y === d.year}">${y}</a>`).join("")}</div></div>
+    <div class="look-year"><h2 class="shelf-title">Your ${d.year}</h2><div class="chips flat">${d.years.map((y) => `<a class="chip" href="#/look/${y}" ${y === d.year ? 'aria-current="page"' : ""}>${y}</a>`).join("")}</div></div>
     ${calendarHTML(d.calendar, d.year)}
     <h3>Time machine<small>Pick a month to go back to</small></h3>
     <div class="look-months">${months.map((m, i) => (has.has(i + 1) ? `<a class="chip" href="#/look/${d.year}-${pad(i + 1)}">${esc(m)}</a>` : `<span class="chip" aria-disabled="true">${esc(m)}</span>`)).join("")}</div>

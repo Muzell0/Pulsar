@@ -23,10 +23,13 @@ function apply() {
   app.classList.toggle("lib-mini", !!saved.mini);
   saved.mini ? app.style.setProperty("--lib-w", `${LIB.mini}px`)
     : saved.lib ? app.style.setProperty("--lib-w", `${saved.lib}px`) : app.style.removeProperty("--lib-w");
+  requestAnimationFrame(() => { for (const h of $$("[data-resize]")) h.setAttribute("aria-valuenow", String(Math.round(h.dataset.resize === "lib" ? libWidth() : npWidth()))); });
   saved.np ? app.style.setProperty("--np-w", `${saved.np}px`) : app.style.removeProperty("--np-w");
   window.dispatchEvent(new Event("pulsar:panels"));
 }
 
+/** Your own layout can put a panel on the other side: then its handle pulls the other way. */
+const flipped = (which) => (app.dataset[`${which}At`] ?? "") === (which === "lib" ? "right" : "left");
 let widthBeforeDrag = null;  // so collapsing and reopening returns to the width you had
 
 function setLib(raw) {
@@ -67,7 +70,7 @@ for (const handle of $$("[data-resize]")) {
     widthBeforeDrag = which === "lib" && !saved.mini ? Math.round(start) : (saved.lib ?? null);
     const move = (ev) => {
       const dx = (ev.clientX - startX) / zoom();
-      which === "lib" ? setLib(start + dx) : setNp(start - dx);
+      (which === "lib") !== flipped(which) ? (which === "lib" ? setLib(start + dx) : setNp(start + dx)) : (which === "lib" ? setLib(start - dx) : setNp(start - dx));
     };
     const up = () => {
       handle.classList.remove("dragging");
@@ -85,7 +88,7 @@ for (const handle of $$("[data-resize]")) {
     if (e.key === "Enter") return reset(which);
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const dir = e.key === "ArrowRight" ? 1 : -1;
+    const dir = (e.key === "ArrowRight" ? 1 : -1) * (flipped(which) ? -1 : 1);
     if (which === "lib") setLib((saved.mini ? LIB.mini : libWidth()) + dir * step);
     else setNp(npWidth() - dir * step);
     persist();

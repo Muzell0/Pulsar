@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .. import hotkeys, pc, say
+from .. import calls, hotkeys, pc, say
 from ..sources.youtube import SourceError
 from .library import _st
 from .settings import _is_local
@@ -142,7 +143,8 @@ def this_pc(request: Request):
     here = _is_local(request)
     return {"app": bool(st.desktop) and here, "editable": here, "actions": hotkeys.ACTIONS, "hotkeys": keys,
             "taken": st.desktop.hotkeys.taken if st.desktop and st.desktop.hotkeys else [],
-            "discord": {"on": bool(disc.get("on")), "app_id": disc.get("app_id", "") if here else "", "words": st.discord.words}}
+            "discord": {"on": bool(disc.get("on")), "app_id": disc.get("app_id", "") if here else "", "words": st.discord.words},
+            "calls": {**st.calls.settings, "works": os.name == "nt"}}
 
 
 class KeysIn(BaseModel):
@@ -164,6 +166,25 @@ def set_hotkeys(body: KeysIn, request: Request):
     pc.save(st.settings.data_dir, {"hotkeys": now})
     if st.desktop and st.desktop.hotkeys:
         st.desktop.hotkeys.set(now)
+    return this_pc(request)
+
+
+class CallsIn(BaseModel):
+    on: bool
+    how: Literal["lower", "pause"] = "lower"
+
+
+@router.get("/pc/call")
+def call_now(request: Request):
+    return _st(request).calls.status()
+
+
+@router.put("/pc/calls")
+def set_calls(body: CallsIn, request: Request):
+    _only_here(request)
+    st = _st(request)
+    pc.save(st.settings.data_dir, {"calls": calls.clean(body.model_dump())})
+    st.calls.set(body.model_dump())
     return this_pc(request)
 
 

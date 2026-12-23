@@ -106,6 +106,14 @@ export async function drawPc() {
   const r = await api("/api/pc").catch(() => null), keys = $("#hotkeys-body"), disc = $("#discord-body");
   if (!r || !keys) return;
   $("#hotkeys-block").hidden = $("#discord-block").hidden = !r.editable;
+  $("#calls-block").hidden = !r.editable;
+  $("#calls-body").innerHTML = `<p>When Discord, Zoom, Teams or a call in your browser uses the microphone, your music steps back. It comes back when the call ends.</p>
+    <label class="switch"><input type="checkbox" id="calls-on" ${r.calls.on ? "checked" : ""}>Quiet for calls</label>
+    ${r.calls.on ? `<div class="chips flat">${[["lower", "Turn it down"], ["pause", "Pause it"]].map(([k, t]) => `<button class="chip" data-calls="${k}" aria-pressed="${r.calls.how === k}">${t}</button>`).join("")}</div>` : ""}
+    <p class="setting-sub">${r.calls.works ? "Pulsar only sees that an app is using the microphone. It never listens." : "This works on Windows."}</p>`;
+  const setCalls = async (x) => { if (await attempt(() => api("/api/pc/calls", { method: "PUT", body: { on: r.calls.on, how: r.calls.how, ...x } }))) drawPc(); };
+  $("#calls-on").addEventListener("change", (e) => setCalls({ on: e.target.checked }));
+  $$("[data-calls]").forEach((b) => b.addEventListener("click", () => setCalls({ how: b.dataset.calls })));
   const h = r.hotkeys;
   keys.innerHTML = `<p>These work in any game or app, even with Pulsar hidden. Each one stops doing anything else on your PC while it's on. Click one to change it.</p>
     <label class="switch"><input type="checkbox" id="hotkeys-on" ${h.on ? "checked" : ""}>Shortcuts everywhere</label>

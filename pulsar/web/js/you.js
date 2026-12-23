@@ -30,7 +30,7 @@ export function weekName(start, end) {
 const whenWords = (back) => (back === 0 ? "this week" : back === 1 ? "last week" : "that week");
 const RANGES = [["", "By week"], ["month", "Last 4 weeks"], ["half", "Last 6 months"], ["all", "All time"]];
 export const rangeChips = (on) => `<div class="chips stats-chips" role="group" aria-label="Time range">${RANGES.map(([k, label]) =>
-  `<a class="chip" href="#/stats${k && `/${k}`}" aria-pressed="${k === on}">${label}</a>`).join("")}</div>`;
+  `<a class="chip" href="#/stats${k && `/${k}`}" ${k === on ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</div>`;
 
 const fan = (covers, round) => `<div class="stat-fan${round ? " round" : ""}">${covers.slice(0, 3).map((c) => coverHTML(c, { round })).join("")}</div>`;
 
@@ -201,7 +201,7 @@ export async function recents(main, _, alive) {
 export const PARTS = [
   ["people", "i-people", "Profiles and friends", "Profiles • Parental controls • Friends • Concerts", ["#people-block"]],
   ["display", "i-note", "Content and display", "Design • Colors • Folders", ["#appearance-block"]],
-  ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm • Shortcuts", ["#playback-block", "#touch-block", "#alarm-block", "#tuner-block", "#radio-block", "#hotkeys-block"]],
+  ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm • Shortcuts", ["#playback-block", "#touch-block", "#alarm-block", "#tuner-block", "#radio-block", "#calls-block", "#hotkeys-block"]],
   ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#sound-block", "#quality-block", "#whisper-block"]],
   ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • Last.fm • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#siri-block", "#scrobble-block", "#discord-block", "#sync-block"]],
   ["offline", "i-down", "Downloads and files", "Downloads • Music folders", ["#downloads-block", "#folders-block"]],

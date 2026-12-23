@@ -21,7 +21,7 @@ export function art(url) {
   return t ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}` : url;
 }
 
-export const skeletonHTML = (rows = 7) => `<div class="skeleton" aria-busy="true" aria-label="Loading">${"<i></i>".repeat(rows)}</div>`;
+export const skeletonHTML = (rows = 7) => `<div class="skeleton" role="status" aria-busy="true" aria-label="Loading">${"<i></i>".repeat(rows)}</div>`;
 
 export function clock(s) {
   if (!Number.isFinite(s) || s < 0) return "0:00";
@@ -148,10 +148,30 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
+// Up, down, Home, End and the first letter move through an open menu.
+document.addEventListener("keydown", (e) => {
+  const el = menu();
+  if (!el || el.hidden) return;
+  const rows = $$("button", el), at = rows.indexOf(document.activeElement);
+  if (!rows.length) return;
+  const to = { ArrowDown: (at + 1) % rows.length, ArrowUp: (at - 1 + rows.length) % rows.length, Home: 0, End: rows.length - 1 }[e.key]
+    ?? (e.key.length === 1 && !e.ctrlKey && !e.metaKey && e.key !== " " ? [...rows.keys()].map((i) => (at + 1 + i) % rows.length).find((i) => rows[i].textContent.trim().toLowerCase().startsWith(e.key.toLowerCase())) : undefined);
+  if (to === undefined) return;
+  e.preventDefault();
+  e.stopPropagation();
+  rows[to].focus();
+}, true);
+
+/** A dialog's title is its name, so a screen reader says it when it opens. */
+export function nameDialog(d) {
+  const show = d.showModal?.bind(d);
+  if (show) d.showModal = () => { const h = $("h2", d); if (h) d.setAttribute("aria-label", h.textContent.trim()); show(); };
+}
+
 /** An empty <dialog> to fill and show, made the first time it's needed. */
 export function openDialog(id, cls) {
   let d = document.getElementById(id);
-  if (!d) { d = Object.assign(document.createElement("dialog"), { id, className: cls }); document.body.append(d); }
+  if (!d) { d = Object.assign(document.createElement("dialog"), { id, className: cls }); document.body.append(d); nameDialog(d); }
   return d;
 }
 
