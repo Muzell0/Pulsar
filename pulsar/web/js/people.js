@@ -6,12 +6,16 @@ import { $, $$, esc, artists, plural, toast, attempt, ask, confirmBox, copyText,
 import * as store from "./store.js";
 import { subHead, share } from "./you.js";
 import * as circles from "./circles.js";
+import * as together from "./together.js";
+import { doorHTML } from "./guests.js";
 import { calendarMenu, gigsSection } from "./credits.js";
 
 let ctx;  // from views.js: play, enqueue, current, go
 export const init = (c) => {
   ctx = c;
-  circles.init(c, { friends: () => friends, avatar, reload: async () => { await loadFriends(); if (open?.alive()) open.draw(); } });
+  const mine = { friends: () => friends, avatar, reload: async () => { await loadFriends(); if (open?.alive()) open.draw(); } };
+  circles.init(c, mine);
+  together.init(c, mine);
 };
 
 export let profiles = { active: "me", has_pin: false, profiles: [{ id: "me", name: "", color: "#1ed760", kid: false, limits: {} }], colors: [] };
@@ -50,6 +54,7 @@ export async function onEvent(msg) {
   if (msg.group_new) toast(`${msg.by} added you to ${msg.group_new}`, { action: "Open", run: () => (location.hash = `#/messages/${msg.chat}`) });
   if (msg.group_gone) toast(`${msg.group_gone} is over, or you were taken out of it`);
   if (msg.picked) { toast(`${msg.picked}'s song of the day: ${msg.text}`, { action: "Show", run: () => (location.hash = "#/friends") }); await circles.loadDays(); }
+  together.onEvent(msg);
   if (msg.taste) return circles.onTaste(msg.taste);
   if (msg.asked) toast(`${msg.asked} wants to be friends`, { action: "Show", run: () => (location.hash = "#/friends") });
   if (msg.joined) toast(`You and ${msg.joined} are friends now`);
@@ -114,6 +119,7 @@ export async function friendsPage(main, _, alive) {
       ${d.error ? `<p class="status-line bad"><svg><use href="#i-x"/></svg>${esc(d.error)}</p>` : ""}
       ${asks.map((f) => `<div class="ask-card" data-id="${esc(f.id)}">${avatar(f.name, { id: f.id })}<span><b>${esc(f.name)}</b><small>wants to be friends</small></span>
         <button class="pill" data-accept>Accept</button><button class="ghost" data-remove="no">Not now</button></div>`).join("")}
+      ${together.asksHTML(d)}
       ${list.length ? `<div class="friend-list">${list.map((f) => `<div class="friend" data-id="${esc(f.id)}"><a class="friend-row${f.unread ? " unread" : ""}" href="#/messages/${esc(f.id)}">${avatar(f.name, { id: f.id })}
           <span><b>${esc(f.name)}</b><small>${esc(songLine(f) || "Hasn't shared a song yet")}</small></span>
           ${f.live ? `<i class="eq on" role="img" aria-label="Listening now"><b></b><b></b><b></b></i>` : `<small>${f.at ? ago(f.at) : ""}</small>`}${f.unread ? `<i class="count">${f.unread}</i>` : ""}</a>
@@ -123,7 +129,9 @@ export async function friendsPage(main, _, alive) {
         : asks.length ? "" : `<p class="empty" style="padding-left:0">No friends here yet. Send someone your code, and paste theirs below.</p>`}
       ${list.length ? `${circles.daysHTML()}
       <div class="shelf-head"><h2 class="shelf-title">Groups</h2><button class="ghost small" id="new-group">New group</button></div>
-      ${d.groups.map(friendRow).join("") || `<p class="empty" style="padding-left:0">A chat with several friends at once, songs and all.</p>`}` : ""}
+      ${d.groups.map(friendRow).join("") || `<p class="empty" style="padding-left:0">A chat with several friends at once, songs and all.</p>`}
+      ${together.sectionHTML(d)}` : ""}
+      ${doorHTML()}
       ${weekHTML(list)}
       ${d.code ? `<section class="block"><h2>Add a friend</h2>
         <p>They need Pulsar too. Send them your code, or paste the one they sent you. One of you is enough: the other gets a request to accept.</p>
@@ -148,7 +156,7 @@ export async function friendsPage(main, _, alive) {
         <form id="friends-on"><label>Your name, as friends see it<input id="friends-name" maxlength="40" required autocomplete="off" value="${esc(active().name)}"></label>
           <label class="switch"><input type="checkbox" id="share-first" checked> Share what I'm listening to with friends</label>
           <button class="pill">Turn on friends</button></form>
-        <p class="fine">${PRIVACY} Nothing is sent until you turn this on.</p></section></div>`;
+        <p class="fine">${PRIVACY} Nothing is sent until you turn this on.</p></section>${doorHTML()}</div>`;
     $("#friends-on", main).addEventListener("submit", (e) => { e.preventDefault(); me({ name: $("#friends-name", main).value, share: $("#share-first", main).checked }); });
   };
   const me = async (body) => { const r = await attempt(() => api("/api/friends/me", { method: "PUT", body })); if (r) { friends = r; changed(); } if (alive()) draw(); };
@@ -168,6 +176,7 @@ export async function friendsPage(main, _, alive) {
     if (b?.id === "new-group") return circles.newGroup();
     if (b?.id === "pick-day") return circles.pickDay();
     if (b?.dataset.daySong !== undefined) return circles.playDay(b.dataset.id);
+    if (b && await together.onClick(b)) return;
     const f = friends.friends.find((x) => x.id === e.target.closest("[data-id]")?.dataset.id);
     if (!b || !alive() || !main.querySelector(".friends-page")) return;
     if (b.id === "copy-code") return copyText(friends.code, "Code copied. Send it to a friend.");
@@ -196,6 +205,8 @@ function friendMenu(anchor, f) {
   openMenu(anchor, [
     { text: "Message", icon: "i-chat", run: () => (location.hash = `#/messages/${f.id}`) },
     { text: "Compare taste", icon: "i-people", run: () => circles.compare(f) },
+    together.blendRow(f),
+    { text: "Share a playlist with them", icon: "i-list", run: () => setTimeout(() => together.newMenu(anchor)) },
     ...(f.song?.id ? [{ text: `React to ${f.song.title}`, icon: "i-heart", run: () => setTimeout(() => circles.reactMenu(anchor, f)) }] : []),
     ...(f.song?.id ? [{ text: `Play ${f.song.title}`, icon: "i-play", run: () => ctx.play([f.song], 0, { source: null }) }, { text: "Add their song to the queue", icon: "i-plus", run: () => ctx.enqueue(f.song) }] : []),
     { sep: true },

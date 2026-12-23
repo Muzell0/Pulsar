@@ -88,6 +88,7 @@ class People:
             "type": "concerts", "unseen": db.unseen_concerts(), "found": found[:5], "count": len(found)}))
         me.friends = Friends(db, folder, st.settings.friends_relay, tell=lambda msg: self._tell(me, lambda: {**msg, "unread": me.friends.unread()}),
                              week=lambda: self._week(db), allowed=lambda: self.limits(pid)["friends"])
+        me.friends.together.changed = me.offline.wake
         return me
 
     @staticmethod

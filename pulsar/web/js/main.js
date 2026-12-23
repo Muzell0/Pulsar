@@ -23,6 +23,7 @@ import * as access from "./access.js";
 import "./layout.js";
 import * as origins from "./origins.js";
 import * as guess from "./guess.js";
+import * as guests from "./guests.js";
 import * as places from "./places.js";
 import "./designs.js";
 import { shell, markTab } from "./shell.js";
@@ -932,6 +933,8 @@ function onEvent(msg) {
     if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
+  } else if (msg.type === "guests") {
+    guests.onEvent(msg);
   } else if (msg.type === "stand-in") {
     toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
   } else if (msg.type === "milestone") {

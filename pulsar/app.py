@@ -27,6 +27,7 @@ from .backup import Backups
 from .discord import Discord
 from .focus import Focus
 from .health import Health
+from .guests import Party
 from .helpers import Helpers
 from .gigs import Gigs
 from .spelling import Spelling
@@ -46,7 +47,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -197,6 +198,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.past = Past(lambda: app.state.db)
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
     app.state.calls = Calls(player._broadcast)
+    app.state.party = Party(player, player._broadcast)
     app.state.calls.set(pc.load(settings.data_dir).get("calls"))
     app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
     app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
@@ -246,7 +248,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     async def require_token(request: Request, call_next):
         from_this_pc = (request.client.host if request.client else "") in ("127.0.0.1", "::1")
         # /api/pair checks its own 6-digit code instead of the token.
-        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair":
+        if settings.token and request.url.path.startswith("/api") and not from_this_pc and request.url.path != "/api/pair" and not request.url.path.startswith("/api/guest/"):  # guests.py checks its own code
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
@@ -256,6 +258,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         # Your likes or playlists may have changed: the downloaded ones follow along.
         if request.method not in ("GET", "HEAD") and request.url.path.startswith(("/api/likes", "/api/playlists", "/api/undo")):
             app.state.offline.wake()
+            app.state.friends._work.set()  # a shared playlist may have changed
         return res
 
     @app.get("/api/info")
@@ -278,6 +281,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(pc_routes.router)
     app.include_router(keep_routes.router)
     app.include_router(extras_routes.router)
+    app.include_router(guests_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

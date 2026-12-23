@@ -1,6 +1,7 @@
 """Mixes made from your listening, songs that fit a playlist, genres, and your play history."""
 from __future__ import annotations
 
+import asyncio
 import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -15,7 +16,8 @@ _BROWSE_FOR = 12 * 3600  # genres hardly change: ask YouTube Music twice a day a
 async def mixes(request: Request):
     """The Made for you shelf. Songs come from /api/mixes/<id>."""
     out = []
-    for m in await _st(request).mixes.all():
+    st = _st(request)
+    for m in [*await asyncio.to_thread(st.friends.together.mixes), *await st.mixes.all()]:
         covers = list(dict.fromkeys(t.cover for t in m["tracks"] if t.cover))[:4]
         out.append({"type": "mix", "id": m["id"], "title": m["name"], "subtitle": m["description"], "covers": covers})
     return {"mixes": out}
@@ -23,7 +25,8 @@ async def mixes(request: Request):
 
 @router.get("/mixes/{mid}")
 async def mix(mid: str, request: Request):
-    m = await _st(request).mixes.get(mid)
+    st = _st(request)
+    m = await asyncio.to_thread(st.friends.together.mix, mid[6:]) if mid.startswith("blend-") else await st.mixes.get(mid)
     if not m:
         raise HTTPException(404, "That mix isn't ready. Play some more music and look again.")
     return {**m, "tracks": _decorate(request, m["tracks"])}

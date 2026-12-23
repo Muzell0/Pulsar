@@ -37,6 +37,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .circles import REACTIONS, TABLES, Circles, extras, said
 from .models import Track
+from .together import TABLES as MORE_TABLES
+from .together import Together
 
 log = logging.getLogger("pulsar.friends")
 
@@ -231,6 +233,7 @@ class Friends:
             self.me = None
         self.keys = Keys(self.me["key"]) if self.me else None
         self.circles = Circles(self)
+        self.together = Together(self)
         if self.me and not self.me.get("signs"):  # from before groups: friends don't have our signature yet
             self.me["signs"] = True
             for f in self._all("friend"):
@@ -278,7 +281,7 @@ class Friends:
     def turn_off(self) -> None:
         """Forget everyone and everything, and stop talking to the relay."""
         with self.db.conn() as c:
-            for table in (*TABLES, "messages", "friends", "outbox"):
+            for table in (*TABLES, *MORE_TABLES, "messages", "friends", "outbox"):
                 c.execute(f"DELETE FROM {table}")
         self.me = self.keys = None
         self._song = self._feed_due = None
@@ -368,6 +371,7 @@ class Friends:
             else:
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
         if f["state"] == "friend":
+            self.together.forget_friend(fid)
             self._send(fid, {"k": "bye"})
             self._new_feed()
             self._save()
@@ -430,7 +434,7 @@ class Friends:
             return 0
         with self.db.conn() as c:
             return (c.execute("SELECT COUNT(*) FROM messages WHERE mine = 0 AND state = 'new'").fetchone()[0]
-                    + c.execute("SELECT COUNT(*) FROM friends WHERE state = 'wants'").fetchone()[0]) + self.circles.unread()
+                    + c.execute("SELECT COUNT(*) FROM friends WHERE state = 'wants'").fetchone()[0]) + self.circles.unread() + self.together.waiting()
 
     def status(self) -> dict:
         if not self.me:
@@ -447,7 +451,7 @@ class Friends:
                         "week": feed.get("week"), "last": last.get(f["id"]), "unread": new.get(f["id"], 0)})
         return {"on": True, "name": self.me["name"], "share": self.me["share"], "connected": self.connected, "error": self.error,
                 "code": make_code(self.keys.public, self.me["inbox"], self.me["name"]), "friends": out, "unread": self.unread(),
-                "groups": self.circles.groups(), "reactions": REACTIONS}
+                "groups": self.circles.groups(), **self.together.status(), "reactions": REACTIONS}
 
     # ---- what you're playing ----
     def playing(self, track: Track) -> None:
@@ -621,7 +625,7 @@ class Friends:
             return
         elif k == "msg":
             self._message_from(f, note)
-        elif self.circles.note(f, note):
+        elif self.circles.note(f, note) or self.together.note(f, note):
             pass
         elif k == "ack" and isinstance(note.get("ids"), list):
             ids = [str(i) for i in note["ids"][:50]]
@@ -630,6 +634,7 @@ class Friends:
                 c.executemany("UPDATE messages SET state = 'delivered' WHERE id = ? AND friend_id = ? AND mine = 1", [(i, fid) for i in ids])
             self.tell({"type": "friends", "chat": fid})
         elif k == "bye":
+            self.together.forget_friend(fid)
             with self.db.conn() as c:
                 c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
@@ -778,6 +783,7 @@ class Friends:
             while True:
                 try:
                     if self.me and self.allowed():
+                        await asyncio.to_thread(self.together.tick)
                         await self.send_waiting(http)
                 except Exception:
                     log.exception("Friends: sending failed")

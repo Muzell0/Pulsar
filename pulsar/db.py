@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from . import keep, places, sound, translate
+from . import keep, places, sound, together, translate
 from .models import Track
 
 SCHEMA = """
@@ -273,7 +273,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA)
             self._migrate(c)
             if shared:  # without its own, a table's name means the one in the attached database
                 for table in SHARED:
@@ -284,7 +284,7 @@ class Database:
         """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA)
             self._migrate(c)
             if self.shared:
                 for table in SHARED:

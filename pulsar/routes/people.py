@@ -280,6 +280,49 @@ async def taste(fid: str, request: Request):
     return f.circles.taste(fid)
 
 
+# ---- Blend and shared playlists (together.py) ----
+class ShareIn(BaseModel):
+    playlist: str = Field(max_length=40)
+    friends: list[str] = Field(min_length=1, max_length=20)
+
+
+@router.post("/blends/{fid}")
+@_said_no
+async def blend(fid: str, request: Request):
+    """Ask a friend for a Blend, or say yes to theirs."""
+    return _friends(request).together.blend(fid)
+
+
+@router.delete("/blends/{fid}")
+@_said_no
+async def end_blend(fid: str, request: Request):
+    _friends(request).together.end_blend(fid)
+    return {"ok": True}
+
+
+@router.post("/shared")
+@_said_no
+async def share_playlist(body: ShareIn, request: Request):
+    return _friends(request).together.share(body.playlist, body.friends)
+
+
+@router.post("/shared/{sid}/join")
+@_said_no
+async def join_playlist(sid: str, request: Request):
+    return _friends(request).together.join(sid)
+
+
+@router.delete("/shared/{sid}")
+@_said_no
+async def stop_sharing(sid: str, request: Request, friend: str = ""):
+    """Stop sharing, leave, or say no. With friend: take that one person out."""
+    t = _friends(request).together
+    if friend:
+        return t.take_out(sid, friend)
+    t.leave(sid)
+    return {"ok": True}
+
+
 # ---- concerts -----------------------------------------------------------------------------
 class ConcertsIn(BaseModel):
     key: str | None = Field(None, max_length=200)

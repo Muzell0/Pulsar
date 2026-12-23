@@ -33,6 +33,8 @@ import { shelf } from "./vinyl.js";
 import { floatRows } from "./floats.js";
 import * as origins from "./origins.js";
 import * as guess from "./guess.js";
+import * as guests from "./guests.js";
+import * as together from "./together.js";
 import * as places from "./places.js";
 import { scrobbleBlock } from "./scrobble.js";
 import { fixTiming, typeWords } from "./timing.js";
@@ -531,10 +533,12 @@ const PAGES = {
     const m = await api(`/api/mixes/${encodeURIComponent(id)}`);
     if (!alive()) return;
     store.absorb(m.tracks);
+    if (m.blend) m.tracks.forEach((t) => { t.where = together.whoWords(m.blend.who[t.id], m.blend.name); });
     const covers = [...new Set(m.tracks.map((t) => t.cover).filter(Boolean))];
-    main.innerHTML = heroHTML({ kind: "Made for you", title: m.name, coverHtml: coverHTML(covers), desc: m.description, meta: `${plural(m.tracks.length, "song")}, ${totalTime(m.tracks)}` })
-      + actionsHTML({ save: true }) + `<div id="list"></div>`;
+    main.innerHTML = heroHTML({ kind: m.blend ? "Blend" : "Made for you", title: m.name, coverHtml: coverHTML(covers), desc: m.description, meta: `${plural(m.tracks.length, "song")}, ${totalTime(m.tracks)}` })
+      + actionsHTML({ save: true }) + (m.blend ? together.blendHead(m.blend) : "") + `<div id="list"></div>`;
     new TrackList($("#list"), m.tracks);
+    $("[data-end-blend]", main)?.addEventListener("click", async () => { if (await together.endBlend({ id: m.blend.friend, name: m.blend.name })) location.hash = "#/friends"; });
     if (id.startsWith("fresh-finds")) tidy.weeks(main, id, alive);
     wireActions(main, () => m.tracks, { save: () => saveCopy(`${m.name}, ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, m.tracks) });
   },
@@ -759,8 +763,8 @@ const PAGES = {
     }
     const origin = p.platform !== "pulsar" && !synced ? `From ${platforms.NAMES[p.platform]}` : "";
     const dates = waiting ? "" : [platforms.madeWords(p), p.last_added && p.count > 1 ? `last song added ${platforms.day(p.last_added)}` : ""].filter(Boolean).join(", ");
-    const kind = p.collaborative ? "Collaborative playlist" : p.owner && synced ? "Saved playlist" : "Playlist";
-    const by = p.owner ? `<b>${esc(p.owner)}</b>` : "<b>You</b>";
+    const kind = p.shared ? "Shared playlist" : p.collaborative ? "Collaborative playlist" : p.owner && synced ? "Saved playlist" : "Playlist";
+    const by = p.shared ? `<b>${esc(together.withWho(p.shared).replace(/^With /, "You, "))}</b>` : p.owner ? `<b>${esc(p.owner)}</b>` : "<b>You</b>";
     const counts = synced && p.spotify_total != null && p.spotify_found < p.spotify_total
       ? `${p.spotify_found} of ${plural(p.spotify_total, "song")} found on YouTube Music`
       : plural(p.count, "song");
@@ -773,7 +777,7 @@ const PAGES = {
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
-    const cols = { added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative ? nameOf : null };
+    const cols = { added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative || p.shared ? nameOf : null };
     if (waiting) {
       $("#list").innerHTML = p.spotify_load_error
         ? `<p class="empty">${esc(p.spotify_load_error)} <button class="ghost small" id="load-again">Try again</button></p>`
@@ -855,9 +859,10 @@ const PAGES = {
         { sep: true },
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
+        ...together.menuRows(p),
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
-          if (!await confirmBox(`Delete ${p.name}?`, offline.isOn(`playlist:${id}`) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded.")) return;
+          if (!await confirmBox(`Delete ${p.name}?`, (p.shared ? (p.shared.mine ? "Sharing it ends, and everyone keeps their copy. " : "You leave it, and everyone else keeps it. ") : "") + (offline.isOn(`playlist:${id}`) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded."))) return;
           await attempt(() => api(`/api/playlists/${id}`, { method: "DELETE" }));
           await store.refreshLibrary();
           location.hash = "#/library";
@@ -953,6 +958,7 @@ const PAGES = {
 
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   shelf: (main, _, alive) => shelf(main, alive),
+  party: (main, _, alive) => guests.page(main, alive, (fn) => { pageCleanup = fn; }),
   guess: (main, _, alive) => guess.page(main, alive, (fn) => { pageCleanup = fn; }),
   places: (main, _, alive) => places.page(main, alive),
   look: (main, arg, alive) => past.look(main, arg, alive),

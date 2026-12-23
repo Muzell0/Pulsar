@@ -502,6 +502,18 @@ class Player:
         self._changed()
         self._announce_upcoming()
 
+    def lead(self, first: list[str], last: list[str] = ()) -> None:
+        """What's coming: these songs next, in this order, those at the end, and the rest as it was (the party, guests.py)."""
+        coming = self.queue[self.index + 1:]
+        rank = {tid: i for i, tid in enumerate(first)} | {tid: len(first) + 1 + i for i, tid in enumerate(last)}
+        order = sorted(range(len(coming)), key=lambda i: rank.get(coming[i].id, len(first)))
+        if order == list(range(len(coming))):
+            return
+        self.queue[self.index + 1:] = [coming[i] for i in order]
+        self._keys[self.index + 1:] = sorted(self._keys[self.index + 1:])
+        self._changed()
+        self._announce_upcoming()
+
     def clear(self, keep_current: bool = True) -> dict:
         """Empty the queue (keeping the song that's playing). Returns what unclear() needs."""
         undo = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,

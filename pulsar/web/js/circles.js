@@ -29,7 +29,7 @@ export async function react(f, emoji) {
 export const groupPic = (g) => `<span class="avatar group" aria-hidden="true">${g.members.filter((m) => !m.me).slice(0, 2).map((m) => people.avatar(m.name, { id: m.id })).join("") || `<svg><use href="#i-people"/></svg>`}</span>`;
 export const names = (g) => g.members.map((m) => m.name).join(", ");
 
-function pickPeople({ title, ok, name = null, from = list() }) {
+export function pickPeople({ title, ok, name = null, from = list() }) {
   const d = openDialog("people-dialog", "people-dialog");
   d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>
     ${name === null ? "" : `<label>Name<input name="name" maxlength="40" required autocomplete="off" placeholder="Gym crew" value="${esc(name)}"></label>`}

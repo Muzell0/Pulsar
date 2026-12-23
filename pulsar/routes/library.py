@@ -230,6 +230,11 @@ def get_playlist(pid: str, request: Request):
         t["added_at"], t["added_by"] = added_at or None, added_by
     p["since"], p["since_kind"] = since(p)
     p["platform"] = platform_of(p["origin"])
+    if shared := _st(request).friends.together.of(pid):
+        who = shared.pop("who")
+        p["shared"], p["me"] = shared, "You"
+        for t in p["tracks"]:
+            t["added_by"] = who.get(t["id"], "You")
     p["copies"] = _st(request).platforms.copies(pid)
     if p["origin"] == "spotify-sync":
         st = _st(request)

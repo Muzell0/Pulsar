@@ -203,6 +203,12 @@ at the top right (on Home on a phone) makes it look like another music app inste
   browser call uses the microphone. Pulsar only sees that it's in use and never listens.
 - **Screen readers and the keyboard:** pages, songs and sliders are read out, menus work with the arrow keys, and
   Customize has a **Stronger contrast** switch that follows your device until you choose.
+- **Party** (Friends > People over?): guests on your Wi-Fi scan a code, add songs and vote on what's next from their
+  own phone, with no app. You can say yes to each song first, take songs or people out, and end it. The link opens
+  nothing else in Pulsar.
+- **Blend** (a friend's ••• menu): one mix of your taste and theirs, new every day, with a match score.
+- **Shared playlists** (a playlist's ••• > Share with friends): everyone adds and takes out songs, and you see who
+  added what. Up to 300 songs and 12 people. Changes arrive while each other's PCs are on.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.
