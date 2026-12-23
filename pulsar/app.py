@@ -33,6 +33,8 @@ from .incoming import Incoming
 from .lights import Lights
 from .helpers import Helpers
 from .gigs import Gigs
+from .push import Push
+from .securelink import FrontDoor, SecureLink
 from .speakers import Speakers
 from .spelling import Spelling
 from .words import Words
@@ -51,7 +53,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -194,6 +196,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
             background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.incoming, app.state.lights)]
+            if settings.shared:
+                asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
@@ -227,6 +231,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.incoming = Incoming(settings.data_dir, lambda: app.state.db, on_new=lambda tracks, name: app.state.loop.call_soon_threadsafe(
         player._broadcast, {"type": "incoming", "count": len(tracks), "title": tracks[0].title, "artist": tracks[0].artist_line, "album": tracks[0].album}))
     app.state.speakers = Speakers(app.state)
+    app.state.secure = SecureLink(lambda: settings.port)
+    app.state.push = Push(settings.data_dir, lambda: app.state.http, lambda: getattr(app.state, "loop", None))
     app.state.lights = Lights(app.state)
     app.state.books = Books(lambda: app.state.db)
     downloads.podcasts = lambda: app.state.podcasts
@@ -275,6 +281,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
+        if not settings.token and (request.client.host if request.client else "") == "0.0.0.0" and request.url.path.startswith("/api"):
+            return JSONResponse({"detail": "Pulsar isn't open to other devices"}, status_code=403)  # the secure link is still on, sharing isn't
         if app.state.people.profiles.active["kid"] and kept_from_kids(request.method, request.url.path):
             return JSONResponse({"detail": "A kid profile can't change this. Switch to a parent's profile first."}, status_code=403)
         res = await call_next(request)
@@ -283,6 +291,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             app.state.offline.wake()
             app.state.friends._work.set()  # a shared playlist may have changed
         return res
+
+    app.add_middleware(FrontDoor)  # last added, so it's the first one a visit meets
 
     @app.get("/tv")
     def tv():
@@ -311,6 +321,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(guests_routes.router)
     app.include_router(spoken_routes.router)
     app.include_router(around_routes.router)
+    app.include_router(phone_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

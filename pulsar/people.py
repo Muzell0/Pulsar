@@ -56,7 +56,9 @@ class People:
         return self.all[self.profiles.active_id]
 
     def _tell(self, person: Person, make: Callable[[], dict]) -> None:
-        """A message for the open pages, when it's for the profile that's on them."""
+        """A message for the open pages, when it's for the profile that's on them, and for phones that want it."""
+        if push := getattr(self.state, "push", None):
+            push.event(person.id, make)
         if self.all.get(self.profiles.active_id) is person:
             self.state.player._broadcast(make())
 
@@ -185,7 +187,7 @@ class People:
 # What a kid profile can't do. Everything else that changes something is their own library or the player.
 _KEPT_FROM_KIDS = ("/api/settings", "/api/update", "/api/profiles", "/api/sync/peer", "/api/sync/remote", "/api/spotify/",
                    "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms", "/api/tidal", "/api/incoming",
-                   "/api/backups", "/api/helpers", "/api/scrobble", "/api/restart", "/api/pc/hotkeys", "/api/pc/discord")
+                   "/api/backups", "/api/helpers", "/api/scrobble", "/api/restart", "/api/secure", "/api/pc/hotkeys", "/api/pc/discord")
 _FINE_FOR_KIDS = ("/api/profiles/switch", "/api/spotify/load/", "/api/spotify/sync")
 
 

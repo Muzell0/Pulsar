@@ -1,7 +1,7 @@
 // Pulsar app shell: live player state, the bar, now playing + queue, menus,
 // routing, keyboard and media keys.
 
-import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
+import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiError } from "./api.js";
 import { Engine } from "./engine.js";
 import { $, $$, esc, artists, art, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
@@ -36,6 +36,7 @@ import "./dress.js";
 import * as connect from "./connect.js";
 import "./window.js";
 import * as around from "./around.js";
+import * as phone from "./phone.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
@@ -1041,12 +1042,17 @@ setInterval(() => { if (state && pc.focusOn()) tune.draw(state); }, 20000);  // 
 
 let wasDown = false;
 async function start() {
-  const info = await api("/api/info").catch(() => null);
+  let gone = false;
+  const slow = setTimeout(() => phone.away(), 9000);  // out of reach can also mean no answer at all
+  const info = await api("/api/info").catch((e) => { gone = !(e instanceof ApiError); return null; });
+  clearTimeout(slow);
+  if (gone && await phone.away()) return;
   if (!info) return; // locked: the token prompt is up
   await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
   route();
   people.load();
   pc.init();
+  phone.init({ play, tokenQuery: () => (getToken() ? `?token=${encodeURIComponent(getToken())}` : "") });
   speakers.init({ engine, state: () => state, mine: () => isOutput() && !state?.external, redraw: connect.redraw });
   tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });
   api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});

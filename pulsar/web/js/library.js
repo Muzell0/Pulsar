@@ -9,6 +9,7 @@ import * as offline from "./offline.js";
 import * as platforms from "./platforms.js";
 import * as marks from "./marks.js";
 import * as tidy from "./tidy.js";
+import { saveRow } from "./phone.js";
 
 // ---------- shared view settings (remembered per device) ----------
 const SORTS = [
@@ -236,10 +237,10 @@ const keepItem = (it) => ({
 export function itemMenu(it) {
   const pin = pinItems(it);
   if (it.kind === "special" || it.kind === "saved") {
-    return [...(it.kind === "special" && !["local", "marks", "podcasts", "books"].includes(it.key) ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...pin];
+    return [...(it.kind === "special" && !["local", "marks", "podcasts", "books"].includes(it.key) ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...saveRow(it.key, it.name), ...pin];
   }
   if (it.kind === "smart") {
-    return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...pin,
+    return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...saveRow(it.key, it.name), ...pin,
       { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => tidy.deleteSmart(it.id, it.name) }];
   }
   if (it.kind === "artist") {
@@ -279,6 +280,7 @@ export function itemMenu(it) {
     { text: "Play", icon: "i-play", run: () => playItem(it) },
     { text: "Add to queue", run: () => playItem(it, true) },
     keepItem(it),
+    ...saveRow(it.key, it.name),
     ...pin,
     { text: "Move to folder", icon: "i-folder", sub: () => moveMenu(it) },
     ...(it.editable ? [

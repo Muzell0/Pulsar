@@ -800,3 +800,18 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 #lights-body .chips { margin: 12px 0; }
 .light-bright { display: flex; align-items: center; gap: 14px; max-width: 420px; margin: 14px 0; }
 .light-bright input { flex: 1; }
+
+/* ---- What song is this? (phone.js) ---- */
+.hear { width: min(420px, calc(100vw - 32px)); padding: 30px 24px 26px; border: 0; border-radius: 18px; background: var(--rise); color: var(--star); text-align: center; position: relative; }
+.hear[open] { display: grid; justify-items: center; gap: 12px; }
+.hear h2 { margin: 0; font-size: 24px; overflow-wrap: anywhere; } .hear p { margin: 0; color: var(--haze); }
+.hear .settings-row { justify-content: center; margin: 6px 0 0; }
+.hear .hear-x { position: absolute; top: 10px; right: 10px; }
+.hear-orb { position: relative; width: 120px; height: 120px; margin: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--beam); color: var(--on-beam); }
+.hear-orb svg { width: 46px; height: 46px; position: relative; }
+.hear-orb i { position: absolute; inset: 0; border-radius: 50%; background: var(--beam); opacity: .28; transform: scale(calc(1 + var(--loud, 0) * .35)); transition: transform .12s ease-out; }
+.hear-orb i + i { opacity: .14; transform: scale(calc(1 + var(--loud, 0) * .7)); }
+.hear-orb:not(.on) { background: var(--line); color: var(--haze); } .hear-orb:not(.on) i { display: none; }
+.hear-cover { width: min(220px, 60vw); } .hear-cover > * { width: 100%; aspect-ratio: 1; border-radius: 10px; }
+#what-song { display: inline-flex; align-items: center; gap: 8px; } #what-song svg { width: 20px; height: 20px; }
+#secure-body .settings-row + .setting-sub { margin-top: 12px; }

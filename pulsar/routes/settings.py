@@ -52,6 +52,8 @@ def _pair_url(request: Request) -> str | None:
     st = request.app.state.settings
     if not st.shared:
         return None
+    if request.app.state.secure.url:
+        return f"{request.app.state.secure.url}/?token={st.token}#/home"
     ips = _addresses()
     if not ips:
         return None

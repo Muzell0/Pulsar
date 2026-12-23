@@ -117,7 +117,7 @@ def test_every_settings_block_has_a_place_on_a_phone():
     """The phone shows Settings one part at a time: a block in no part could never be opened there."""
     you = (WEB / "js/you.js").read_text("utf-8")
     listed = set(re.findall(r'"#([a-z-]+-block)"', you))
-    page = "".join((WEB / f"js/{f}.js").read_text("utf-8") for f in ("syncui", "offline", "touch", "tune", "equalizer", "around"))
+    page = "".join((WEB / f"js/{f}.js").read_text("utf-8") for f in ("syncui", "offline", "touch", "tune", "equalizer", "around", "phone"))
     views = (WEB / "js/views.js").read_text("utf-8")
     page += views[views.index("PAGES.settings = "):]
     blocks = re.findall(r'<section class="block"(?: id="([a-z-]+)")?', page)

@@ -1,0 +1,47 @@
+/* Songs kept on the phone (pocket.html, js/pocketpage.js) */
+@font-face { font-family: Figtree; src: url(fonts/figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+:root { --beam: #1ed760; }
+body { min-height: 100dvh; background: #121212; color: #fff; font-family: Figtree, system-ui, sans-serif; line-height: 1.35; touch-action: manipulation; -webkit-tap-highlight-color: transparent; padding: calc(12px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; }
+button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; text-align: left; transition: transform .15s; }
+button:active { transform: scale(.96); }
+:focus-visible { outline: 2px solid var(--beam); outline-offset: 2px; }
+svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+svg .solid, .solid svg path { fill: currentColor; stroke: none; }
+small, #why, .empty { color: #b3b3b3; }
+header { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+header h1 { flex: 1; font-size: 24px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#back { width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center; }
+.quiet { flex: none; background: #2a2a2a; border-radius: 999px; padding: 11px 16px; font-weight: 700; font-size: 14px; }
+#why { font-size: 14px; margin: 4px 0 18px; }
+.empty { padding: 40px 0; text-align: center; }
+.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 6px 0; }
+.row img, .row i { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; background: #2a2a2a; flex: none; display: grid; place-items: center; font-style: normal; color: #b3b3b3; }
+.row span, #bar span { min-width: 0; flex: 1; }
+.row b, .row small, #bar b, #bar small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row b { font-weight: 600; font-size: 16px; } .row small { font-size: 14px; }
+.row.on b { color: var(--beam); }
+.start { display: flex; gap: 12px; margin: 4px 0 14px; }
+.start button { flex: 1; text-align: center; border-radius: 999px; padding: 14px; font-weight: 800; background: #2a2a2a; }
+.start .main { background: var(--beam); color: #000; }
+#bar { position: fixed; inset: auto 8px calc(8px + env(safe-area-inset-bottom)); max-width: 704px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; background: #2c2c33; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+#bar img, #bar i { display: grid; place-items: center; font-style: normal; color: #999; width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #3a3a3a; flex: none; }
+#bar .open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+#bar b { font-size: 14px; } #bar small { font-size: 13px; }
+#bar .go { width: 44px; height: 44px; display: grid; place-items: center; }
+#now { position: fixed; inset: 0; z-index: 2; background: linear-gradient(#33333c, #121212 70%); padding: calc(12px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 18px; animation: up .3s cubic-bezier(.2, .8, .2, 1); }
+@keyframes up { from { transform: translateY(100%); } }
+#now .down { width: 44px; height: 44px; margin-left: -10px; display: grid; place-items: center; }
+#now .art { flex: 1; min-height: 0; display: grid; place-items: center; }
+#now .art :is(img, i) { width: min(100%, 52dvh); aspect-ratio: 1; border-radius: 10px; object-fit: cover; background: #2a2a2a; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); display: grid; place-items: center; font-style: normal; font-size: 80px; color: #777; }
+#now h2 { font-size: 24px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#now h2 + small { font-size: 16px; }
+#now input { width: 100%; accent-color: #fff; height: 28px; }
+#now .times { display: flex; justify-content: space-between; font-size: 12px; color: #b3b3b3; font-variant-numeric: tabular-nums; }
+#now .keys { display: flex; align-items: center; justify-content: space-between; }
+#now .keys button { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; }
+#now .keys svg { width: 30px; height: 30px; }
+#now .keys .big { width: 68px; height: 68px; background: #fff; color: #000; }
+#now .keys .on { color: var(--beam); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

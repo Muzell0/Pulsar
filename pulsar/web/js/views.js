@@ -47,6 +47,7 @@ import * as people from "./people.js";
 import * as words from "./words.js";
 import * as creditsUI from "./credits.js";
 import * as around from "./around.js";
+import * as phone from "./phone.js";
 import * as platforms from "./platforms.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
@@ -589,7 +590,8 @@ const PAGES = {
       <p class="empty" style="padding-left:0">${matchMedia("(hover: none)").matches
         ? "Search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have show first. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
         : "Type in the search bar at the top to search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have (liked, downloaded, your files and playlists) show first. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p>
-      <div id="recent-searches"></div><div id="genres"></div></div>`;
+      <p><button class="ghost" id="what-song"><svg aria-hidden="true"><use href="#i-mic"/></svg>What song is this?</button></p><div id="recent-searches"></div><div id="genres"></div></div>`;
+    $("#what-song")?.addEventListener("click", phone.whatSong);
     if ($("#genres")) { drawRecentSearches(); drawGenres(alive); }
     if (!matchMedia("(hover: none)").matches) $("#search-input")?.focus();
   },
@@ -833,6 +835,7 @@ const PAGES = {
     wireActions(main, () => list?.tracks ?? p.tracks, {
       offline: () => offline.toggle(`playlist:${id}`, p.name),
       "page-more": (b) => ctx.menu(b, synced ? [
+        ...phone.saveRow(`playlist:${id}`, p.name),
         ...organise(),
         eqRow(`#/playlist/${id}`),
         mood.partyRow(`#/playlist/${id}`),
@@ -849,6 +852,7 @@ const PAGES = {
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
         ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(p.origin_url, "Link copied") }] : []),
       ] : [
+        ...phone.saveRow(`playlist:${id}`, p.name),
         ...organise(),
         eqRow(`#/playlist/${id}`),
         mood.partyRow(`#/playlist/${id}`),
@@ -1187,6 +1191,7 @@ PAGES.settings = async function settings(main, arg, alive) {
         </div>
       </div>` : ""}
     </section>
+    ${phone.settingsHTML()}
     ${around.settingsHTML(st)}
     <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
     <section class="block" id="scrobble-block"><h2>Last.fm and ListenBrainz</h2><div id="scrobble-body"></div></section>
@@ -1306,6 +1311,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   $("#tune-radio", main)?.addEventListener("click", mood.tuneRadio);
   renderAlarm(alive);
   around.wireSettings(main, st, alive);
+  phone.wireSettings(alive);
   pc.wireTrouble();
   pc.drawBackups();
   pc.drawPc();

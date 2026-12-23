@@ -560,12 +560,12 @@ class Database:
             return {r["id"] for r in c.execute("SELECT id FROM likes")}
 
     # ---- history -----------------------------------------------------------
-    def add_history(self, track: Track, source: dict | None = None) -> None:
-        """source: the playlist, album... it was played from ({"href", "title", "kind"})."""
+    def add_history(self, track: Track, source: dict | None = None, at: float | None = None) -> None:
+        """source: the playlist, album... it was played from ({"href", "title", "kind"}). at: when, if not now."""
         with self.conn() as c:
             c.execute(
                 "INSERT INTO history (id, track, played_at, source) VALUES (?, ?, ?, ?)",
-                (track.id, track.model_dump_json(), time.time(), json.dumps(source) if source else None),
+                (track.id, track.model_dump_json(), at or time.time(), json.dumps(source) if source else None),
             )
 
     def recent(self, limit: int = 50) -> list[Track]:
