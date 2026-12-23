@@ -36,6 +36,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Concerts:** shows near you by artists you follow or play most, checked daily, with ticket links.
   Needs your own free Ticketmaster key; the Concerts page walks you through it.
 - **Taskbar buttons** (Windows): point at Pulsar in the taskbar for previous, play/pause, next and repeat.
+- **One top bar** (Windows): Pulsar's own bar is the window's title bar, with full-size minimize,
+  maximize and close buttons. Drag it to move the window, double-click it to maximize.
 - **On a phone,** your picture on Home opens your stats, Recents, new releases, downloads, settings and
   your devices (tap one to move the music there), and Settings opens one part at a time.
 - **Made for you** (on Home): up to four **Daily mixes** around your top artists, **On repeat**,
@@ -86,6 +88,22 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Import** without connecting: drop Spotify's account data zip, or an Exportify or TuneMyMusic CSV.
   - **Play through Spotify:** songs from your Spotify library play in the Spotify app, with Pulsar as
     the remote.
+- **Every app you've used, in one library** (the Import page). Show every playlist or just one app's:
+  "All apps" above Your Library, or the design menu.
+
+  | App | Comes in | Dates it gives | Copy a playlist there |
+  | --- | --- | --- | --- |
+  | Spotify | by itself, once connected | when each song was added | yes |
+  | YouTube Music | by itself, with your YouTube sign-in | none | yes |
+  | SoundCloud | by itself, from a public profile | none | file |
+  | Deezer | by itself, from a public profile | playlist made, song added | file |
+  | Apple Music | Library.xml (File > Library > Export Library) | when each song was added | file |
+  | Amazon Music, TIDAL, Pandora | a CSV from a transfer site | if the file has them | file |
+
+  Coming in by itself only adds songs, and copies going out are private playlists Pulsar only adds to.
+  Copying to Spotify needs Connect Spotify clicked once more, for the extra permission.
+- **Dates and your timeline:** when each playlist was made and each song added, liked and first played
+  ("Dates" in a song's menu), and a page that goes through your music year by year.
 - **YouTube Music and SoundCloud imports** (the Import page)
   - **Your YouTube Music library:** liked songs and every playlist, using the YouTube sign-in from
     Settings. Run it again to bring the playlists up to date (no copies).

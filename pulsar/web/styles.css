@@ -108,6 +108,10 @@
 :root[data-light] { color-scheme: light; }   /* light themes (Customize): light scrollbars and form controls */
 
 * { box-sizing: border-box; }
+/* --home: the room the iPhone's home bar takes at the bottom (0 on phones with a button, and on PCs). The
+   phone says so itself; --home-bar is js/window.js filling in when it doesn't. Kept the same real size
+   whatever the app's size is set to. */
+:root { --home: calc(max(env(safe-area-inset-bottom, 0px), var(--home-bar, 0px)) / var(--zoom, 1)); }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body {
   background: var(--void);
@@ -829,7 +833,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .app[data-tab="search"] .main { padding-top: 0; }
   .tabs {
     grid-area: tabs; display: flex; justify-content: space-around;
-    padding: 8px 4px calc(6px + env(safe-area-inset-bottom));
+    padding: 8px 4px calc(6px + var(--home));
     background: linear-gradient(180deg, color-mix(in srgb, var(--void) 70%, transparent), var(--void) 40%);
   }
   .tabs a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--haze); padding: 2px 10px; }
@@ -856,10 +860,10 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .np { padding-top: env(safe-area-inset-top); background: linear-gradient(180deg, color-mix(in srgb, var(--song-tint, var(--hero-tint)) 75%, var(--night)), var(--night) 78%); }
   .np-head { padding: 10px 12px 4px 20px; }
   .np-head b { text-align: center; font-size: 13px; }
-  .np-scroll { padding: 8px 22px calc(24px + env(safe-area-inset-bottom)); }
+  .np-scroll { padding: 8px 22px calc(24px + var(--home)); }
   /* the cover shrinks on short screens so the controls are always reachable without scrolling */
-  .orb { width: min(100%, max(180px, calc(calc(100dvh / var(--zoom)) - 410px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); margin: 18px auto 26px; }
-  :root[data-theme="pulsar"] .orb { width: min(82%, max(160px, calc(calc(100dvh / var(--zoom)) - 430px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); }
+  .orb { width: min(100%, max(180px, calc(calc(100dvh / var(--zoom)) - 410px - env(safe-area-inset-top) - var(--home)))); margin: 18px auto 26px; }
+  :root[data-theme="pulsar"] .orb { width: min(82%, max(160px, calc(calc(100dvh / var(--zoom)) - 430px - env(safe-area-inset-top) - var(--home)))); }
   .np-title { font-size: 22px; }
   .np-controls { margin-top: 14px; }
   .np-controls .seek { margin-bottom: 6px; }
@@ -898,7 +902,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .block { padding: 16px; }
   .pair { grid-template-columns: 1fr; }
   .lyrics, .lyrics-head { padding-left: 16px; padding-right: 16px; }
-  .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(150px + var(--home)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1041,8 +1045,8 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .face { position: relative; } .face-in { display: grid; place-items: center; }
 .face svg { width: 18px; height: 18px; }
 .account { position: fixed; color: var(--star); background: var(--deep); padding: 0; border: 0; margin: 0; max-width: none; max-height: none; overflow-y: auto; }
-.account[data-style="drawer"] { inset: 0 auto 0 0; width: min(86vw, 360px); height: 100%; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-.account[data-style="sheet"] { inset: auto 0 0; width: 100%; max-height: 86%; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.account[data-style="drawer"] { inset: 0 auto 0 0; width: min(86vw, 360px); height: 100%; border-radius: 0; padding: env(safe-area-inset-top) 0 var(--home); }
+.account[data-style="sheet"] { inset: auto 0 0; width: 100%; max-height: 86%; border-radius: 18px 18px 0 0; padding-bottom: var(--home); }
 .account:not([open]) { opacity: 1; }
 .account[data-style="drawer"]:not([open]) { transform: translateX(-100%); }
 .account[data-style="sheet"]:not([open]) { transform: translateY(100%); }
@@ -1204,7 +1208,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .stage-progress i { display: block; height: 100%; width: 0; background: #fff; }
 .stage-next { margin: 0; text-align: center; color: var(--haze); font-size: 14px; min-height: 1.4em; }
 @media (max-width: 720px) {
-  .pick-bar { bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .pick-bar { bottom: calc(150px + var(--home)); }
   .suggest { padding: 8px 14px 32px; }
   .day .shelf-title { padding: 0 14px; }
   .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1429,7 +1433,7 @@ a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
 @media (max-width: 720px) { .device-strip { justify-content: flex-start; } }
 .connect[data-style="corner"] { inset: auto 14px calc(var(--bar-h) + 16px) auto; width: 340px; max-height: 70vh; border-radius: calc(12px * var(--round)); box-shadow: 0 18px 60px rgb(0 0 0 / .55); border: 1px solid var(--line); }
 .connect[data-style="corner"]::backdrop { background: transparent; backdrop-filter: none; }
-.connect { padding-bottom: calc(14px + env(safe-area-inset-bottom)) !important; }
+.connect { padding-bottom: calc(14px + var(--home)) !important; }
 .connect-now { display: flex; align-items: center; gap: 14px; padding: 18px 16px 12px; }
 .connect-now > span:not(.connect-dev) { flex: 1; min-width: 0; display: grid; } .connect-now b { font-size: 19px; color: var(--beam); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connect small { color: var(--haze); font-size: 13px; }
@@ -1446,3 +1450,61 @@ a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
   :root:not([data-theme="applemusic"]) .device-strip { bottom: -24px; height: 22px; padding: 0 16px; border-radius: 0; }
 }
 @media (max-width: 720px) { #toast { width: max-content; max-width: calc(100vw - 32px); } }
+
+/* ============ Pulsar's top bar as the window's title bar (js/window.js) ============ */
+#btn-dots, .friends-btn { display: none; }
+.win-buttons { display: none; }
+:root[data-frameless]:not(:fullscreen) .win-buttons { display: flex; position: fixed; top: 0; right: 0; z-index: 25; height: 38px; app-region: no-drag; }
+[data-theme="soundcloud"] .win-buttons button { color: inherit; }
+.win-buttons button { width: 46px; display: grid; place-items: center; color: var(--star); }
+.win-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.win-buttons button:hover { background: color-mix(in srgb, var(--star) 12%, transparent); }
+.win-buttons [data-win="close"]:hover { background: #c42b1c; color: #fff; }
+.win-buttons .is-restore, :root[data-maximized] .win-buttons .is-max { display: none; } :root[data-maximized] .win-buttons .is-restore { display: inline; }
+[data-theme="soundcloud"] .win-buttons { color: #fff; }
+:root[data-frameless] .top { padding-right: 150px !important; }
+:root[data-frameless] :is(.top, .win-strip) { app-region: drag; }
+:root[data-frameless] .top :is(a, button, input, form, label) { app-region: no-drag; }
+.win-top { display: none; } :root[data-frameless]:not([data-maximized]) .win-top { display: block; position: fixed; inset: 0 0 auto; height: 4px; z-index: 26; cursor: ns-resize; app-region: no-drag; }
+@media (max-width: 720px) {  /* a narrow window has no top bar: the buttons get a line of their own */
+  :root[data-frameless] .app { box-sizing: border-box; padding-top: 38px; }
+  .win-strip { position: fixed; inset: 0 0 auto; height: 38px; z-index: 20; }
+}
+@media (min-width: 721px) { .win-strip { display: none; } }
+
+/* ============ every app in one library (js/platforms.js) ============ */
+.chip-from { display: inline-flex; align-items: center; gap: 4px; } .chip-from svg { width: 14px; height: 14px; }
+.lede { color: var(--haze); max-width: 68ch; } .lede b { color: var(--star); font-weight: 600; }
+.hero-dates { display: block; margin-top: 4px; opacity: .8; }
+.timeline section { margin-top: 40px; scroll-margin-top: 16px; }
+.timeline h2 { font-size: 32px; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .timeline h2 small { font-size: 14px; color: var(--haze); font-weight: 400; }
+.timeline h3 { font-size: 15px; margin: 20px 0 10px; }
+.years { display: flex; gap: 6px; height: 150px; overflow-x: auto; scrollbar-width: none; margin-top: 20px; }
+.years button { flex: 1 0 44px; max-width: 90px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; font-size: 12px; color: var(--haze); }
+.years i { display: block; width: 100%; background: var(--beam); border-radius: calc(4px * var(--round)); opacity: .75; } .years button:hover { color: var(--star); } .years button:hover i { opacity: 1; }
+.years span { flex: none; } .years button { height: 100%; } .years i { flex: 0 1 auto; }
+.finds { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
+.finds > * { display: grid; gap: 2px; align-content: start; text-align: left; min-width: 0; } .finds .cover { width: 100%; aspect-ratio: 1; margin-bottom: 6px; display: grid; border-radius: calc(6px * var(--round)); overflow: hidden; }
+.finds :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .finds b { font-size: 14px; } .finds small { font-size: 12px; color: var(--haze); }
+.looks { padding: 14px 18px calc(18px + var(--home)) !important; }
+.looks-head { display: flex; justify-content: space-between; align-items: center; } .looks-head h2 { font-size: 18px; margin: 0; } .looks h3 { font-size: 14px; margin: 18px 0 8px; } .looks > .ghost { display: table; margin-top: 18px; }
+.looks-row { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 12px -18px 0; padding: 4px 18px; scroll-snap-type: x proximity; }
+.looks-row button { flex: 0 0 104px; display: grid; gap: 8px; justify-items: center; scroll-snap-align: center; } .looks-row b { font-size: 12px; font-weight: 600; }
+.mock { position: relative; width: 104px; height: 190px; border-radius: 16px; background: var(--a); box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 18%, transparent); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 14px 9px 40px; overflow: hidden; }
+.looks-row [aria-pressed="true"] .mock { box-shadow: 0 0 0 3px var(--beam); }
+.mock i { background: var(--b); border-radius: 5px; } .mock i:first-child { grid-column: 1 / -1; height: 8px; width: 55%; background: var(--c); }
+.mock u { position: absolute; left: 7px; right: 7px; bottom: 23px; height: 14px; border-radius: 4px; background: linear-gradient(90deg, var(--d) 35%, var(--b) 35%); } .mock em { position: absolute; inset: auto 14px 9px; height: 5px; background: radial-gradient(circle, var(--c) 2.500px, transparent 3px) 0 / 25% 100%; }
+
+/* ============ a problem worth reading: stays until you close it (ui.js notice) ============ */
+.notice { position: fixed; z-index: 29; right: 16px; bottom: calc(var(--bar-h) + 74px); width: min(calc(92vw / var(--zoom)), 400px); display: flex; gap: 8px; align-items: flex-start; padding: 16px 8px 16px 18px;
+  border-radius: calc(12px * var(--round)); background: var(--rise); color: var(--star); border-left: 4px solid #f0a020; box-shadow: 0 18px 60px rgb(0 0 0 / .55); }
+.notice[hidden] { display: none; } .notice > div { flex: 1; min-width: 0; } .notice b { font-size: 15px; overflow-wrap: anywhere; }
+.notice p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--star); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.notice-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .notice-acts button { padding: 9px 16px; border-radius: calc(999px * var(--round)); font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--star) 14%, transparent); }
+.notice-acts button:first-child { background: var(--beam); color: var(--on-beam); }
+@media (max-width: 720px) { .notice { left: 4vw; right: 4vw; width: auto; bottom: calc(150px + var(--home)); } }
+
+/* The home-screen app doesn't zoom (js/window.js): no pinch, no double tap, and iPhones zoom into any
+   text box smaller than 16px. */
+:root[data-app] { touch-action: pan-x pan-y; }
+@media (max-width: 720px) and (pointer: coarse) { input:not([type="range"], [type="checkbox"]), textarea, select { font-size: max(16px, calc(16px / var(--zoom))) !important; } }

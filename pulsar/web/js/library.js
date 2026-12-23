@@ -6,10 +6,11 @@ import { api, post } from "./api.js";
 import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as offline from "./offline.js";
+import * as platforms from "./platforms.js";
 
 // ---------- shared view settings (remembered per device) ----------
 const SORTS = [
-  ["recents", "Recents"], ["added", "Recently added"], ["alpha", "Alphabetical"],
+  ["recents", "Recents"], ["added", "Recently added"], ["made", "Date made"], ["alpha", "Alphabetical"],
   ["creator", "Creator"], ["custom", "Custom order"],
 ];
 // Filters work like Spotify mobile: pick one and an X appears to clear it, plus that
@@ -26,6 +27,7 @@ const prefs = (() => {
 })();
 prefs.sorts ??= {};  // each filter keeps its own sort, like Spotify
 const savePrefs = () => { try { localStorage.setItem("pulsar.lib", JSON.stringify({ sort: prefs.sort, view: prefs.view, sorts: prefs.sorts })); } catch {} };
+platforms.listViews(() => prefs.view, (v) => { prefs.view = v; savePrefs(); redrawAll(); });
 const sortFor = (key) => prefs.sorts[key] ?? prefs.sort ?? "recents";
 
 // ---------- subfolders inside a folder: open or closed ----------
@@ -87,7 +89,7 @@ export function allItems() {
       parent: p.folder_id, saved: p.saved, owner: p.owner,  // saved ones you put in a folder show there too
       synced: p.origin === "spotify-sync", editable: p.origin !== "spotify-sync", url: p.origin_url,
       downloaded: p.downloaded ?? 0, fullyDownloaded: p.count > 0 && (p.downloaded ?? 0) >= p.count,
-      created: p.created_at, updated: p.updated_at, order: p.lib_pos, count: p.count,
+      created: p.created_at, updated: p.updated_at, order: p.lib_pos, count: p.count, platforms: p.platforms, since: p.since, sinceWords: platforms.madeWords(p),
     })),
     // Artists you follow, like Spotify's Your Library
     ...(s.artists ?? []).map((a) => ({
@@ -106,6 +108,7 @@ function sortItems(items, sort = prefs.sort) {
   const by = {
     recents: (a, b) => b.touched - a.touched,
     added: (a, b) => (b.created ?? 0) - (a.created ?? 0),
+    made: (a, b) => (b.since ?? 0) - (a.since ?? 0) || (b.created ?? 0) - (a.created ?? 0),
     alpha: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     creator: (a, b) => (a.owner ?? "").localeCompare(b.owner ?? "") || a.name.localeCompare(b.name),
     custom: (a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || (a.created ?? 0) - (b.created ?? 0),
@@ -274,7 +277,7 @@ export function itemMenu(it) {
         if (name && name !== it.name && await attempt(() => api(`/api/playlists/${it.id}`, { method: "PATCH", body: { name } }))) store.refreshLibrary();
       } },
     ] : []),
-    ...(it.url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(it.url, "Link copied") }] : []),
+    ...(/^https:/.test(it.url ?? "") ? [{ text: "Copy link", icon: "i-link", run: () => copyText(it.url, "Link copied") }] : []),
     ...(it.editable ? [
       { sep: true },
       { text: "Delete playlist", icon: "i-x", run: async () => {
@@ -361,10 +364,12 @@ export class LibraryView {
           { text: "List", checked: prefs.view === "list", run: () => { prefs.view = "list"; savePrefs(); redrawAll(); } },
           { text: "Compact", checked: prefs.view === "compact", run: () => { prefs.view = "compact"; savePrefs(); redrawAll(); } },
           { text: "Grid", checked: prefs.view === "grid", run: () => { prefs.view = "grid"; savePrefs(); redrawAll(); } }] : []),
+        { sep: true }, { text: "Show playlists from", icon: "i-library", run: () => platforms.fromMenu(b) },
       ]);
     });
     r.addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-chip]");
+      const chip = e.target.closest("[data-chip]"), app = e.target.closest("[data-from]");
+      if (app) return platforms.fromMenu(app);
       if (e.target.closest("[data-chip-clear]")) { this.chip = this.subChip = ""; return this.render(); }
       if (chip) {
         const k = chip.dataset.chip;
@@ -465,7 +470,8 @@ export class LibraryView {
 
   visible() {
     const q = ($("[data-filter]", this.root)?.value ?? "").trim().toLowerCase();
-    const items = allItems();
+    let items = platforms.only(allItems());
+    if (sortFor(this.sortKey) === "made") items = items.map((x) => (x.sinceWords ? { ...x, sub: x.sinceWords } : x));
     if (this.folder && !items.some((x) => x.key === `folder:${this.folder}`)) this.folder = null;
     // Inside a folder, filters and search look through everything under it.
     const under = this.folder ? new Set([this.folder, ...descendants(this.folder)]) : null;
@@ -510,7 +516,7 @@ export class LibraryView {
         ? `<button class="chip chip-x" data-chip-clear aria-label="Clear filter"><svg><use href="#i-x"/></svg></button>`
           + `<button class="chip" data-chip="${top[0]}" aria-pressed="true">${top[1]}</button>`
           + top[2].map(([k, label]) => `<button class="chip" data-level="sub" data-chip="${k}" aria-pressed="${this.subChip === k}">${label}</button>`).join("")
-        : FILTERS.map(([k, label]) => `<button class="chip" data-chip="${k}" aria-pressed="false">${label}</button>`).join("");
+        : platforms.fromChip() + FILTERS.map(([k, label]) => `<button class="chip" data-chip="${k}" aria-pressed="false">${label}</button>`).join("");
     }
     const sortBtn = $("[data-sort]", r);
     if (sortBtn) $("span", sortBtn).textContent = SORTS.find(([k]) => k === sortFor(this.sortKey))?.[1] ?? "Recents";

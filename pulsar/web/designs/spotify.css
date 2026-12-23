@@ -26,3 +26,15 @@
   :root[data-theme="spotify"] .updates-page .grid-cards .card > :first-child { grid-row: 1 / 4; }
   :root[data-theme="spotify"] .week-line em { color: #8fd3ff; }
 }
+
+/* Spotify's top bar on a computer: a ••• menu, plain arrows, then the bell, friends and you. */
+@media (min-width: 721px) {
+  :root[data-theme="spotify"] :is(#btn-dots, .friends-btn) { display: grid; }
+  :root[data-theme="spotify"] .top-left .logo, :root[data-theme="spotify"] .top-right :is([data-designs], [data-tab-link="settings"], #btn-update:not(.ready, .busy)) { display: none; }
+  :root[data-theme="spotify"] :is(.top-left, .top-right) .round-btn { background: none; color: var(--haze); width: 36px; height: 36px; }
+  :root[data-theme="spotify"] :is(.top-left, .top-right) .round-btn:hover { color: var(--star); scale: 1.06; }
+  :root[data-theme="spotify"] .top-left { gap: 2px; padding-left: 4px; }
+  :root[data-theme="spotify"] .top-right { align-items: center; gap: 4px; }
+  :root[data-theme="spotify"] .top-right .face { width: 32px; height: 32px; margin: 0 8px; box-shadow: 0 0 0 7px var(--deep); }
+  :root[data-theme="spotify"] .top-right #btn-update.ready { color: var(--beam); }
+}

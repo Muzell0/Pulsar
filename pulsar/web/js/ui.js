@@ -52,7 +52,27 @@ export function toast(msg, { action, run } = {}) {
   }
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), action ? 6500 : 3400);  // time to reach Undo
+  toastTimer = setTimeout(() => (el.hidden = true), Math.max(action ? 6500 : 3400, 1500 + 65 * String(msg).length));  // time to read it, and to reach Undo
+}
+
+/** Something went wrong and there's something to read or do: stays until you close it, apart from the
+ *  passing toasts. Another one takes its place. actions: [["Fix it", fn], ...] */
+export function notice(title, text, actions = []) {
+  let el = $("#notice");
+  if (!el) {
+    el = Object.assign(document.createElement("div"), { id: "notice", className: "notice" });
+    el.setAttribute("role", "alert");
+    document.body.append(el);
+  }
+  el.innerHTML = `<div><b>${esc(title)}</b><p>${esc(text)}</p>${actions.length ? `<div class="notice-acts">${actions.map(([t], i) => `<button data-i="${i}">${esc(t)}</button>`).join("")}</div>` : ""}</div>
+    <button class="icon-btn" data-x aria-label="Close"><svg><use href="#i-x"/></svg></button>`;
+  el.hidden = false;
+  el.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    el.hidden = true;
+    actions[b.dataset.i]?.[1]();
+  };
 }
 
 // A "Removed from ..." message with Undo. `token` comes from the server; after the undo
@@ -74,7 +94,8 @@ export async function attempt(fn) {
   try {
     return await fn();
   } catch (e) {
-    toast(e instanceof ApiError ? e.message : "Couldn't reach Pulsar. Is it still running?");
+    const said = e instanceof ApiError ? e.message : "Couldn't reach Pulsar. Is it still running?";
+    said.length > 110 ? notice("That didn't work", said) : toast(said);
     return undefined;
   }
 }
@@ -126,6 +147,13 @@ document.addEventListener("pointerdown", (e) => {
   if (!el.hidden && !el.contains(e.target) && !(menuAnchor && menuAnchor.contains?.(e.target))) closeMenu();
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+/** An empty <dialog> to fill and show, made the first time it's needed. */
+export function openDialog(id, cls) {
+  let d = document.getElementById(id);
+  if (!d) { d = Object.assign(document.createElement("dialog"), { id, className: cls }); document.body.append(d); }
+  return d;
+}
 
 // ---------- prompt dialog ----------
 export function ask({ title, text = "", value = "", ok = "Save", placeholder = "", pin = false }) {

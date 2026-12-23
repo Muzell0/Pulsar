@@ -3,7 +3,7 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, toast, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, clock, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
@@ -22,6 +22,9 @@ import * as account from "./account.js";
 import * as you from "./you.js";
 import * as people from "./people.js";
 import * as connect from "./connect.js";
+import "./window.js";
+import * as platforms from "./platforms.js";
+import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
 if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
@@ -107,6 +110,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       ] }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
+    { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
     ...(people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
@@ -341,6 +345,18 @@ const engine = new Engine(audio, {
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
 
+/** Open Settings at one block (a phone opens just the part that has it). */
+function openSettings(part, block) {
+  location.hash = `#/settings/${part}`;
+  let tries = 0;
+  const look = setInterval(() => {
+    const el = $(block);
+    if (el || ++tries > 40) clearInterval(look);
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, 100);
+}
+const FIX = [["YouTube sign-in", () => openSettings("devices", "#youtube-block")], ["Test YouTube", () => openSettings("about", "#trouble-block")]];
+
 // When a song won't play: say why, skip it, but stop after 3 in a row instead of burning the queue.
 async function songFailed() {
   const t = state?.current;
@@ -354,17 +370,17 @@ async function songFailed() {
   failuresInARow += 1;
   if (/not a bot/.test(reason)) { // every song would fail the same way, so stop instead of skipping
     await post("/api/player/pause").catch(() => {});
-    toast(`Couldn't play ${t?.title ?? "that song"}: ${reason}.`);
+    notice(`Couldn't play ${t?.title ?? "that song"}`, `${reason}. The music is paused, because the next songs would stop the same way.`, FIX);
     failuresInARow = 0;
     return;
   }
   if (failuresInARow >= 3) {
     await post("/api/player/pause").catch(() => {});
-    toast(`3 songs in a row wouldn't play${reason ? ` (${reason})` : ""}. Open Settings > Troubleshooting and run Test YouTube.`);
+    notice("3 songs in a row wouldn't play", `${reason ? `${reason}. ` : ""}The music is paused. Test YouTube shows which step breaks.`, [FIX[1]]);
     failuresInARow = 0;
     return;
   }
-  toast(`Couldn't play ${t?.title ?? "that song"}${reason ? `: ${reason}` : ""}. Skipping it.`);
+  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.");
   setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
 }
 
@@ -858,6 +874,16 @@ upBtn.addEventListener("click", async () => {
     { text: "Version history", icon: "i-list", run: () => (location.hash = "#/settings/history") },
   ]);
 });
+
+// Spotify's ••• menu: what the other designs have as buttons along the top.
+$("#btn-dots").addEventListener("click", (e) => openMenu(e.currentTarget, [
+  { text: "Change the design", icon: "i-paint", run: () => designMenu($("#btn-dots")) },
+  { text: "Import music", icon: "i-import", run: () => (location.hash = "#/import") },
+  { text: "Full screen", icon: "i-full", run: () => stage.toggle(() => stage.draw(state)) },
+  { sep: true },
+  ...(upBtn.hidden ? [] : [{ text: update?.behind ? "Update Pulsar" : "Check for updates", icon: "i-update", run: () => upBtn.click() }]),
+  { text: "Settings", icon: "i-gear", run: () => (location.hash = "#/settings") },
+]));
 
 let wasDown = false;
 async function start() {

@@ -127,3 +127,9 @@
 
 /* Your picture is at the bottom of the sidebar here, so its menu opens above it. */
 @media (min-width: 721px) { :root[data-theme="applemusic"] .account[data-style="menu"] { inset: auto auto 56px 12px; } }
+
+/* The player is across the top here, so it holds the window's buttons and moves the window. */
+@media (min-width: 721px) {
+  :root[data-theme="applemusic"][data-frameless] .bar { padding-right: 150px; app-region: drag; }
+  :root[data-theme="applemusic"][data-frameless] .bar :is(a, button, input, label) { app-region: no-drag; }
+}

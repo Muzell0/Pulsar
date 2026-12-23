@@ -168,12 +168,12 @@
   :root[data-theme="soundcloud"] .np-head { position: absolute; top: calc(8px + env(safe-area-inset-top)); right: 8px; z-index: 3; padding: 0; }
   :root[data-theme="soundcloud"] .np-head b { display: none; }
   :root[data-theme="soundcloud"] .np-head .icon-btn { background: rgba(0, 0, 0, .55); color: #fff; }
-  :root[data-theme="soundcloud"] .np-scroll { padding: 0 16px calc(24px + env(safe-area-inset-bottom)); position: relative; --screen: calc(100dvh / var(--zoom)); }
+  :root[data-theme="soundcloud"] .np-scroll { padding: 0 16px calc(24px + var(--home)); position: relative; --screen: calc(100dvh / var(--zoom)); }
   :root[data-theme="soundcloud"] .orb { position: absolute; left: 0; right: 0; top: 0; width: 100%; height: var(--screen); aspect-ratio: auto; margin: 0; z-index: 0; }
   :root[data-theme="soundcloud"] :is(.orb-art, .orb-blank) { box-shadow: none; }
   :root[data-theme="soundcloud"] .orb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, .25), transparent 30%, transparent 45%, rgba(0, 0, 0, .75)); pointer-events: none; }
   :root[data-theme="soundcloud"] .np-scroll > *:not(.orb) { position: relative; z-index: 1; }
-  :root[data-theme="soundcloud"] .np-meta { align-items: flex-start; padding: calc(16px + env(safe-area-inset-top)) 44px 0 0; height: calc(var(--screen) - 330px - env(safe-area-inset-bottom)); min-height: 130px; pointer-events: none; }
+  :root[data-theme="soundcloud"] .np-meta { align-items: flex-start; padding: calc(16px + env(safe-area-inset-top)) 44px 0 0; height: calc(var(--screen) - 330px - var(--home)); min-height: 130px; pointer-events: none; }
   :root[data-theme="soundcloud"] .np-meta > * { pointer-events: auto; }
   :root[data-theme="soundcloud"] .np-meta .icon-btn { position: absolute; bottom: 8px; background: rgba(0, 0, 0, .45); color: #fff; width: 42px; height: 42px; }
   :root[data-theme="soundcloud"] #np-like { left: 0; }

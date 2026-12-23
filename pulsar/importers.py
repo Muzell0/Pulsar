@@ -53,6 +53,17 @@ class Wanted:
         return f"{self.title} by {', '.join(self.artists)}" if self.artists else self.title
 
 
+@dataclass
+class Listed:
+    """A playlist from another app: its songs (by name, or already playable) and what's known about it."""
+    name: str
+    songs: list
+    url: str | None = None
+    made_at: float | None = None   # when it was made there, for apps that say
+    description: str = ""
+    liked: bool = False            # it's that app's liked songs
+
+
 # ---- Spotify links ---------------------------------------------------------------
 def parse_spotify_url(url: str) -> tuple[str, str] | None:
     m = re.search(r"open\.spotify\.com/(?:intl-[a-z-]+/)?(?:embed/)?(playlist|album|track)/([A-Za-z0-9]{22})", url)
@@ -126,7 +137,8 @@ def _find_entity(node):
 @dataclass
 class LibraryExport:
     liked: list[Wanted] = field(default_factory=list)
-    playlists: list[tuple[str, list[Wanted]]] = field(default_factory=list)
+    playlists: list = field(default_factory=list)  # (name, songs), or Listed when there's more to know
+    platform: str | None = None  # the app it came from, when the file says
 
 
 def parse_export(files: dict[str, bytes]) -> LibraryExport:
@@ -137,7 +149,7 @@ def parse_export(files: dict[str, bytes]) -> LibraryExport:
         if name.lower().endswith(".zip"):
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 for info in z.infolist():
-                    if info.filename.lower().endswith((".json", ".csv")) and not info.is_dir():
+                    if info.filename.lower().endswith((".json", ".csv", ".xml")) and not info.is_dir():
                         expanded[info.filename.rsplit("/", 1)[-1]] = z.read(info)
         else:
             expanded[name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]] = data
@@ -160,6 +172,12 @@ def parse_export(files: dict[str, bytes]) -> LibraryExport:
                             songs.append(Wanted(_clean(t["trackName"]), _split_artists(t.get("artistName", "")), t.get("albumName")))
                     if songs:
                         out.playlists.append((pl.get("name") or "Spotify playlist", songs))
+            elif low.endswith(".json"):
+                _read_pulsar_file(json.loads(data.decode("utf-8-sig")), out)
+            elif low.endswith(".xml"):
+                _read_itunes(data, out)
+            elif low.endswith(".csv") and _has_playlist_column(data.decode("utf-8-sig")):
+                _read_big_csv(data.decode("utf-8-sig"), out)
             elif low.endswith(".csv"):
                 songs = _parse_csv(data.decode("utf-8-sig"))
                 if songs:
@@ -168,21 +186,113 @@ def parse_export(files: dict[str, bytes]) -> LibraryExport:
                         out.liked += songs
                     else:
                         out.playlists.append((title or "Imported playlist", songs))
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
             log.warning("Skipping %s: %s", name, e)
     if not out.liked and not out.playlists:
         raise ImportError_(
             "No songs found. Pick YourLibrary.json and the Playlist files from your Spotify data download "
-            "(or the whole zip), or a CSV with track and artist columns."
+            "(or the whole zip), a Library.xml from Apple Music or iTunes, or a CSV with track and artist columns."
         )
     return out
 
 
+def when(value) -> float | None:
+    """A date from a file: ISO text, or seconds or milliseconds since 1970."""
+    from datetime import datetime, timezone
+    try:
+        if isinstance(value, datetime):
+            at = value.replace(tzinfo=value.tzinfo or timezone.utc).timestamp()
+        elif isinstance(value, (int, float)) or str(value).strip().replace(".", "", 1).isdigit():
+            at = float(value)
+            at = at / 1000 if at > 1e11 else at
+        else:
+            d = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+            at = d.replace(tzinfo=d.tzinfo or timezone.utc).timestamp()
+    except (ValueError, TypeError, OverflowError):
+        return None
+    return at if 9e8 < at < time.time() + 86400 else None  # 1998 on: before that it's a filler date
+
+
+def _read_pulsar_file(data: dict, out: LibraryExport) -> None:
+    """{"platform": "applemusic", "liked": [song], "playlists": [{"name", "made_at", "description", "songs": [song]}]}
+    where a song is {"title", "artists" or "artist", "album", "duration" (seconds), "added_at"}."""
+    if not isinstance(data, dict) or not (isinstance(data.get("playlists"), list) or isinstance(data.get("liked"), list)):
+        return
+
+    def songs(items):
+        for s in items or []:
+            if isinstance(s, dict) and s.get("title"):
+                artists = s.get("artists") or _split_artists(str(s.get("artist") or ""))
+                length = s.get("duration")
+                yield Wanted(_clean(str(s["title"])), [str(a) for a in artists], s.get("album"),
+                             float(length) if isinstance(length, (int, float)) else None, added_at=when(s.get("added_at")))
+    if isinstance(data.get("platform"), str):
+        out.platform = data["platform"].lower()
+    out.liked += songs(data.get("liked"))
+    for p in data.get("playlists") or []:
+        found = list(songs(p.get("songs")))
+        if found:
+            out.playlists.append(Listed(str(p.get("name") or "Imported playlist"), found, made_at=when(p.get("made_at")),
+                                        description=str(p.get("description") or "")))
+
+
+def _read_itunes(data: bytes, out: LibraryExport) -> None:
+    """Library.xml: Apple Music on a Mac, or iTunes: File > Library > Export Library."""
+    import plistlib
+    from xml.parsers.expat import ExpatError
+    try:
+        lib = plistlib.loads(data)
+    except (plistlib.InvalidFileException, ExpatError) as e:
+        raise ValueError(str(e)) from e
+    songs = {}
+    for tid, t in (lib.get("Tracks") or {}).items():
+        if t.get("Name") and not t.get("Podcast") and not t.get("Movie"):
+            songs[int(tid)] = w = Wanted(_clean(t["Name"]), _split_artists(t.get("Artist") or ""), t.get("Album"),
+                                         (t.get("Total Time") or 0) / 1000 or None, added_at=when(t.get("Date Added")))
+            if t.get("Loved") or t.get("Favorited"):
+                out.liked.append(w)
+    for p in lib.get("Playlists") or []:
+        if p.get("Master") or p.get("Folder") or p.get("Distinguished Kind") or p.get("Smart Info"):
+            continue  # the whole library, folders and the app's own lists
+        found = [songs[i["Track ID"]] for i in p.get("Playlist Items") or [] if i.get("Track ID") in songs]
+        if found:
+            out.playlists.append((p.get("Name") or "Apple Music playlist", found))
+    out.platform = out.platform or "applemusic"
+
+
+def _has_playlist_column(text: str) -> bool:
+    head = [h.strip().lower() for h in next(csv.reader(io.StringIO(text)), [])]
+    return "playlist name" in head
+
+
+def _read_big_csv(text: str, out: LibraryExport) -> None:
+    """One CSV with many playlists in it (TuneMyMusic, or Pulsar's own "Save as a file")."""
+    rows = list(csv.reader(io.StringIO(text)))
+    head = [h.strip().lower() for h in rows[0]]
+    names, kinds = head.index("playlist name"), head.index("type") if "type" in head else None
+    lists: dict[str, list] = {}
+    for r in rows[1:]:
+        kind = r[kinds].strip().lower() if kinds is not None and kinds < len(r) else "playlist"
+        if kind in ("album", "artist"):
+            continue
+        name = r[names].strip() if names < len(r) else ""
+        lists.setdefault("" if kind == "favorite" or name.lower() in ("liked songs", "favorite songs") else name or "Imported playlist", []).append(r)
+    for name, some in lists.items():
+        songs = _wanted_rows(rows[0], some)
+        if name:
+            if songs:
+                out.playlists.append((name, songs))
+        else:
+            out.liked += songs
+
+
 def _parse_csv(text: str) -> list[Wanted]:
     rows = list(csv.reader(io.StringIO(text)))
-    if len(rows) < 2:
-        return []
-    head = [h.strip().lower() for h in rows[0]]
+    return _wanted_rows(rows[0], rows[1:]) if len(rows) > 1 else []
+
+
+def _wanted_rows(header: list[str], rows: list[list[str]]) -> list[Wanted]:
+    head = [h.strip().lower() for h in header]
 
     def col(*needles):
         for i, h in enumerate(head):
@@ -195,16 +305,18 @@ def _parse_csv(text: str) -> list[Wanted]:
         ti = col("track")
     ai, bi = col("artist"), col("album")
     di = col("duration")
+    at = col("added", "at") if col("added", "at") is not None else col("date", "added")
     if ti is None or ai is None:
         return []
     out = []
-    for r in rows[1:]:
+    for r in rows:
         if len(r) <= max(ti, ai) or not r[ti].strip():
             continue
         dur = None
         if di is not None and di < len(r) and r[di].strip().isdigit():
             dur = int(r[di]) / 1000
-        out.append(Wanted(_clean(r[ti]), _split_artists(r[ai]), r[bi] if bi is not None and bi < len(r) else None, dur))
+        out.append(Wanted(_clean(r[ti]), _split_artists(r[ai]), r[bi] if bi is not None and bi < len(r) else None, dur,
+                          added_at=when(r[at]) if at is not None and at < len(r) else None))
     return out
 
 
@@ -348,28 +460,58 @@ class Importer:
         self.youtube = youtube
         self.jobs: dict[str, Job] = {}
 
-    def start(self, label: str, playlists: list[tuple[str, list[Wanted]]], liked: list[Wanted] | None = None,
-              origin: str = "spotify", origin_url: str | None = None) -> Job:
-        liked = liked or []
-        total = len(liked) + sum(len(s) for _, s in playlists)
-        job = Job(id=uuid.uuid4().hex[:10], label=label, total=total)
+    def _remember(self, job: Job) -> None:
         self.jobs[job.id] = job
-        asyncio.create_task(self._run(job, playlists, liked, origin, origin_url))
+        for old in [j.id for j in self.jobs.values() if j.status in ("done", "failed")][:-20]:
+            del self.jobs[old]  # the list on the Import page doesn't grow forever
+
+    def start(self, label: str, playlists: list[tuple[str, list[Wanted]]], liked: list[Wanted] | None = None,
+              origin: str = "spotify", origin_url: str | None = None, read=None, merge: bool = False) -> Job:
+        """read and merge: see start_direct."""
+        liked = liked or []
+        total = len(liked) + sum(len(p.songs if isinstance(p, Listed) else p[1]) for p in playlists)
+        job = Job(id=uuid.uuid4().hex[:10], label=label, total=total)
+        self._remember(job)
+        asyncio.create_task(self._run(job, playlists, liked, origin, origin_url, read, merge))
         return job
 
     def start_direct(self, label: str, liked: list[Track], playlists: list[tuple[str, str, list[Track]]],
-                     origin: str, read=None) -> Job:
+                     origin: str, read=None, merge: bool = False) -> Job:
         """Songs that are already playable (YouTube Music, SoundCloud): nothing to match.
         read: an optional coroutine that fetches (liked, playlists) first, so a slow library
         read runs in the background too. Importing the same playlist again updates it
-        instead of making a copy."""
+        instead of making a copy.
+        merge: Pulsar looking by itself, so what you changed here stays: only songs that are new
+        over there get added, and a playlist you deleted here doesn't come back."""
         job = Job(id=uuid.uuid4().hex[:10], label=label, total=len(liked) + sum(len(t) for *_, t in playlists),
                   direct=True)
-        self.jobs[job.id] = job
-        asyncio.create_task(self._run_direct(job, liked, playlists, origin, read))
+        self._remember(job)
+        asyncio.create_task(self._run_direct(job, liked, playlists, origin, read, merge))
         return job
 
-    async def _run_direct(self, job: Job, liked, playlists, origin, read) -> None:
+    def _keep(self, job: Job, item: Listed, tracks: list[Track], dates: list[float | None], origin: str, merge: bool = False) -> None:
+        """Save one playlist, or bring the one from last time up to date."""
+        pid = self.db.playlist_by_origin_url(item.url) if item.url else None
+        seen = self.db.import_seen(item.url) if item.url else None
+        if merge and seen is None and pid:  # brought in by an older Pulsar: what's here is what it had
+            seen = {t.id for t in self.db.playlist(pid)["tracks"]}
+        if merge and seen is not None:
+            if not pid:
+                return  # you deleted it here
+            fresh = [(t, d) for t, d in zip(tracks, dates) if t.id not in seen]
+            if fresh:
+                self.db.add_to_playlist(pid, [t for t, _ in fresh], [d for _, d in fresh])
+        elif pid:
+            self.db.replace_playlist_items(pid, tracks, [(d or 0, None) for d in dates])
+        else:
+            pid = self.db.create_playlist(item.name, item.description, origin=origin, origin_url=item.url, made_at=item.made_at)
+            if tracks:
+                self.db.add_to_playlist(pid, tracks, dates)
+        if item.url:
+            self.db.save_import_seen(item.url, [t.id for t in tracks] + sorted(seen or []))
+        job.playlist_ids.append(pid)
+
+    async def _run_direct(self, job: Job, liked, playlists, origin, read, merge) -> None:
         try:
             if read is not None:
                 job.status = "reading"
@@ -385,12 +527,7 @@ class Importer:
                 job.done += 1
                 job.matched += 1
             for name, url, tracks in playlists:
-                pid = self.db.playlist_by_origin_url(url)
-                if pid:
-                    self.db.replace_playlist_items(pid, tracks)
-                else:
-                    pid = self.db.create_playlist(name, origin=origin, origin_url=url, tracks=tracks)
-                job.playlist_ids.append(pid)
+                self._keep(job, Listed(name, tracks, url), tracks, [None] * len(tracks), origin, merge)
                 job.done += len(tracks)
                 job.matched += len(tracks)
                 await asyncio.sleep(0)
@@ -399,7 +536,7 @@ class Importer:
             log.warning("Import failed: %s", e)
             job.status, job.error = "failed", str(e)
 
-    async def _run(self, job: Job, playlists, liked, origin, origin_url) -> None:
+    async def _run(self, job: Job, playlists, liked, origin, origin_url, read=None, merge=False) -> None:
         sem = asyncio.Semaphore(self.CONCURRENCY)
 
         async def find(w: Wanted) -> Track | None:
@@ -416,17 +553,26 @@ class Importer:
             return t
 
         try:
+            if read is not None:
+                job.status = "reading"
+                liked, playlists = await read
+                job.status = "running"
+            playlists = [p if isinstance(p, Listed) else Listed(p[0], p[1], origin_url) for p in playlists]
+            job.total = len(liked) + sum(len(p.songs) for p in playlists)
             if liked:
                 found = await asyncio.gather(*(find(w) for w in liked))
                 # Oldest first so the newest Spotify like ends up on top, like it was there.
-                for t in reversed([t for t in found if t]):
-                    self.db.like(t)
-                    job.liked_added += 1
-            for name, songs in playlists:
-                found = await asyncio.gather(*(find(w) for w in songs))
-                tracks = [t for t in found if t]
-                pid = self.db.create_playlist(name, origin=origin, origin_url=origin_url, tracks=tracks)
-                job.playlist_ids.append(pid)
+                for w, t in reversed([(w, t) for w, t in zip(liked, found) if t]):
+                    if not self.db.is_liked(t):
+                        self.db.like(t, liked_at=w.added_at)
+                        job.liked_added += 1
+                    elif w.added_at:
+                        self.db.liked_since(t.id, w.added_at)  # you liked it earlier in another app
+            for p in playlists:
+                found = await asyncio.gather(*(find(w) for w in p.songs))
+                got = [(t, w.added_at) for w, t in zip(p.songs, found) if t]
+                p.url = p.url or f"file:{origin}:{p.name}"  # the same file again updates instead of copying
+                self._keep(job, p, [t for t, _ in got], [d for _, d in got], origin, merge)
             job.status = "done"
         except Exception as e:
             log.exception("Import failed")

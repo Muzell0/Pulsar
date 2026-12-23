@@ -11,12 +11,13 @@ import logging
 import time
 from typing import Callable
 
-from . import limits
+from . import limits, signin
 from .alarm import Alarm
 from .concerts import Concerts
 from .db import Database
 from .friends import Friends
 from .importers import Importer
+from .platforms import Platforms
 from .mixes import Mixes
 from .offline import Offline
 from .profiles import OWNER, Profiles
@@ -27,7 +28,7 @@ from .undo import UndoBook
 log = logging.getLogger("pulsar.people")
 
 # What app.state.<name> points at the active profile's
-PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends")
+PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms")
 
 
 class Person:
@@ -75,6 +76,7 @@ class People:
         me.mixes = Mixes(db, st.youtube, folder)
         me.releases = Releases(db, st.youtube, on_new=new_releases)
         me.importer = Importer(db, st.youtube)
+        me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir))
         me.alarm = Alarm(folder, st.player, db)
         me.offline = Offline(db, st.downloads, lambda: st.settings.audio_quality, self._prefs.get("offline"), self._save_prefs,
                              lambda: st.player.current.id if st.player.current else None)
@@ -116,7 +118,7 @@ class People:
         if self._running and not p.tasks:
             loop = asyncio.get_running_loop()
             p.tasks = [loop.create_task(part.background()) for part in
-                       (p.spotify, p.releases, p.alarm, p.offline, p.concerts, p.friends)]
+                       (p.spotify, p.releases, p.alarm, p.offline, p.concerts, p.friends, p.platforms)]
 
     def stop(self) -> None:
         self._running = False
@@ -177,7 +179,7 @@ class People:
 
 # What a kid profile can't do. Everything else that changes something is their own library or the player.
 _KEPT_FROM_KIDS = ("/api/settings", "/api/update", "/api/profiles", "/api/sync/peer", "/api/sync/remote", "/api/spotify/",
-                   "/api/diagnostics", "/api/concerts/setup", "/api/friends")
+                   "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms")
 _FINE_FOR_KIDS = ("/api/profiles/switch", "/api/spotify/load/", "/api/spotify/sync")
 
 
