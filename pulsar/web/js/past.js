@@ -3,7 +3,7 @@
 
 import { api, post } from "./api.js";
 import * as store from "./store.js";
-import { $, $$, esc, artists, ask, attempt, confirmBox, coverHTML, openDialog, plural, toast } from "./ui.js";
+import { $, $$, esc, art, artists, ask, attempt, confirmBox, coverHTML, openDialog, plural, toast } from "./ui.js";
 import { readable } from "./tint.js";
 
 let kit;  // { ctx, TrackList }
@@ -118,7 +118,7 @@ export async function picture({ title, big, unit, songs, names }) {
   const W = 1080, H = 1920, c = Object.assign(document.createElement("canvas"), { width: W, height: H }), g = c.getContext("2d");
   const css = getComputedStyle(document.documentElement), v = (k, or) => css.getPropertyValue(k).trim() || or;
   const body = v("--body", "sans-serif"), head = v("--display", body), beam = v("--beam", "#1ed760");
-  const covers = await Promise.all(songs.slice(0, 5).map((t) => load(readable(t.cover))));
+  const covers = await Promise.all(songs.slice(0, 5).map((t) => load(art(readable(t.cover)))));
   g.fillStyle = "#0b0b0f"; g.fillRect(0, 0, W, H);
   if (covers[0]) { g.filter = "blur(90px) saturate(1.5)"; g.globalAlpha = 0.65; g.drawImage(covers[0], -200, -200, W + 400, W + 400); g.filter = "none"; g.globalAlpha = 1; }
   const shade = g.createLinearGradient(0, 0, 0, H); shade.addColorStop(0, "rgba(11,11,15,.15)"); shade.addColorStop(0.62, "#0b0b0f"); g.fillStyle = shade; g.fillRect(0, 0, W, H);

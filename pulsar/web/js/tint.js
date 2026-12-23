@@ -3,7 +3,6 @@
 // their normal color then.
 
 import { getToken } from "./api.js";
-import { art } from "./ui.js";
 
 const cache = new Map();
 
@@ -51,7 +50,7 @@ const proxied = (url) => {
 };
 
 /** A cover's address the page may read the pixels of. */
-export const readable = (url) => (!url ? null : url.startsWith("/api/") ? art(url) : url.startsWith("https://") ? proxied(url) : url);
+export const readable = (url) => (!url ? null : url.startsWith("https://") ? proxied(url) : url);
 
 export function tintOf(url) {
   if (!url) return Promise.resolve(null);
