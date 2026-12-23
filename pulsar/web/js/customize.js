@@ -1,12 +1,12 @@
-// Settings > Customize: theme, colors, fonts, corners, cover shape, size, Spicetify themes
-// and importing or sharing a theme. What you pick is for this device; themes you save
+// Settings > Customize: finishes, designs, colors, background, motion, text, layout, lyrics,
+// Spicetify themes, and sending a look to someone. What you pick is for this device; themes you save
 // are kept in Pulsar so every device can use them (see theme.js and pulsar/themes.py).
 
 import { api, post } from "./api.js";
-import { $, $$, esc, toast, attempt, ask, confirmBox, openMenu } from "./ui.js";
+import { $, $$, esc, toast, attempt, ask, confirmBox, openMenu, copyText } from "./ui.js";
 import {
-  THEMES, ACCENTS, FONTS, CORNERS, ART, SIZES, COLOR_FIELDS, canResize,
-  look, setLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode,
+  THEMES, ACCENTS, FONTS, ART, COLOR_FIELDS, FINISHES, OPTIONS, SWITCHES, PARTS, SLIDERS, LOOK_CODE, canResize,
+  look, setLook, resetLook, useFinish, currentFinish, lookNumber, lookSwitch, lookCode, readLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode, motion,
 } from "./theme.js";
 
 const hexOf = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
@@ -27,8 +27,19 @@ function cardHTML(t, picked, extra = "") {
   </div>`;
 }
 
-const chipsHTML = (key, options, current) => `<div class="chips flat">${options.map((o) =>
-  `<button class="chip" data-look="${key}" data-val="${esc(o.id)}" aria-pressed="${current === o.id}">${esc(o.name)}</button>`).join("")}</div>`;
+const chipsHTML = (key, options, current) => `<div class="chips flat">${options.map((o) => (Array.isArray(o) ? o : [o.id, o.name])).map(([id, name]) =>
+  `<button class="chip" data-look="${key}" data-val="${esc(id)}" aria-pressed="${current === id}">${esc(name)}</button>`).join("")}</div>`;
+const pick = (l, key, label) => `<p class="label">${label}</p>${chipsHTML(key, OPTIONS[key], l[key])}`;
+
+const shown = (key, v) => (SLIDERS[key][4] === "x" ? `${Number(v).toFixed(1)}×` : `${v}%`);
+function slideHTML(key, label) {
+  const [lo, hi, step, start] = SLIDERS[key], v = lookNumber(key);
+  return `<div class="slide" data-slide="${key}"><b id="sl-${key}">${label}</b>
+    <input type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" aria-labelledby="sl-${key}">
+    <output>${shown(key, v)}</output><button${v === start ? " disabled" : ""}>Reset</button></div>`;
+}
+
+const JUMPS = [["finish", "Finishes"], ["apps", "Designs"], ["colors", "Colors"], ["back", "Background"], ["motion", "Motion"], ["text", "Text and shapes"], ["layout", "Layout"], ["words", "Lyrics"], ["send", "Send a look"], ["more", "More themes"]];
 
 export async function page(main, alive, tabsHTML) {
   const mine = await api("/api/themes").then((r) => r.themes).catch(() => savedThemes());
@@ -38,34 +49,79 @@ export async function page(main, alive, tabsHTML) {
   main.innerHTML = `<div class="page customize">
     <h1 class="page-title">Settings</h1>
     ${tabsHTML}
-    <section class="block">
+    <nav class="jump" aria-label="Customize">${JUMPS.map(([id, name]) => `<button data-jump="${id}">${name}</button>`).join("")}</nav>
+    <section class="block" id="c-finish">
+      <h2>Finishes</h2>
+      <p>A whole feel in one click, on top of the design you use. Then change anything below. It all happens live and only on this device.</p>
+      <div class="finishes">${FINISHES.map((f) => `<button class="finish" data-finish="${f.id}"><span class="swatch-art" data-f="${f.id}"></span><b>${esc(f.name)}</b><small>${esc(f.hint)}</small></button>`).join("")}</div>
+      <div class="settings-row" style="margin-top:16px">
+        <button class="ghost" id="surprise">Surprise me</button>
+        <button class="ghost" id="reset-look">Back to the default look</button>
+      </div>
+    </section>
+    <section class="block" id="c-apps">
       <h2>Look like another app</h2>
       <p>Changes the layout, not just the colors. Your phone and PC can each have their own. The paint button at the top right switches between them from any page.</p>
       <div class="themes" id="app-grid"></div>
+    </section>
+    <section class="block" id="c-colors">
       <h2>Color themes</h2>
       <p>Themes you make or download show up on every device.</p>
       <div class="themes" id="theme-grid"></div>
       <div class="settings-row">
         <button class="ghost" id="edit-colors">Edit colors</button>
         <button class="ghost" id="share-theme">Share this theme</button>
-        <button class="ghost" id="reset-look">Back to the default look</button>
       </div>
       <div id="editor" hidden></div>
+      <p class="label">Accent color</p>
+      <p>Buttons, the progress bar and anything that's on. With ♪ it follows the cover of the song that's playing.</p>
+      <div class="swatches">${ACCENTS.map((a) => `<button class="swatch${a.id === "song" ? " song" : a.id ? "" : " auto"}" data-accent="${a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="${l.accent === a.id}" ${a.id.startsWith("#") ? `style="background:${a.id}"` : ""}></button>`).join("")}
+        <label class="swatch pick${l.accent && !ACCENTS.some((a) => a.id === l.accent) ? " on" : ""}" title="Any color" aria-label="Any color"${l.accent.startsWith("#") ? ` style="background:${l.accent}"` : ""}><input type="color" id="accent-pick" value="${l.accent.startsWith("#") ? l.accent : "#1ed760"}"></label></div>
     </section>
-    <section class="block">
-      <h2>Accent color</h2>
-      <p>Buttons, the progress bar and anything that's on. Overrides the theme's own.</p>
-      <div class="swatches">${ACCENTS.map((a) => `<button class="swatch${a.id ? "" : " auto"}" data-accent="${a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}" aria-pressed="${l.accent === a.id}" ${a.id ? `style="background:${a.id}"` : ""}></button>`).join("")}
-        <label class="swatch pick${l.accent && !ACCENTS.some((a) => a.id === l.accent) ? " on" : ""}" title="Any color" aria-label="Any color"${l.accent ? ` style="background:${l.accent}"` : ""}><input type="color" id="accent-pick" value="${l.accent || "#1ed760"}"></label></div>
+    <section class="block" id="c-back">
+      <h2>Background and light</h2>
+      <p>What's behind the panels. Album cover uses the song that's playing; Aurora drifts in your theme's colors.</p>
+      ${pick(l, "backdrop", "Background")}
+      ${slideHTML("glass", "See-through panels")}
+      ${slideHTML("glow", "Glow")}
+      ${pick(l, "hero", "Top of playlists and albums")}
     </section>
-    <section class="block">
+    <section class="block" id="c-motion">
+      <h2>Motion</h2>
+      <p>Automatic follows this device's own reduce motion setting. Calm only fades. Off is the lightest on an old PC.</p>
+      ${pick(l, "motion", "Animations")}
+      ${slideHTML("speed", "Speed")}
+      ${SWITCHES.map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
+    </section>
+    <section class="block" id="c-text">
       <h2>Text and shapes</h2>
       <p class="label">Font</p>${chipsHTML("font", FONTS, l.font)}
-      <p class="label">Corners</p>${chipsHTML("corners", CORNERS, l.corners)}
-      <p class="label">Cover art in Now playing</p>${chipsHTML("art", ART, l.art)}
-      ${canResize() ? `<p class="label">Size of everything</p>${chipsHTML("size", SIZES, l.size)}` : ""}
+      ${slideHTML("round", "Round corners")}
+      ${canResize() ? slideHTML("size", "Size of everything") : ""}
+      ${pick(l, "covers", "Covers")}
+      <p class="label">Cover in Now playing</p>${chipsHTML("art", ART, l.art)}
     </section>
-    <section class="block">
+    <section class="block" id="c-layout">
+      <h2>Layout</h2>
+      ${pick(l, "density", "Lists")}
+      ${pick(l, "cards", "Size of cards")}
+      ${pick(l, "bar", "Player at the bottom")}
+      ${pick(l, "seek", "Progress and volume lines")}
+      <p class="label">Show</p>
+      <div class="chips flat">${PARTS.map(([id, name]) => `<button class="chip" data-part="${id}" aria-pressed="${!l.hide.includes(id)}">${name}</button>`).join("")}</div>
+    </section>
+    <section class="block" id="c-words">
+      <h2>Lyrics</h2>
+      <p>Focus blurs every line but the one being sung.</p>
+      ${pick(l, "lyrics", "Style")}
+      ${slideHTML("words", "Text size")}
+    </section>
+    <section class="block" id="c-send">
+      <h2>Send a look</h2>
+      <p>Copy everything you picked on this page as a code. Paste it on your phone, or send it to a friend with Pulsar.</p>
+      <div class="settings-row"><button class="pill" id="copy-look">Copy my look</button><button class="ghost" id="paste-look">Use a code</button></div>
+    </section>
+    <section class="block" id="c-more">
       <h2>Get themes</h2>
       <p>Color schemes the Spicetify community made for Spotify. Pulsar takes their colors; click one to use it. They come from GitHub (spicetify/spicetify-themes).</p>
       <div id="gallery"><button class="pill" id="gallery-load">Browse themes</button></div>
@@ -82,8 +138,29 @@ export async function page(main, alive, tabsHTML) {
     </section>
   </div>`;
 
+  markFinish(main);
   drawGrid(main);
   wire(main, alive);
+}
+
+function markFinish(main) {
+  const on = currentFinish()?.id;
+  $$("[data-finish]", main).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.finish === on)));
+  // see-through panels need something behind them
+  const glass = $('[data-slide="glass"]', main);
+  if (glass) glass.hidden = !document.documentElement.dataset.backdrop;
+}
+
+/** A mix that still goes together: colors from one of the themes, one background, one font. */
+function surprise() {
+  const any = (list) => list[Math.floor(Math.random() * list.length)];
+  const id = (key) => any(OPTIONS[key])[0];
+  const num = (key) => { const [lo, hi, step] = SLIDERS[key]; return Number((lo + Math.round(Math.random() * ((hi - lo) / step)) * step).toFixed(1)); };
+  setLook({
+    accent: any(ACCENTS).id, font: any(FONTS).id, art: any(ART).id, corners: "", round: num("round"), glow: num("glow"), glass: any([25, 40, 55]),
+    backdrop: any(["plain", "cover", "cover", "aurora"]), hero: id("hero"), covers: any(["", "", "rounded", "square"]), density: id("density"),
+    cards: id("cards"), bar: id("bar"), seek: id("seek"), lyrics: id("lyrics"), beat: Math.random() < 0.5,
+  });
 }
 
 function drawGrid(main) {
@@ -132,10 +209,43 @@ function wire(main, alive) {
   }));
   $("#edit-colors", main).addEventListener("click", () => openEditor(main));
   $("#share-theme", main).addEventListener("click", () => share(themeOf().mine));
-  $("#reset-look", main).addEventListener("click", () => {
-    setLook({ theme: "spotify", accent: "", font: "", corners: "", art: "", size: "" });
+
+  // a whole look at once: draw the page again where you were
+  const redraw = async () => {
+    const at = main.scrollTop;
     closeEditor(main);
-    page(main, alive, $(".seg", main)?.outerHTML ?? "");
+    await page(main, alive, $(".seg", main)?.outerHTML ?? "");
+    main.scrollTop = at;
+  };
+  const whole = (change, say) => {
+    const before = look();
+    change();
+    redraw();
+    toast(say, { action: "Undo", run: () => { setLook(before); if (alive()) redraw(); } });
+  };
+  $("#reset-look", main).addEventListener("click", () => whole(resetLook, "Back to the default look"));
+  $(".finishes", main).addEventListener("click", (e) => {
+    const f = FINISHES.find((x) => x.id === e.target.closest("[data-finish]")?.dataset.finish);
+    if (f) whole(() => useFinish(f), `Finish: ${f.name}`);
+  });
+  $("#surprise", main).addEventListener("click", () => whole(surprise, "A look nobody else has"));
+  $("#copy-look", main).addEventListener("click", () => copyText(lookCode(), "Look copied. Paste it with Use a code on any Pulsar."));
+  $("#paste-look", main).addEventListener("click", async () => {
+    const code = await ask({ title: "Use a look", text: "Paste the code. Your own look can be put back with Undo.", placeholder: LOOK_CODE + "…", ok: "Use it" });
+    if (!code) return;
+    const got = code.startsWith(LOOK_CODE) ? readLook(code) : null;
+    if (!got) return toast("That isn't a look code");
+    if (got.mine) {  // made with someone's own theme: it's saved with yours
+      const saved = await attempt(() => post("/api/themes", { name: got.mine.name, base: got.mine.base, colors: got.mine.colors, source: "custom" }));
+      if (!saved) return;
+      rememberThemes([...savedThemes(), saved]);
+      got.look.theme = `mine:${saved.id}`;
+    }
+    whole(() => setLook({ ...got.look, size: look().size }), "Using that look");
+  });
+  $(".jump", main).addEventListener("click", (e) => {
+    const id = e.target.closest("[data-jump]")?.dataset.jump;
+    if (id) $(`#c-${id}`, main).scrollIntoView({ behavior: motion() === "full" ? "smooth" : "auto", block: "start" });
   });
 
   // accent
@@ -143,6 +253,7 @@ function wire(main, alive) {
   $$("[data-accent]", main).forEach((b) => b.addEventListener("click", () => {
     setLook({ accent: b.dataset.accent });
     $$("[data-accent]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    markFinish(main);
     pick.parentElement.classList.remove("on");
   }));
   pick.addEventListener("input", () => {
@@ -152,10 +263,40 @@ function wire(main, alive) {
     $$("[data-accent]", main).forEach((x) => x.setAttribute("aria-pressed", "false"));
   });
 
-  // font, corners, cover art, size
+  // sliders: live while you drag, except the size of everything (it would move under the mouse)
+  $$(".slide", main).forEach((row) => {
+    const key = row.dataset.slide, input = $("input", row), reset = $("button", row);
+    const [lo, hi, , start] = SLIDERS[key];
+    const draw = () => {
+      const v = Number(input.value);
+      input.style.setProperty("--fill", `${((v - lo) / (hi - lo)) * 100}%`);
+      $("output", row).textContent = shown(key, v);
+      reset.disabled = v === start;
+    };
+    const save = () => {
+      const v = Number(input.value);
+      setLook(key === "size" ? { size: v === start ? "" : String(v) } : key === "round" ? { round: v === start ? null : v, corners: "" } : { [key]: v === start ? null : v });
+      markFinish(main);
+    };
+    input.addEventListener("input", () => { draw(); if (key !== "size") save(); });
+    input.addEventListener("change", save);
+    reset.addEventListener("click", () => { input.value = start; draw(); save(); });
+    draw();
+  });
+  $$("[data-switch]", main).forEach((c) => c.addEventListener("change", () => { setLook({ [c.dataset.switch]: c.checked }); markFinish(main); }));
+  $$("[data-part]", main).forEach((b) => b.addEventListener("click", () => {
+    const hide = new Set(look().hide), id = b.dataset.part;
+    hide.has(id) ? hide.delete(id) : hide.add(id);
+    setLook({ hide: PARTS.map(([x]) => x).filter((x) => hide.has(x)) });
+    b.setAttribute("aria-pressed", String(!hide.has(id)));
+    markFinish(main);
+  }));
+
+  // everything that's one of a few
   $$("[data-look]", main).forEach((b) => b.addEventListener("click", () => {
     setLook({ [b.dataset.look]: b.dataset.val });
     $$(`[data-look="${b.dataset.look}"]`, main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    markFinish(main);
   }));
 
   // Spicetify's gallery
@@ -233,7 +374,7 @@ function openEditor(main) {
   const ed = $("#editor", main);
   const t = themeOf();
   const l = look();
-  const start = fullColors({ ...t.colors, ...(l.accent ? { beam: l.accent } : {}) });
+  const start = fullColors({ ...t.colors, ...(l.accent.startsWith("#") ? { beam: l.accent } : {}) });
   const colors = { ...start };
   ed.hidden = false;
   ed.innerHTML = `<div class="editor">

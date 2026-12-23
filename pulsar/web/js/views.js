@@ -4,7 +4,7 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText,
+  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
 import { enableSwipe } from "./swipe.js";
@@ -18,6 +18,9 @@ import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
 import { SORTS, view as listView, isPlain } from "./listview.js";
+import { shell, hasTab } from "./shell.js";
+import * as wave from "./wave.js";
+import * as offline from "./offline.js";
 
 let ctx;            // { play, trackMenu, enqueue, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
@@ -230,18 +233,19 @@ function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = fal
   </header>`;
 }
 
-function actionsHTML({ save = false, saved = false, download = true, more = false, tools = false } = {}) {
+function actionsHTML({ save = false, saved = false, download = true, keep = "", more = false, tools = false } = {}) {
   return `<div class="actions">
     <button class="big-play" data-act="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
     <button class="icon-btn" data-act="shuffle" aria-label="Shuffle play" title="Shuffle play"><svg><use href="#i-shuffle"/></svg></button>
     ${save ? `<button class="icon-btn${saved ? " on" : ""}" data-act="save" aria-label="Save to Your Library" title="Save to Your Library"><svg><use href="#i-plus"/></svg></button>` : ""}
-    ${download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
+    ${keep ? offline.buttonHTML(keep) : download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
     ${more ? `<button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>` : ""}
     ${tools ? listToolsHTML() : ""}
   </div>`;
 }
 
 function wireActions(root, getTracks, handlers = {}) {
+  offline.paint(root);
   root.querySelector(".actions")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -259,7 +263,7 @@ function wireActions(root, getTracks, handlers = {}) {
 function shelfHTML(title, cards) {
   if (!cards.length) return "";
   const [prev, next] = shelfArrowsHTML(esc(title));
-  return `<h2 class="shelf-title">${esc(title)}</h2><div class="shelf-wrap">${prev}<div class="shelf">${cards.map(cardHTML).join("")}</div>${next}</div>`;
+  return `<h2 class="shelf-title">${esc(title)}</h2><div class="shelf-wrap">${prev}<div class="shelf${cards.every((c) => c.type === "song") ? " songs" : ""}">${cards.map(cardHTML).join("")}</div>${next}</div>`;
 }
 
 function gridHTML(title, cards) {
@@ -378,6 +382,7 @@ export async function render(route) {
   select.clear();
   pageCleanup?.();
   pageCleanup = null;
+  main.classList.remove("with-side");
   const [name, ...rest] = route;
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
@@ -416,9 +421,12 @@ const PAGES = {
     setNewDot(data.unseen);
 
     main.innerHTML = `<div class="page">
+      ${shell().side.length ? `<nav class="moods" aria-label="Moods"></nav>` : ""}
       <div class="greeting-row"><h1 class="greeting">${greeting()}</h1>
+        ${hasTab("search") ? "" : `<a class="round-btn only-phone" href="#/search" aria-label="Search"><svg><use href="#i-search"/></svg></a>`}
         <button class="round-btn only-phone" data-designs aria-label="Change the design" aria-haspopup="menu"><svg><use href="#i-paint"/></svg></button>
-        <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a></div>
+        <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a>
+        ${hasTab("settings") ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
@@ -428,6 +436,8 @@ const PAGES = {
       ${!recentCards.length && !sections.length && !data.error ? `<p class="empty" style="padding-left:0">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
     </div>`;
     wireCards(main, cardLists);
+    drawMoods(main, alive);
+    if (shell().waves) homeSide(main, data.recent, alive);
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => {
       const box = $("#made-for-you", main);
@@ -436,6 +446,32 @@ const PAGES = {
       wireCards(box, [mixes]);
       wireShelves(box);
     }).catch(() => {});
+  },
+
+  // YouTube Music's Explore: new releases, moods and genres.
+  async explore(main, _, alive) {
+    const { releases } = await api("/api/releases").catch(() => ({ releases: [] }));
+    if (!alive()) return;
+    main.innerHTML = `<div class="page explore"><h1 class="page-title">Explore</h1>
+      <div class="explore-links"><a href="#/new"><svg><use href="#i-bell"/></svg>New releases</a><a href="#/stats"><svg><use href="#i-list"/></svg>Your top songs</a><a href="#/history"><svg><use href="#i-update"/></svg>History</a></div>
+      ${shelfHTML("New albums & singles", releases)}<div id="genres"><p class="empty" style="padding-left:0">Finding moods and genres…</p></div></div>`;
+    if (releases.length) wireCards(main, [releases]);
+    drawGenres(alive).then(() => { if (alive()) $("#genres > .empty")?.replaceChildren("Moods and genres didn't load. Are you online?"); });
+  },
+
+  // SoundCloud's Feed: one song after another, big, with its waveform.
+  async feed(main, _, alive) {
+    const [{ mixes }, { tracks: recent }] = await Promise.all([api("/api/mixes").catch(() => ({ mixes: [] })), api("/api/recent?limit=20")]);
+    const pick = mixes.find((m) => m.id === "fresh-finds") ?? mixes.find((m) => m.id.startsWith("daily")) ?? mixes[0];
+    const mix = pick && await api(`/api/mixes/${encodeURIComponent(pick.id)}`).catch(() => null);
+    if (!alive()) return;
+    const seen = new Set(), tracks = [], why = new Map();
+    const add = (t, text) => { if (t && !seen.has(t.id)) { seen.add(t.id); tracks.push(t); why.set(t.id, text); } };
+    for (let i = 0; i < 20; i += 1) { add(mix?.tracks[i], `From ${pick?.title}`); add(recent[i], "You played this"); }
+    store.absorb(tracks);
+    main.innerHTML = `<div class="page feed"><h1 class="page-title">Your feed: new finds and what you've been playing</h1><div id="feed"></div></div>`;
+    if (!tracks.length) { $("#feed").innerHTML = `<p class="empty" style="padding-left:0">Play some music and your feed fills up.</p>`; return; }
+    drawFeed($("#feed"), tracks, why, alive);
   },
 
   async mix(main, id, alive) {
@@ -528,7 +564,7 @@ const PAGES = {
   async library(main) {
     main.innerHTML = `<div class="page lib-page">
       <div class="lib-page-head">
-        <h1 class="page-title">Your Library</h1>
+        <h1 class="page-title">${esc(shell().words.library)}</h1>
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/import">Import</a>
@@ -606,10 +642,10 @@ const PAGES = {
     store.absorb(tracks);
     lib.touch("liked");
     main.innerHTML = heroHTML({ kind: "Playlist", title: "Liked Songs", coverHtml: coverHTML(null, { kind: "liked" }), meta: `${plural(tracks.length, "song")}${totalTime(tracks) ? `, ${totalTime(tracks)}` : ""}`, tint: "#5b3cc4" })
-      + actionsHTML({ more: true, tools: true }) + `<div id="list"></div>`;
+      + actionsHTML({ more: true, tools: true, keep: "liked" }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
     wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Recently added" });
-    wireActions(main, () => list.tracks, { "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => x.text !== "Play")) });
+    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text))) });
   },
 
   async stats(main, arg, alive) {
@@ -647,7 +683,7 @@ const PAGES = {
     const { tracks } = await api("/api/downloads");
     if (!alive()) return;
     store.absorb(tracks);
-    main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}. These play without internet.`, tint: "#1d6f7d" })
+    main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}${store.summary.offline?.used ? `, ${offline.sizeWords(store.summary.offline.used)}` : ""}. These play without internet.`, tint: "#1d6f7d" })
       + actionsHTML({ download: false, tools: true }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Download songs, albums or playlists with the download button and they'll play offline." });
     wireListTools(main, list, "downloads", { customName: "Recently downloaded" });
@@ -692,7 +728,7 @@ const PAGES = {
       kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
       meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", "),
-    }) + actionsHTML({ more: true, tools: !waiting }) + `<div id="list"></div>`;
+    }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
@@ -746,6 +782,7 @@ const PAGES = {
     const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
     const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
     wireActions(main, () => list?.tracks ?? p.tracks, {
+      offline: () => offline.toggle(`playlist:${id}`, p.name),
       "page-more": (b) => ctx.menu(b, synced ? [
         ...organise(),
         { sep: true },
@@ -764,7 +801,7 @@ const PAGES = {
         queueAll,
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
-          if (!await confirmBox(`Delete ${p.name}?`, "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
+          if (!await confirmBox(`Delete ${p.name}?`, offline.isOn(`playlist:${id}`) ? "This removes the playlist from Pulsar, and the songs it kept downloaded on this PC." : "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
           await attempt(() => api(`/api/playlists/${id}`, { method: "DELETE" }));
           await store.refreshLibrary();
           location.hash = "#/library";
@@ -990,6 +1027,7 @@ PAGES.settings = async function settings(main, arg, alive) {
         <button class="chip" data-q="best" aria-pressed="${st.audio_quality === "best"}"${lock}>Best quality</button>
       </div>
     </section>
+    ${offline.settingsHTML()}
     <section class="block">
       <h2>YouTube sign-in</h2>
       <p>If songs won't play and YouTube says to "confirm you're not a bot", Pulsar can use a YouTube sign-in. It's optional, it stays on this PC, and it's only ever sent to YouTube.</p>
@@ -1064,6 +1102,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     toast(r.restart_needed ? "Saved. Restart Pulsar to apply." : r.message || msg);
     ctx.go();
   };
+  offline.wireSettings(main);
   $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
   $$("[data-cookies]", main).forEach((b) => b.addEventListener("click", async () => {
@@ -1728,6 +1767,93 @@ async function drawGenres(alive) {
     const hue = [...g.title].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7);  // the same color every time
     return `<a class="genre" href="#/genre/${encodeURIComponent(g.id)}" style="--hue:${hue}">${esc(g.title)}</a>`;
   }).join("")}</div>`).join("");
+}
+
+// ---------- pieces only some designs use (shell.js) ----------
+// YouTube Music: moods as chips across the top of Home.
+async function drawMoods(main, alive) {
+  const box = $(".moods", main);
+  const r = box && await api("/api/browse").catch(() => null);
+  if (!r?.sections[0] || !alive()) return;
+  box.innerHTML = r.sections[0].items.slice(0, 14).map((g) => `<a class="chip" href="#/genre/${encodeURIComponent(g.id)}">${esc(g.title)}</a>`).join("");
+}
+
+// SoundCloud: your likes and what you played, down the right side of Home.
+async function homeSide(main, recent, alive) {
+  const { tracks: likes } = await api("/api/likes").catch(() => ({ tracks: [] }));
+  if (!alive()) return;
+  store.absorb(likes);
+  const lists = [["Likes", "#/liked", plural(likes.length, "like"), likes.slice(0, 4)], ["Listening history", "#/history", "Listening history", recent.slice(0, 4)]].filter((l) => l[3].length);
+  if (!lists.length) return;
+  const side = document.createElement("aside");
+  side.className = "home-side";
+  side.innerHTML = lists.map(([, href, title, tracks], n) => `<section><h2><span>${esc(title)}</span><a href="${href}">View all</a></h2>${tracks.map((t, i) => `<button class="side-song" data-list="${n}" data-i="${i}" aria-label="Play ${esc(t.title)}">
+    ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<span class="thumb blank"><svg><use href="#i-pulsar"/></svg></span>`}
+    <span class="r-main"><span class="r-sub"><span>${esc(artists(t))}</span></span><span class="r-title">${esc(t.title)}</span></span></button>`).join("")}</section>`).join("");
+  side.addEventListener("click", (e) => {
+    const b = e.target.closest(".side-song");
+    if (b) ctx.play(lists[b.dataset.list][3], Number(b.dataset.i));
+  });
+  main.classList.add("with-side");
+  main.append(side);
+}
+
+let feed = null;  // the feed on screen: { box, tracks }
+function drawFeed(box, tracks, why, alive) {
+  feed = { box, tracks };
+  box.innerHTML = tracks.map((t, i) => `<article class="feed-item" data-i="${i}">
+    <button class="feed-art" data-act="play" tabindex="-1" aria-hidden="true">${coverHTML(t.cover)}</button>
+    <div class="feed-body">
+      <p class="feed-why">${esc(why.get(t.id))}</p>
+      <div class="feed-head"><button class="play-btn" data-act="play" aria-label="Play ${esc(t.title)}"><svg><use href="#i-play"/></svg></button>
+        <div class="feed-text">${t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}">${esc(artists(t))}</a>` : `<span>${esc(artists(t))}</span>`}<b>${esc(t.title)}</b></div></div>
+      <div class="feed-wave" data-act="wave"><canvas></canvas><span class="feed-pos" hidden></span><span class="feed-dur">${t.duration ? clock(t.duration) : ""}</span></div>
+      <div class="feed-acts">
+        <button class="ghost small like" data-act="like" aria-pressed="${store.liked.has(t.id)}"><svg><use href="#i-heart"/></svg>Like</button>
+        <button class="ghost small" data-act="next"><svg><use href="#i-next"/></svg>Play next</button>
+        <button class="ghost small" data-act="more" aria-haspopup="menu"><svg><use href="#i-more"/></svg>More</button>
+      </div></div></article>`).join("");
+  box.addEventListener("click", (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    const i = Number(e.target.closest(".feed-item")?.dataset.i), t = tracks[i];
+    if (!act || !t) return;
+    const isThis = ctx.currentId() === t.id;
+    if (act === "like") store.toggleLike(t);
+    else if (act === "next") ctx.enqueue(t, true);
+    else if (act === "more") ctx.trackMenu(e.target.closest("[data-act]"), t);
+    else if (act === "play") isThis ? ctx.toggle() : ctx.play(tracks, i);
+    else if (act === "wave") {  // jump to where you clicked, or start the song
+      if (!isThis) return ctx.play(tracks, i);
+      const r = e.target.closest(".feed-wave").getBoundingClientRect();
+      ctx.seek(((e.clientX - r.left) / r.width) * (t.duration || 0));
+    }
+  });
+  mounted.push({ el: box, tracks, refresh: () => $$(".feed-item", box).forEach((el, i) => $(".like", el).setAttribute("aria-pressed", String(store.liked.has(tracks[i].id)))) });
+  const redraw = () => $$(".feed-item", box).forEach((el, i) => { if (tracks[i].id !== ctx.currentId()) wave.draw($("canvas", el), wave.peaksOf(tracks[i].id)); });
+  redraw();
+  playing(ctx.current());
+  wave.preload(tracks.map((t) => t.id)).then(() => alive() && redraw());
+  window.addEventListener("resize", redraw);
+  pageCleanup = () => { window.removeEventListener("resize", redraw); feed = null; };
+}
+
+/** A song started: light it up in the feed, and show its waveform once the server has read it. */
+export function playing(t) {
+  if (!feed) return;
+  $$(".feed-item", feed.box).forEach((el, i) => {
+    const on = !!t && feed.tracks[i].id === t.id;
+    if (el.classList.contains("is-current") && !on) wave.draw($("canvas", el), wave.peaksOf(feed.tracks[i].id));
+    el.classList.toggle("is-current", on);
+    $(".feed-pos", el).hidden = !on;
+  });
+  if (t && feed.tracks.some((x) => x.id === t.id)) wave.load(t.id, () => ctx.currentId() === t.id);
+}
+export function tick(pos, dur) {
+  const el = feed && $(".feed-item.is-current", feed.box);
+  if (!el) return;
+  wave.draw($("canvas", el), wave.peaksOf(ctx.currentId()), dur ? pos / dur : 0);
+  $(".feed-pos", el).textContent = clock(pos);
+  $(".play-btn use", el).setAttribute("href", ctx.isPlaying() ? "#i-pause" : "#i-play");
 }
 
 // ---------- songs that would fit, under your own playlists ----------

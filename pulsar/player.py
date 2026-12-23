@@ -591,8 +591,11 @@ class Player:
         self.position, self.position_at = seconds, time.time()
         self._changed(extra={"seek": seconds})
 
-    def set_volume(self, v: float) -> None:
+    def set_volume(self, v: float, remember: bool = False) -> None:
+        """remember: you set it, so it's still there after a restart (the alarm's slow rise isn't)."""
         self.volume = max(0.0, min(1.0, float(v)))
+        if remember:
+            self._pref({"volume": round(self.volume, 3)})
         self._changed()
 
     # ---- sleep timer ------------------------------------------------------------
@@ -849,6 +852,12 @@ def crossfade_pref(prefs: dict) -> float:
     except (TypeError, ValueError):
         return 0.0
     return round(v, 1) if 0 <= v <= CROSSFADE_MAX else 0.0
+
+
+def volume_pref(prefs: dict) -> float:
+    """The volume you left it at, or 80% the first time."""
+    v = prefs.get("volume")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 else 0.8
 
 
 def normalize_pref(prefs: dict) -> str:

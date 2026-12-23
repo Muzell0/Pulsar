@@ -11,16 +11,22 @@ Where the audio comes from:
 - your own files and downloads: straight off the disk
 - SoundCloud: the copy Pulsar keeps after fetching it to play
 - YouTube: fetched in slices the way the player gets it, into a temporary file
+
+While it has a song's audio, it also reads the song's shape: WAVE_BARS numbers from 0 to 100
+that the SoundCloud design draws as a waveform.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+import operator
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
+from array import array
 from pathlib import Path
 
 from .sources.tools import ffmpeg_path
@@ -31,6 +37,8 @@ RETRY_FAILED_AFTER = 7 * 86400  # a song that couldn't be measured is tried agai
 YT_SLICE = 4 * 1024 * 1024
 YT_MAX = 60 * 1024 * 1024       # an hour-long mix is ~60 MB; longer things aren't worth it
 MEASURE_TIMEOUT = 180
+WAVE_BARS = 300
+WAVE_RATE = 4000                # samples a second: plenty for a shape
 
 _INTEGRATED = re.compile(r"Integrated loudness:\s*\n\s*I:\s*(-?[\d.]+|-inf)\s*LUFS")
 _PEAK = re.compile(r"True peak:\s*\n\s*Peak:\s*(-?[\d.]+|-inf)\s*dBFS")
@@ -63,6 +71,38 @@ def measure_file(path: str, ffmpeg: str | None = None) -> tuple[float, float] | 
     return parse_ebur128(r.stderr)
 
 
+def wave_bars(samples: array, bars: int = WAVE_BARS) -> list[int] | None:
+    """How loud each slice of the song is, 0 to 100, with the loudest slice at 100."""
+    n = len(samples)
+    if n < bars:
+        return None
+    levels = []
+    for i in range(bars):
+        part = samples[n * i // bars:n * (i + 1) // bars]
+        levels.append((sum(map(operator.mul, part, part)) / len(part)) ** 0.5)
+    top = max(levels)
+    return [round(100 * v / top) for v in levels] if top else [0] * bars
+
+
+def wave_file(path: str, ffmpeg: str | None = None) -> list[int] | None:
+    ffmpeg = ffmpeg or ffmpeg_path()
+    if not ffmpeg:
+        return None
+    try:
+        r = subprocess.run(
+            [ffmpeg, "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(WAVE_RATE), "-f", "s16le", "-"],
+            capture_output=True, timeout=MEASURE_TIMEOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log.info("Couldn't read the waveform of %s: %s", path, e)
+        return None
+    samples = array("h", r.stdout[:len(r.stdout) // 2 * 2])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    return wave_bars(samples)
+
+
 class Loudness:
     def __init__(self, db, downloads, youtube, http, data_dir: Path):
         self.db = db
@@ -89,16 +129,36 @@ class Loudness:
         self.request(track_id)
         return {"id": track_id, "pending": True}
 
+    def waveform(self, track_id: str) -> dict:
+        """The song's shape: {"peaks": [...]}, {"pending": True} while it's being read (or its
+        audio isn't here yet), or {"unknown": True} when it can't be."""
+        row = self.db.waveform(track_id)
+        if row and row["peaks"]:
+            return {"id": track_id, "peaks": row["peaks"]}
+        if not ffmpeg_path() or not self._wants_wave(track_id):
+            return {"id": track_id, "unknown": True}
+        if self._can_measure(track_id):
+            self.request(track_id, wave=True)
+        return {"id": track_id, "pending": True}
+
+    def _wants_wave(self, track_id: str) -> bool:
+        row = self.db.waveform(track_id)
+        return not row or (row["peaks"] is None and time.time() - row["made_at"] >= RETRY_FAILED_AFTER)
+
+    def _wants_level(self, track_id: str) -> bool:
+        row = self.db.get_loudness(track_id)
+        return not row or (row["lufs"] is None and time.time() - row["measured_at"] >= RETRY_FAILED_AFTER)
+
     # ---- measuring -------------------------------------------------------------------
-    def request(self, track_id: str, first: bool = True) -> None:
-        """Measure this song soon, unless it already was. Safe to call often."""
+    def request(self, track_id: str, first: bool = True, wave: bool = False) -> None:
+        """Measure this song soon, unless it already was. Safe to call often.
+        wave: also when only its waveform is missing (songs measured before there were any)."""
         if track_id in self._queued:
             if first and self._queue and self._queue[0] != track_id and track_id in self._queue:
                 self._queue.remove(track_id)
                 self._queue.insert(0, track_id)  # the song that's playing goes first
             return
-        row = self.db.get_loudness(track_id)
-        if row and (row["lufs"] is not None or time.time() - row["measured_at"] < RETRY_FAILED_AFTER):
+        if not self._wants_level(track_id) and not (wave and self._wants_wave(track_id)):
             return
         self._queued.add(track_id)
         if first:
@@ -141,13 +201,21 @@ class Loudness:
         if not path:
             return  # not on disk yet (SoundCloud, or YouTube in download mode): try again later
         try:
-            result = await asyncio.to_thread(measure_file, path)
+            want_level, want_wave = self._wants_level(track_id), self._wants_wave(track_id)
+            jobs = [asyncio.to_thread(fn, path) for fn, want in ((measure_file, want_level), (wave_file, want_wave)) if want]
+            found = await asyncio.gather(*jobs)
         finally:
             if temp:
                 try:
                     os.remove(temp)
                 except OSError:
                     pass
+        if want_wave:
+            self.db.save_waveform(track_id, found.pop())
+        if want_level:
+            self._save_level(track_id, found.pop())
+
+    def _save_level(self, track_id: str, result: tuple[float, float] | None) -> None:
         if result is None:
             self.db.save_loudness(track_id, None, None)
             return

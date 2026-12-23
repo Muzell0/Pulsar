@@ -349,6 +349,24 @@ async def loudness(track_id: str, request: Request):
     return _state(request).loudness.lookup(track_id)
 
 
+@router.get("/waveform/{track_id}")
+async def waveform(track_id: str, request: Request):
+    """The song's shape, 300 numbers from 0 to 100. {"pending": true}: ask again in a few seconds."""
+    if not track_id.startswith(("yt:", "sc:", "local:")):
+        raise HTTPException(400, "Unknown track source")
+    return _state(request).loudness.waveform(track_id)
+
+
+class WaveformsBody(BaseModel):
+    ids: list[str] = Field(max_length=200)
+
+
+@router.post("/waveforms")
+def waveforms(body: WaveformsBody, request: Request):
+    """The ones already known, for a page of songs. Never fetches anything."""
+    return {"peaks": _state(request).db.waveforms(body.ids)}
+
+
 # ---- alarm clock -----------------------------------------------------------------------
 class AlarmBody(BaseModel):
     on: bool | None = None
@@ -398,7 +416,7 @@ async def seek(body: ValueBody, request: Request):
 
 @router.post("/player/volume")
 async def volume(body: ValueBody, request: Request):
-    _state(request).player.set_volume(body.value)
+    _state(request).player.set_volume(body.value, remember=True)
     return _ack(request)
 
 

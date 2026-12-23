@@ -71,6 +71,18 @@ CREATE TABLE IF NOT EXISTS downloads (
     used_at   REAL NOT NULL
 );
 
+-- Playlists kept downloaded (offline.py): 'liked' or 'playlist:<id>'. Each PC has its own.
+CREATE TABLE IF NOT EXISTS offline_lists (
+    key      TEXT PRIMARY KEY,
+    added_at REAL NOT NULL
+);
+-- Songs you picked to download that aren't here yet
+CREATE TABLE IF NOT EXISTS offline_picks (
+    id       TEXT PRIMARY KEY,
+    track    TEXT NOT NULL,                        -- JSON Track
+    added_at REAL NOT NULL
+);
+
 -- Spotify sync: which Spotify song is which Pulsar song (matched once, reused)
 CREATE TABLE IF NOT EXISTS spotify_matches (
     spotify_key TEXT PRIMARY KEY,                  -- Spotify track id, or "name|artist" when there's no id
@@ -155,6 +167,13 @@ CREATE TABLE IF NOT EXISTS releases (
     found_at   REAL NOT NULL,
     is_new     INTEGER NOT NULL DEFAULT 0,  -- came out after you followed (not just already there)
     seen       INTEGER NOT NULL DEFAULT 0
+);
+
+-- The shape of a song (loudness.py), for the waveforms in the SoundCloud design.
+CREATE TABLE IF NOT EXISTS waveforms (
+    track_id  TEXT PRIMARY KEY,
+    peaks     BLOB,             -- one byte per bar, 0 to 100; NULL = couldn't be read
+    made_at   REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS radio_hidden (
@@ -245,6 +264,13 @@ class Database:
             except sqlite3.OperationalError:
                 pass
             c.execute("PRAGMA user_version = 5")
+        if version < 6:
+            # 0.15: 1 = only downloaded because a downloaded playlist has it, so it goes when that does.
+            try:
+                c.execute("ALTER TABLE downloads ADD COLUMN by_list INTEGER NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass
+            c.execute("PRAGMA user_version = 6")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -920,18 +946,133 @@ class Database:
                 c.execute("UPDATE downloads SET used_at = ? WHERE id = ?", (time.time(), track_id))
             return r["path"] if r else None
 
-    def save_download(self, track: Track, path: str, size: int, pinned: bool) -> None:
+    def save_download(self, track: Track, path: str, size: int, pinned: bool, by_list: bool = False) -> None:
+        """by_list: a downloaded playlist wants it. A song you picked yourself stays yours."""
         with self.conn() as c:
             c.execute(
-                """INSERT INTO downloads (id, track, path, size, pinned, used_at) VALUES (?, ?, ?, ?, ?, ?)
+                """INSERT INTO downloads (id, track, path, size, pinned, used_at, by_list) VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET track = excluded.track, path = excluded.path, size = excluded.size,
+                     by_list = CASE WHEN excluded.pinned = 0 THEN by_list WHEN pinned = 0 THEN excluded.by_list
+                                    ELSE MIN(by_list, excluded.by_list) END,
                      pinned = MAX(pinned, excluded.pinned), used_at = excluded.used_at""",
-                (track.id, track.model_dump_json(), path, size, int(pinned), time.time()),
+                (track.id, track.model_dump_json(), path, size, int(pinned), time.time(), int(by_list)),
             )
 
     def pin_download(self, track_id: str, pinned: bool) -> bool:
         with self.conn() as c:
-            return c.execute("UPDATE downloads SET pinned = ? WHERE id = ?", (int(pinned), track_id)).rowcount > 0
+            return c.execute("UPDATE downloads SET pinned = ?, by_list = 0 WHERE id = ?", (int(pinned), track_id)).rowcount > 0
+
+    # ---- playlists kept downloaded (offline.py) ----
+    # Every song the downloaded playlists have. Local files are on the PC already.
+    _WANTED = """(SELECT id, track, 0 AS list_at, -liked_at AS place FROM likes
+                    WHERE id NOT LIKE 'local:%' AND EXISTS (SELECT 1 FROM offline_lists WHERE key = 'liked')
+                  UNION ALL
+                  SELECT i.track_id, i.track, o.added_at, i.pos FROM playlist_items i
+                    JOIN offline_lists o ON o.key = 'playlist:' || i.playlist_id WHERE i.track_id NOT LIKE 'local:%')"""
+
+    def add_offline_list(self, key: str) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR IGNORE INTO offline_lists (key, added_at) VALUES (?, ?)", (key, time.time()))
+
+    def remove_offline_list(self, key: str) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM offline_lists WHERE key = ?", (key,))
+
+    def clear_offline(self) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM offline_lists")
+            c.execute("DELETE FROM offline_picks")
+
+    def offline_pick(self, tracks: list[Track]) -> None:
+        now = time.time()
+        with self.conn() as c:
+            c.executemany("INSERT OR IGNORE INTO offline_picks (id, track, added_at) VALUES (?, ?, ?)",
+                          [(t.id, t.model_dump_json(), now + n / 1000) for n, t in enumerate(tracks)])
+
+    def offline_unpick(self, track_id: str) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM offline_picks WHERE id = ?", (track_id,))
+
+    def offline_idle(self) -> bool:
+        """Nothing is kept downloaded and nothing is waiting."""
+        with self.conn() as c:
+            return not c.execute("""SELECT EXISTS (SELECT 1 FROM offline_lists) OR EXISTS (SELECT 1 FROM offline_picks)
+                                    OR EXISTS (SELECT 1 FROM downloads WHERE by_list = 1)""").fetchone()[0]
+
+    def offline_next(self, skip: set[str]) -> tuple[Track, bool] | None:
+        """The next song to get, and whether you picked it yourself (those go first)."""
+        with self.conn() as c:
+            for r in c.execute("SELECT id, track FROM offline_picks ORDER BY added_at"):
+                if r["id"] not in skip:
+                    return Track.model_validate_json(r["track"]), True
+            for r in c.execute(f"""SELECT w.id, w.track FROM {self._WANTED} w LEFT JOIN downloads d ON d.id = w.id AND d.pinned = 1
+                                   WHERE d.id IS NULL ORDER BY w.list_at, w.place"""):
+                if r["id"] not in skip:
+                    return Track.model_validate_json(r["track"]), False
+        return None
+
+    def offline_left(self) -> int:
+        with self.conn() as c:
+            return c.execute(f"""SELECT COUNT(*) FROM (SELECT id FROM offline_picks UNION SELECT w.id FROM {self._WANTED} w
+                                 LEFT JOIN downloads d ON d.id = w.id AND d.pinned = 1 WHERE d.id IS NULL)""").fetchone()[0]
+
+    def offline_unwanted(self) -> list[tuple[str, int]]:
+        with self.conn() as c:
+            return [(r["id"], r["size"]) for r in c.execute(
+                f"SELECT id, size FROM downloads WHERE by_list = 1 AND id NOT IN (SELECT id FROM {self._WANTED})")]
+
+    def offline_progress(self) -> dict[str, dict]:
+        """Each downloaded playlist: how many different songs it has, and how many are here."""
+        out = {}
+        with self.conn() as c:
+            for r in c.execute("SELECT key FROM offline_lists").fetchall():
+                rows, args = self._list_rows(r["key"])
+                n = c.execute(f"""SELECT COUNT(*) AS total, COUNT(d.id) AS done FROM (SELECT DISTINCT id FROM {rows}) s
+                                  LEFT JOIN downloads d ON d.id = s.id AND d.pinned = 1""", args).fetchone()
+                out[r["key"]] = {"total": n["total"], "done": n["done"]}
+        return out
+
+    @staticmethod
+    def _list_rows(key: str) -> tuple[str, tuple]:
+        if key == "liked":
+            return "(SELECT id, track FROM likes WHERE id NOT LIKE 'local:%')", ()
+        return ("(SELECT track_id AS id, track FROM playlist_items WHERE playlist_id = ? AND track_id NOT LIKE 'local:%')",
+                (key.split(":", 1)[1],))
+
+    def offline_missing_size(self, key: str) -> tuple[int, float, int]:
+        """What's left to get for a playlist: songs, their seconds, and how many have no known length."""
+        rows, args = self._list_rows(key)
+        with self.conn() as c:
+            r = c.execute(f"""SELECT COUNT(*) AS n, SUM(secs) AS secs, SUM(secs IS NULL) AS unknown FROM
+                              (SELECT s.id, MAX(json_extract(s.track, '$.duration')) AS secs FROM {rows} s
+                               LEFT JOIN downloads d ON d.id = s.id AND d.pinned = 1 WHERE d.id IS NULL GROUP BY s.id)""", args).fetchone()
+        return r["n"], r["secs"] or 0.0, r["unknown"] or 0
+
+    def offline_kept(self, key: str) -> int:
+        """Songs of a playlist that are still downloaded."""
+        rows, args = self._list_rows(key)
+        with self.conn() as c:
+            return c.execute(f"SELECT COUNT(DISTINCT s.id) FROM {rows} s JOIN downloads d ON d.id = s.id AND d.pinned = 1", args).fetchone()[0]
+
+    def offline_lists_with(self, track_id: str) -> list[str]:
+        """Names of the downloaded playlists that have this song."""
+        with self.conn() as c:
+            names = [r["name"] for r in c.execute("""SELECT DISTINCT p.name FROM playlists p JOIN offline_lists o ON o.key = 'playlist:' || p.id
+                                                     JOIN playlist_items i ON i.playlist_id = p.id WHERE i.track_id = ?""", (track_id,))]
+            liked = c.execute("""SELECT 1 FROM likes WHERE id = ? AND EXISTS (SELECT 1 FROM offline_lists WHERE key = 'liked')""", (track_id,)).fetchone()
+        return (["Liked Songs"] if liked else []) + names
+
+    def leave_download_to_lists(self, track_id: str) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE downloads SET by_list = 1 WHERE id = ? AND pinned = 1", (track_id,))
+
+    def downloads_size(self) -> int:
+        with self.conn() as c:
+            return c.execute("SELECT COALESCE(SUM(size), 0) FROM downloads WHERE pinned = 1").fetchone()[0]
+
+    def download_files(self) -> set[str]:
+        with self.conn() as c:
+            return {re.split(r"[\\/]", r["path"])[-1] for r in c.execute("SELECT path FROM downloads")}
 
     def forget_download(self, track_id: str) -> str | None:
         with self.conn() as c:
@@ -983,6 +1124,24 @@ class Database:
         with self.conn() as c:
             c.execute("INSERT OR REPLACE INTO loudness (track_id, lufs, peak, measured_at) VALUES (?, ?, ?, ?)",
                       (track_id, lufs, peak, time.time()))
+
+    def waveform(self, track_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT peaks, made_at FROM waveforms WHERE track_id = ?", (track_id,)).fetchone()
+        return {"peaks": list(r["peaks"]) if r["peaks"] else None, "made_at": r["made_at"]} if r else None
+
+    def waveforms(self, track_ids: list[str]) -> dict[str, list[int]]:
+        if not track_ids:
+            return {}
+        marks = ",".join("?" * len(track_ids))
+        with self.conn() as c:
+            rows = c.execute(f"SELECT track_id, peaks FROM waveforms WHERE peaks IS NOT NULL AND track_id IN ({marks})", track_ids)
+            return {r["track_id"]: list(r["peaks"]) for r in rows}
+
+    def save_waveform(self, track_id: str, peaks: list[int] | None) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO waveforms (track_id, peaks, made_at) VALUES (?, ?, ?)",
+                      (track_id, bytes(peaks) if peaks else None, time.time()))
 
     def loudness_count(self) -> int:
         with self.conn() as c:

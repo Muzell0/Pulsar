@@ -15,13 +15,14 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, load_settings
 from .db import Database
-from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs
+from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, volume_pref
 from .loudness import Loudness
 from .mixes import Mixes
 from .releases import Releases
 from .alarm import Alarm
 from .undo import UndoBook
 from .cache import Downloads
+from .offline import Offline
 from .importers import Importer
 from .sync import Syncer
 from .lyrics import Lyrics
@@ -73,6 +74,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     prefs = load_prefs(settings.data_dir)
     player.shuffle = bool(prefs.get("shuffle", False))  # stays on between runs
     player.crossfade = crossfade_pref(prefs)
+    player.volume = volume_pref(prefs)
     player.normalize = normalize_pref(prefs)
     player.autoplay = bool(prefs.get("autoplay", True))
     player.smart = bool(prefs.get("smart", False)) and player.shuffle
@@ -149,6 +151,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.spotify.background()))
             background.append(asyncio.create_task(app.state.releases.background()))
             background.append(asyncio.create_task(app.state.alarm.background()))
+            background.append(asyncio.create_task(app.state.offline.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
         yield
         for task in background:
@@ -163,6 +166,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
+    app.state.offline = Offline(db, downloads, lambda: settings.audio_quality, prefs.get("offline"),
+                                lambda changes: save_prefs(settings.data_dir, changes),
+                                lambda: player.current.id if player.current else None)
     app.state.importer = Importer(db, yt)
     app.state.updater = Updater()
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
@@ -192,7 +198,11 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
-        return await call_next(request)
+        res = await call_next(request)
+        # Your likes or playlists may have changed: the downloaded ones follow along.
+        if request.method not in ("GET", "HEAD") and request.url.path.startswith(("/api/likes", "/api/playlists", "/api/undo")):
+            app.state.offline.wake()
+        return res
 
     @app.get("/api/info")
     def info(request: Request):

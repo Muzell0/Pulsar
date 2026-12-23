@@ -22,6 +22,9 @@ log = logging.getLogger("pulsar.cache")
 
 TEMP_CACHE_LIMIT = 1024 * 1024 * 1024  # 1 GB of temporary SoundCloud audio
 
+# About 64 kbps Opus: half the size, and still sounds good.
+SMALL_FORMAT = "bestaudio[abr<=80]/bestaudio[ext=m4a]/bestaudio"
+
 MIME = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg",
         ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".aac": "audio/aac"}
 
@@ -46,6 +49,7 @@ class Downloads:
         self.format = "bestaudio[ext=m4a]/bestaudio" if quality == "compat" else "bestaudio/best"
         self._inflight: dict[str, asyncio.Task] = {}
         self.active: dict[str, float] = {}  # track id -> progress 0..1, for the UI
+        self._small: set[str] = set()  # songs to get as smaller files (Settings > Downloads)
         self._growing: dict[str, str] = {}  # track id -> file being written right now (YouTube only)
 
     def path_for(self, track_id: str) -> str | None:
@@ -56,16 +60,19 @@ class Downloads:
             self.db.forget_download(track_id)
         return None
 
-    async def ensure(self, track: Track, pin: bool = False) -> str:
-        """Return a local file for this track, downloading it if needed."""
+    async def ensure(self, track: Track, pin: bool = False, by_list: bool = False, small: bool = False) -> str:
+        """Return a local file for this track, downloading it if needed.
+        pin: keep it for good. by_list: because a downloaded playlist has it. small: a smaller file."""
         existing = self.path_for(track.id)
         if existing:
             if pin:  # keep it for good, and store the full song details
-                self.db.save_download(track, existing, os.path.getsize(existing), pinned=True)
+                self.db.save_download(track, existing, os.path.getsize(existing), pinned=True, by_list=by_list)
             return existing
+        if small and track.id not in self._inflight:
+            self._small.add(track.id)
         task = self.start(track)
         path, size = await asyncio.shield(task)  # a closed browser tab doesn't cancel the download
-        self.db.save_download(track, path, size, pinned=pin)
+        self.db.save_download(track, path, size, pinned=pin, by_list=by_list)
         if not pin:
             self._evict()
         return path
@@ -82,6 +89,7 @@ class Downloads:
                     self._inflight.pop(tid, None)
                     self.active.pop(tid, None)
                     self._growing.pop(tid, None)
+                    self._small.discard(tid)
                 if not t.cancelled():
                     t.exception()  # mark it seen; whoever awaits it gets the error
             task.add_done_callback(done)
@@ -100,13 +108,16 @@ class Downloads:
         return None, task
 
     def remove(self, track_id: str) -> bool:
-        path = self.db.forget_download(track_id)
-        if path:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-        return bool(path)
+        path = self.db.download_path(track_id)
+        if not path:
+            return False
+        try:
+            os.remove(path)
+        except OSError:
+            if os.path.isfile(path):  # Windows won't delete a file that's playing: it goes with the cache later
+                return self.db.pin_download(track_id, False)
+        self.db.forget_download(track_id)
+        return True
 
     def _download_blocking(self, track: Track) -> tuple[str, int]:
         import yt_dlp
@@ -119,7 +130,7 @@ class Downloads:
             **ydl_base_options(),
             "logger": collect,
             "no_warnings": False,
-            "format": self.format,
+            "format": SMALL_FORMAT if track.id in self._small else self.format,
             "outtmpl": str(self.folder / f"{safe}.%(ext)s"),
             "overwrites": True,
             "progress_hooks": [lambda d: self._progress(track.id, d)],
@@ -160,8 +171,8 @@ class Downloads:
         for track_id, path, size in files:
             if total <= TEMP_CACHE_LIMIT:
                 break
-            self.remove(track_id)
-            total -= size
+            if self.remove(track_id) and not self.db.download_path(track_id):
+                total -= size
 
 
 def mime_for(path: str) -> str:

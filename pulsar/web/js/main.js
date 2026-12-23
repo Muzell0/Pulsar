@@ -12,9 +12,12 @@ import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
 import { tintOf } from "./tint.js";
+import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
 import "./designs.js";
+import { shell, markTab } from "./shell.js";
+import * as nowpage from "./nowpage.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
 if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
@@ -101,6 +104,8 @@ views.init({
   play, radio, trackMenu, enqueue,
   menu: openMenu,
   currentId: () => state?.current?.id,
+  isPlaying: () => !!state?.playing,
+  toggle: () => controls.play(),
   current: () => state?.current,
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
@@ -109,18 +114,26 @@ views.init({
   normalize: () => state?.normalize ?? "normal",
   go: () => route(),
 });
+motion.init();
+nowpage.init({
+  play, enqueue,
+  position: () => currentPosition(),
+  seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
+});
 
 // ---------- routing ----------
 function route() {
   const hash = location.hash.replace(/^#\/?/, "") || "home";
   const parts = hash.split("/");
   // Now playing (phones, narrow windows) opens over whatever page you were on; that page stays as it is.
+  const opened = parts[0] === "now" ? motion.playerOpens() : null;
   app.classList.toggle("now-open", parts[0] === "now");
-  if (parts[0] === "now" && state) followLyrics();
+  opened?.();
+  if (parts[0] === "now" && state) { followLyrics(); nowpage.follow(state.current); }
   if (parts[0] === "now") return;
-  const tab = ["home", "search", "library", "settings"].includes(parts[0]) ? parts[0] : "page";
+  const tab = ["home", "search", "library", "settings", "explore", "feed"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
-  $$("[data-tab-link]").forEach((a) => (a.dataset.tabLink === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  markTab(tab);
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
   // The search box only holds a search while you're on Search (it comes back when you return).
   const box = $("#search-input");
@@ -130,11 +143,14 @@ function route() {
   if (hash === shownPage && cameFromNow && $("#main").childElementCount) { cameFromNow = false; return; }
   cameFromNow = false;
   shownPage = hash;
+  motion.pageStart(parts);
   views.render(parts);
 }
 let shownPage = null;      // the page drawn in the main panel
 let cameFromNow = false;   // the last thing on screen was Now playing
 window.addEventListener("hashchange", route);
+// A design with another layout was picked: draw the page again (not Settings, where you pick them).
+window.addEventListener("pulsar:shell", () => { if (state && app.dataset.tab !== "settings") { shownPage = null; route(); } });
 
 $("#nav-back").addEventListener("click", () => history.back());
 $("#nav-fwd").addEventListener("click", () => history.forward());
@@ -162,11 +178,31 @@ $("#top-search").addEventListener("submit", (e) => {
 const NP_KEY = "pulsar.npHidden";
 function setNp(hidden) {
   app.classList.toggle("np-off", hidden);
-  $("#btn-np").setAttribute("aria-pressed", String(!hidden));
   try { localStorage.setItem(NP_KEY, hidden ? "1" : ""); } catch {}
 }
 setNp((() => { try { return !!localStorage.getItem(NP_KEY); } catch { return false; } })());
-$("#btn-np").addEventListener("click", () => setNp(!app.classList.contains("np-off")));
+// The button lights up while what it opens is open: the panel, the full player or the queue window.
+const syncNpButton = () => {
+  const on = shell().queue === "popup" ? app.classList.contains("queue-open") : nowpage.isPage() ? nowpage.isOpen() : !app.classList.contains("np-off");
+  if ($("#btn-np").getAttribute("aria-pressed") !== String(on)) $("#btn-np").setAttribute("aria-pressed", String(on));
+};
+new MutationObserver(syncNpButton).observe(app, { attributes: true, attributeFilter: ["class", "data-player"] });
+syncNpButton();
+const openPlayer = () => { app.classList.remove("queue-open"); location.hash = "#/now"; };
+$("#btn-np").addEventListener("click", () => {
+  if (shell().queue === "popup") {
+    if (nowpage.isOpen()) return nowpage.show("queue");
+    app.classList.toggle("queue-open");
+    return nowpage.show("queue");
+  }
+  if (nowpage.isPage()) return nowpage.isOpen() ? closeNow() : openPlayer();
+  setNp(!app.classList.contains("np-off"));
+});
+// Designs with a full-page player: clicking the song opens it, and clicking again closes it.
+$(".bar-open").addEventListener("click", (e) => {
+  app.classList.remove("queue-open");
+  if (nowpage.isOpen()) { e.preventDefault(); closeNow(); }
+});
 // where closing Now playing (on phones) goes back to
 let lastPage = /^#\/(now|lyrics)/.test(location.hash) || !location.hash ? "#/home" : location.hash;
 window.addEventListener("hashchange", () => {
@@ -178,6 +214,8 @@ function closeNow() {
   location.replace(lastPage); // replace: back doesn't bring it back
 }
 $("#np-close").addEventListener("click", () => {
+  if (app.classList.contains("queue-open")) return app.classList.remove("queue-open");
+  if (nowpage.isPage()) return closeNow();
   if (matchMedia("(max-width: 1060px)").matches) return closeNow();
   setNp(true);
 });
@@ -248,7 +286,7 @@ let failuresInARow = 0;  // songs in a row that wouldn't play (see songFailed)
 const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
   onError: () => songFailed(),
-  onEnergy: (e) => document.documentElement.style.setProperty("--energy", e.toFixed(3)),
+  onEnergy: motion.beat,
   onPlaying: () => { failuresInARow = 0; },
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
@@ -319,6 +357,12 @@ document.addEventListener("click", (e) => {
 });
 $("#btn-stage").addEventListener("click", () => stage.toggle(() => stage.draw(state)));
 $("#btn-lyrics").addEventListener("click", (e) => {
+  if (nowpage.isPage()) {  // lyrics are a tab in the player there
+    e.preventDefault();
+    if (nowpage.isOpen() && $(".np").dataset.tab === "lyrics") return closeNow();
+    nowpage.show("lyrics");
+    return openPlayer();
+  }
   if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
 });
 $("#q-clear").addEventListener("click", async () => {
@@ -340,9 +384,9 @@ $("#bar-like").addEventListener("click", () => store.toggleLike(state?.current))
 $("#np-more").addEventListener("click", (e) => trackMenu(e.currentTarget, state?.current));
 
 const seek = $("#seek");
-const seekers = [[seek, $("#t-pos")], [$("#m-seek"), $("#m-pos")]];
+const seekers = [[seek, $("#t-pos")], [$("#m-seek"), $("#m-pos")], [$("#w-seek"), $("#w-pos")]];
 for (const [input, label] of seekers) {
-  input.addEventListener("input", () => { seeking = true; setFill(input); label.textContent = clock(Number(input.value)); });
+  input.addEventListener("input", () => { seeking = true; setFill(input); label.textContent = clock(Number(input.value)); if (input.id === "w-seek") nowpage.tick(Number(input.value)); });
   input.addEventListener("change", () => { seeking = false; attempt(() => post("/api/player/seek", { value: Number(input.value) })); });
 }
 
@@ -493,7 +537,7 @@ function renderQueue() {
 function drawPlayButtons() {
   const playing = !!state?.playing;
   $$('[data-ctl="play"]').forEach((b) => {
-    $("use", b).setAttribute("href", playing ? "#i-pause" : "#i-play");
+    motion.swapIcon($("svg", b), playing ? "#i-pause" : "#i-play");
     b.setAttribute("aria-label", playing ? "Pause" : "Play");
   });
 }
@@ -513,14 +557,15 @@ function render(prev) {
     $("#bar-artist").textContent = t ? artists(t) : "";
     for (const id of ["#np-art", "#bar-art"]) {
       const img = $(id);
+      if (t?.cover) motion.changeCover(img, art(t.cover));
       img.hidden = !t?.cover;
-      if (t?.cover) img.src = art(t.cover);
     }
     // The player takes on the color of the cover (phone player, mini player, lyrics, Now playing).
     tintOf(art(t?.cover)).then((c) => {
       if (state?.current?.id !== t?.id) return;
-      c ? app.style.setProperty("--song-tint", c) : app.style.removeProperty("--song-tint");
+      motion.songColor(app, c, t?.cover ? art(t.cover) : null);
     });
+    motion.newSong(!prev);
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $$(".dislike").forEach((b) => (b.disabled = !t));
@@ -528,7 +573,9 @@ function render(prev) {
     document.title = t ? `${t.title} · Pulsar` : "Pulsar";
     views.highlight(t?.id);
     updateMediaSession(t);
-    if (prev && location.hash.startsWith("#/lyrics")) route(); // new song: show its lyrics
+    nowpage.follow(t);
+    views.playing(t);
+    if (location.hash.startsWith("#/lyrics")) route(); // new song: show its lyrics
   }
   syncLikeButtons();
 
@@ -588,9 +635,11 @@ setInterval(() => {
   const pos = Math.min(currentPosition(), Number(seek.max));
   const dur = state.current?.duration ?? 0;
   for (const [input, label] of seekers) { input.value = pos; setFill(input); label.textContent = clock(pos); }
-  $("#t-dur").textContent = $("#m-dur").textContent = clock(dur);
+  $("#t-dur").textContent = $("#m-dur").textContent = $("#w-dur").textContent = clock(dur);
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
   nowlyrics.tick(pos);
+  nowpage.tick(pos, dur);
+  views.tick(pos, dur);
   stage.tick(pos, dur);
   if (state.sleep) { drawSleep(); sleepFade(); }
 }, 250);
@@ -643,7 +692,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
   else if (e.key === "f") stage.toggle(() => stage.draw(state));
-  else if (e.key === "Escape") stage.close();
+  else if (e.key === "Escape") { if (stage.isOpen()) stage.close(); else if (app.classList.contains("queue-open")) app.classList.remove("queue-open"); else if (nowpage.isOpen()) closeNow(); }
   else if (e.key === "l") store.toggleLike(state?.current);
 });
 

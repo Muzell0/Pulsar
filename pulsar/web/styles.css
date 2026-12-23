@@ -733,7 +733,7 @@ input[type="range"]:hover::-moz-range-thumb, input[type="range"]:focus-visible::
 .menu button[aria-checked="true"] { color: var(--beam); }
 .menu button[aria-checked="true"]::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--beam); margin-left: auto; }
 .menu .back { color: var(--haze); }
-.toast { position: fixed; left: 50%; bottom: calc(var(--bar-h) + 18px); translate: -50% 0; z-index: 30; padding: 11px 16px; border-radius: calc(8px * var(--round)); background: #3d91f4; color: #fff; font-weight: 600; max-width: min(calc(90vw / var(--zoom)), 520px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.toast { position: fixed; left: 50%; bottom: calc(var(--bar-h) + 18px); translate: -50% 0; z-index: 30; padding: 11px 16px; border-radius: calc(8px * var(--round)); background: var(--star); color: var(--void); font-weight: 600; max-width: min(calc(90vw / var(--zoom)), 520px); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 :root[data-theme="pulsar"] .toast { background: var(--star); color: var(--void); }
 .toast:has(.toast-btn) { display: flex; align-items: center; gap: 14px; padding-right: 8px; }
 .toast[hidden] { display: none; }
@@ -936,38 +936,51 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .warn-x.ready:hover { background: color-mix(in srgb, var(--star) 12%, transparent); }
 
 /* ============ designs that change the layout, not just colors (Customize > Theme) ============ */
-/* YouTube Music: no gaps or rounded panels, a thin line between the sidebar and the page,
-   a solid player bar along the bottom with the progress in the accent color. */
-:root[data-theme="ytmusic"] { --gap: 0px; }
-:root[data-theme="ytmusic"] .app { padding: 0; }
-:root[data-theme="ytmusic"] .panel { border-radius: 0; }
-:root[data-theme="ytmusic"] .top { border-bottom: 1px solid var(--line); padding: 0 12px; }
-:root[data-theme="ytmusic"] .lib { border-right: 1px solid var(--line); }
-:root[data-theme="ytmusic"] .np { border-left: 1px solid var(--line); }
-:root[data-theme="ytmusic"] .bar { background: #212121; padding: 0 16px; }
-:root[data-theme="ytmusic"] .card:hover { background: transparent; }
-:root[data-theme="ytmusic"] .card .cover { box-shadow: none; }
-:root[data-theme="ytmusic"] .chip { border-radius: calc(8px * var(--round)); background: rgba(255, 255, 255, .1); }
-:root[data-theme="ytmusic"] .chip[aria-pressed="true"], :root[data-theme="ytmusic"] .chip.on { background: var(--star); color: #030303; }
-:root[data-theme="ytmusic"] .seek input[type="range"], :root[data-theme="ytmusic"] .bar input[type="range"] { accent-color: var(--beam); }
+/* the download button on a playlist: an arrow, a ring that fills, a filled mark (js/offline.js) */
+.dl-btn { position: relative; }
+.dl-btn[data-state="done"], .dl-btn[data-state="busy"] { color: var(--beam); }
+.dl-ring { display: none; position: absolute; inset: 4px; width: auto !important; height: auto !important; rotate: -90deg; }
+.dl-ring circle { fill: none; stroke: color-mix(in srgb, var(--haze) 35%, transparent); stroke-width: 2.5; }
+.dl-ring circle + circle { stroke: var(--beam); stroke-linecap: round; stroke-dasharray: var(--done, 0) 100; transition: stroke-dasharray .5s; }
+.dl-btn[data-state="busy"] .dl-ring { display: block; }
+.dl-btn[data-state="busy"] .dl-icon { scale: .62; }
+#downloads-block h3 { font-size: 14px; margin: 18px 0 8px; }
+#downloads-block .setting-sub { margin-top: 10px; }
+.dl-used { font-weight: 600; color: var(--star); }
 
-/* SoundCloud: white pages on light gray, a dark header bar, square art, orange buttons. */
-:root[data-theme="soundcloud"] { --gap: 0px; }
-:root[data-theme="soundcloud"] .app { padding: 0; }
-:root[data-theme="soundcloud"] .panel { border-radius: 0; }
-:root[data-theme="soundcloud"] .top {
-  --star: #ffffff; --haze: #cccccc; --night: #333333; --deep: #4a4a4a; --line: #4a4a4a;
-  background: #333333; color: var(--star); padding: 0 12px; color-scheme: dark;
-}
-:root[data-theme="soundcloud"] .lib { border-right: 1px solid var(--line); }
-:root[data-theme="soundcloud"] .np { border-left: 1px solid var(--line); }
-:root[data-theme="soundcloud"] .bar { background: #f2f2f2; border-top: 1px solid #cecece; }
-:root[data-theme="soundcloud"] .card .cover { box-shadow: none; }
-:root[data-theme="soundcloud"] .card:hover { background: transparent; }
-:root[data-theme="soundcloud"] .pill { background: var(--beam); color: var(--on-beam); }
-:root[data-theme="soundcloud"] .chip { background: #ffffff; border: 1px solid #e5e5e5; }
-:root[data-theme="soundcloud"] .chip[aria-pressed="true"], :root[data-theme="soundcloud"] .chip.on { border-color: var(--beam); color: var(--beam); background: #ffffff; }
-:root[data-theme="soundcloud"] .seek input[type="range"], :root[data-theme="soundcloud"] .bar input[type="range"] { accent-color: var(--beam); }
+/* YouTube Music and SoundCloud have their own files: designs/ytmusic.css and designs/soundcloud.css. */
+
+/* Parts only designs with their own menus or player use (js/shell.js turns them on). */
+#btn-guide, .np-play, .np-wave, .np-tabs, .np-full, .moods { display: none; }
+.side-nav a, .top-nav a { display: flex; align-items: center; }
+.side-nav svg, .top-nav svg { width: 24px; height: 24px; }
+.explore-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.explore-links a { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: calc(8px * var(--round)); background: var(--deep); font-weight: 600; }
+.explore-links a:hover { background: var(--rise); }
+.explore-links svg { width: 22px; height: 22px; }
+.feed-item { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 18px; margin-bottom: 28px; }
+.feed-art .cover { width: 160px; border-radius: 0; }
+.feed-why { margin: 0 0 6px; font-size: 13px; color: var(--haze); }
+.feed-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.feed-text { min-width: 0; display: grid; }
+.feed-text :is(a, span) { color: var(--haze); font-size: 14px; }
+.feed-text a:hover { color: var(--star); }
+.feed-text > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed-wave { position: relative; height: 62px; margin: 8px 0; cursor: pointer; --wave-on: var(--beam); --wave-off: color-mix(in srgb, var(--star) 45%, var(--night)); }
+.feed-wave canvas { width: 100%; height: 100%; display: block; }
+.feed-wave span { position: absolute; bottom: 14px; padding: 1px 4px; font-size: 11px; background: var(--night); color: var(--haze); font-variant-numeric: tabular-nums; }
+.feed-pos { left: 0; color: var(--beam) !important; }
+.feed-dur { right: 0; }
+.feed-dur:empty { display: none; }
+.feed-acts { display: flex; gap: 8px; }
+.feed-acts .ghost { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.feed-acts .like[aria-pressed="true"] { color: var(--heart); border-color: var(--heart); --heart-fill: var(--heart); }
+.home-side { display: none; }
+.queue-like { list-style: none; margin: 8px 0 0; padding: 0; }
+.queue-like .r-main { display: grid; text-align: left; }
+.queue-like .r-main > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-words { padding: 24px 0 45vh; }
+.np-words .lyric { font-size: 24px; }
 
 /* What the designs move around. Phones keep the phone layout and take the colors and shapes. */
 .dislike, .as-thumb { display: none; }
@@ -984,7 +997,6 @@ dialog input:focus { border-color: var(--star); outline: none; }
 
 /* Pandora: covers and stations big, thumbs up and down */
 :root[data-theme="pandora"] .card .cover { box-shadow: none; }
-:root[data-theme="pandora"] .bar { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--deep) 60%, transparent)); }
 
 /* Apple Music */
 :root[data-theme="applemusic"] .lib { background: var(--void); }
@@ -1011,18 +1023,14 @@ dialog input:focus { border-color: var(--star); outline: none; }
   :root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .np { border-left: 1px solid var(--line); }
   :root:is([data-theme="tidal"], [data-theme="deezer"]) .bar { border-top: 1px solid var(--line); padding: 0 16px; background: var(--night); }
 
-  /* YouTube Music: controls at the left of the player, the song in the middle, progress along the top edge */
-  :root[data-theme="ytmusic"] .bar { grid-template-columns: auto minmax(0, 1fr) auto; }
-  :root[data-theme="ytmusic"] .transport { order: -1; }
-  :root[data-theme="ytmusic"] .bar-track { justify-content: center; }
-  /* Amazon Music has the same line, with the song left and the buttons in the middle */
+  /* Amazon Music: progress along the top edge of the player, the song left and the buttons in the middle */
   :root[data-theme="amazon"] .bar { background: var(--night); padding: 0 16px; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek { position: absolute; left: 0; right: 0; top: -8px; z-index: 6; width: auto; gap: 0; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span { position: absolute; top: 18px; width: auto; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span:first-child { left: 16px; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span:last-child { right: 16px; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar { --bar-gutter: 48px; padding: 0 calc(16px + var(--bar-gutter)); }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) #seek { --star: var(--beam); }
+  :root[data-theme="amazon"] .bar .seek { position: absolute; left: 0; right: 0; top: -8px; z-index: 6; width: auto; gap: 0; }
+  :root[data-theme="amazon"] .bar .seek span { position: absolute; top: 18px; width: auto; }
+  :root[data-theme="amazon"] .bar .seek span:first-child { left: 16px; }
+  :root[data-theme="amazon"] .bar .seek span:last-child { right: 16px; }
+  :root[data-theme="amazon"] .bar { --bar-gutter: 48px; padding: 0 calc(16px + var(--bar-gutter)); }
+  :root[data-theme="amazon"] #seek { --star: var(--beam); }
 
   /* Amazon and Pandora: bigger covers on the shelves */
   :root:is([data-theme="amazon"], [data-theme="pandora"]) .shelf { grid-auto-columns: minmax(190px, 230px); }
@@ -1050,12 +1058,13 @@ dialog input:focus { border-color: var(--star); outline: none; }
   :root[data-theme="applemusic"] .toast { bottom: 24px; }
   :root[data-theme="applemusic"] .pick-bar { bottom: 24px; }
 }
+@media (min-width: 721px) { :root[data-theme="pandora"] .bar { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--deep) 60%, transparent)); } }
 @media (min-width: 1281px) { :root[data-theme="pandora"] .app { --np-d: 430px; } }
 @media (min-width: 721px) and (max-width: 1060px) {
   :root[data-theme="applemusic"] .app, :root[data-theme="applemusic"] .app.np-off { grid-template-areas: "lib bar bar" "lib top top" "lib main main"; }
   :root[data-theme="applemusic"] .app.now-open { grid-template-areas: "lib bar bar" "lib top top" "lib np np"; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar { --bar-gutter: 0px; }
-  :root:is([data-theme="ytmusic"], [data-theme="amazon"]) .bar .seek span { display: none; }
+  :root[data-theme="amazon"] .bar { --bar-gutter: 0px; }
+  :root[data-theme="amazon"] .bar .seek span { display: none; }
 }
 @media (max-width: 720px) { #bar-dislike { display: none !important; } }
 

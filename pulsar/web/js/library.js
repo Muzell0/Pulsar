@@ -5,6 +5,7 @@
 import { api, post } from "./api.js";
 import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu } from "./ui.js";
 import * as store from "./store.js";
+import * as offline from "./offline.js";
 
 // ---------- shared view settings (remembered per device) ----------
 const SORTS = [
@@ -217,11 +218,16 @@ async function playItem(it, queue = false) {
   }
 }
 
+const keepItem = (it) => ({
+  text: offline.isOn(it.key) ? "Remove download" : "Download", icon: offline.isOn(it.key) ? "i-down-done" : "i-down",
+  run: () => offline.toggle(it.key, it.name),
+});
+
 /** The right-click / long-press / "..." menu for anything in Your Library. */
 export function itemMenu(it) {
   const pin = pinItems(it);
   if (it.kind === "special" || it.kind === "saved") {
-    return [...(it.kind === "special" && it.key !== "local" ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...pin];
+    return [...(it.kind === "special" && it.key !== "local" ? [{ text: "Play", icon: "i-play", run: () => playItem(it) }] : []), ...(it.key === "liked" ? [keepItem(it)] : []), ...pin];
   }
   if (it.kind === "artist") {
     return [
@@ -259,6 +265,7 @@ export function itemMenu(it) {
   return [
     { text: "Play", icon: "i-play", run: () => playItem(it) },
     { text: "Add to queue", run: () => playItem(it, true) },
+    keepItem(it),
     ...pin,
     { text: "Move to folder", icon: "i-folder", sub: () => moveMenu(it) },
     ...(it.editable ? [
@@ -271,7 +278,7 @@ export function itemMenu(it) {
     ...(it.editable ? [
       { sep: true },
       { text: "Delete playlist", icon: "i-x", run: async () => {
-        if (!await confirmBox(`Delete ${it.name}?`, "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
+        if (!await confirmBox(`Delete ${it.name}?`, offline.isOn(it.key) ? "This removes the playlist from Pulsar, and the songs it kept downloaded on this PC." : "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
         if (await attempt(() => api(`/api/playlists/${it.id}`, { method: "DELETE" }))) {
           store.refreshLibrary();
           if (location.hash === it.href) location.hash = "#/library";
