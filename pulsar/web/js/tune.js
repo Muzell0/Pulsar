@@ -3,7 +3,7 @@
 
 import { api, post } from "./api.js";
 import { $, $$, esc, clock, toast, notice, attempt, openMenu, openDialog, zoom } from "./ui.js";
-import { loadSound, saveSound, balanceWords } from "./sound.js";
+import { loadSound, saveSound, balanceWords, ROOMS, FEEDS } from "./sound.js";
 import * as store from "./store.js";
 import * as wave from "./wave.js";
 
@@ -18,6 +18,57 @@ const setSpeed = async (speed) => {
   const long = (ctx.state().current?.duration || 0) >= LONG;
   if (await attempt(() => post("/api/player/speed", { speed }))) toast(speed === 1 ? "Normal speed" : `${speedWords(speed)} speed${long ? ". Long mixes and podcasts keep it." : ""}`);
 };
+
+// Slowed, sped up and other pitches. Like a record: the pitch follows the speed.
+const VERSIONS = [["Normal", 1, 0, false, ""], ["Slowed", 0.85, 0, true, ""], ["Slowed + reverb", 0.82, 0, true, "hall"], ["Sped up", 1.15, 0, true, ""], ["Nightcore", 1.28, 0, true, ""], ["Lower, same speed", 1, -3, false, ""], ["Higher, same speed", 1, 3, false, ""]];
+const noteWords = (n) => (!n ? "As it is" : `${Math.abs(n)} ${Math.abs(n) === 1 ? "note" : "notes"} ${n > 0 ? "higher" : "lower"}`);
+function versions() {
+  const s0 = ctx.state(), t = s0.current, d = openDialog("version-dialog", "version-dialog");
+  let v = { speed: s0.speed ?? 1, semitones: s0.pitch ?? 0, follows: !!s0.pitch_follows }, room = loadSound().room;
+  d.innerHTML = `<form method="dialog"><h2>Slowed, sped up, pitch</h2><p>${esc(t.title)}, and the songs after it until you put it back.</p>
+    <div class="chips flat">${VERSIONS.map(([name], i) => `<button type="button" class="chip" data-v="${i}">${name}</button>`).join("")}</div>
+    <div class="section-row"><label for="v-speed">Speed</label><input type="range" id="v-speed" min="0.5" max="2" step="0.01"><output></output></div>
+    <div class="section-row"><label for="v-pitch">Pitch</label><input type="range" id="v-pitch" min="-12" max="12" step="0.5"><output></output></div>
+    <label class="switch"><input type="checkbox" id="v-follows">Like a record: slower is lower, faster is higher</label>
+    <div class="dialog-actions"><button type="button" class="ghost" data-save>Save as a new song</button><button class="pill">Done</button></div></form>`;
+  const speed = $("#v-speed", d), pitch = $("#v-pitch", d), follows = $("#v-follows", d);
+  const draw = () => {
+    speed.value = v.speed; pitch.value = v.semitones; follows.checked = v.follows; pitch.disabled = v.follows;
+    speed.nextElementSibling.textContent = speedWords(v.speed);
+    pitch.nextElementSibling.textContent = v.follows ? noteWords(Math.round(24 * Math.log2(v.speed)) / 2) : noteWords(v.semitones);
+    speed.style.setProperty("--fill", `${((v.speed - 0.5) / 1.5) * 100}%`);
+    pitch.style.setProperty("--fill", `${((v.semitones + 12) / 24) * 100}%`);
+    $$("[data-v]", d).forEach((b) => { const [, a, n, f, r] = VERSIONS[b.dataset.v]; b.setAttribute("aria-pressed", String(a === v.speed && n === v.semitones && f === v.follows && (!r || r === room))); });
+    $("[data-save]", d).hidden = v.speed === 1 && !v.semitones;
+  };
+  let timer;
+  const send = (now = false) => {
+    draw();
+    clearTimeout(timer);
+    timer = setTimeout(() => attempt(async () => { await post("/api/player/pitch", { semitones: v.semitones, follows: v.follows }); await post("/api/player/speed", { speed: v.speed }); }), now ? 0 : 150);
+  };
+  const setRoom = (r) => { if (r !== room && (r || room === "hall")) { room = r; saveSound({ room }); } };
+  $$("[data-v]", d).forEach((b) => b.addEventListener("click", () => { const [, a, n, f, r] = VERSIONS[b.dataset.v]; v = { speed: a, semitones: n, follows: f }; setRoom(r); send(true); }));
+  speed.addEventListener("input", () => { v.speed = Math.abs(speed.value - 1) < 0.02 ? 1 : Number(speed.value); send(); });
+  pitch.addEventListener("input", () => { v.semitones = Number(pitch.value); send(); });
+  follows.addEventListener("change", () => { v.follows = follows.checked; v.semitones = 0; send(true); });
+  $("[data-save]", d).addEventListener("click", async (e) => {
+    const b = e.currentTarget, echo = ["hall", "church"].includes(room), named = VERSIONS.find(([, a, n, f, r]) => a === v.speed && n === v.semitones && f === v.follows && (r === "hall") === echo);
+    b.disabled = true; b.textContent = "Making it…";
+    const r = await attempt(() => post("/api/sound/version", { track: store.clean(t), ...v, echo, name: named ? named[0].toLowerCase() : "" }));
+    b.disabled = false; b.textContent = "Save as a new song";
+    if (!r) return;
+    d.close();
+    toast(`${r.track.title} is in Local files`, { action: "Add to playlist", run: () => openMenu($('[data-ctl="tune"]'), store.playlistMenu([r.track])) });
+  });
+  draw();
+  d.showModal();
+}
+export async function swapQueues() {
+  const r = await attempt(() => post("/api/player/queues/swap"));
+  if (r) toast(!r.count ? "This queue is put aside. Play something to start another one." : "The other queue, right where you left it");
+}
+
 const loop = (body) => attempt(() => post("/api/player/loop", body));
 async function loopSection() {
   const t = ctx.state().current, now = ctx.position(), had = ctx.state().loop;
@@ -82,7 +133,8 @@ export async function hearing(t = ctx.state().current) {
   if (!r) return;
   const s = loadSound();
   notice("What you're hearing", [`${t.title}: ${r.where}.`, `${r.words}.`, r.lufs != null ? `It's mastered at ${r.lufs.toFixed(1)} LUFS.` : "",
-    s.night ? "Night listening is on." : "", s.mono ? "Mono is on." : "", s.balance ? `Balance: ${balanceWords(s.balance)}.` : ""].filter(Boolean).join(" "));
+    t.sound ? `It's about ${t.sound.bpm} beats a minute, in ${t.sound.key_name}.` : "",
+    s.night ? "Night listening is on." : "", s.room ? `Room: ${ROOMS[s.room].name}.` : "", s.feed ? "Crossfeed is on." : "", s.mono ? "Mono is on." : "", s.balance ? `Balance: ${balanceWords(s.balance)}.` : ""].filter(Boolean).join(" "));
 }
 
 const stopAfter = () => ctx.setSleep(ctx.state().sleep?.end_of_song ? {} : { end_of_song: true }, ctx.state().sleep?.end_of_song ? "The music keeps going" : "The music stops when this song ends");
@@ -96,13 +148,16 @@ export function menu(el) {
     { text: "Stop after this song", icon: "i-stop", checked: !!s.sleep?.end_of_song, run: stopAfter },
     ...(s.external ? [] : [
       { text: `Speed: ${speedWords(speed)}`, icon: "i-speed", sub: () => SPEEDS.map((x) => ({ text: x === 1 ? "Normal" : speedWords(x), checked: x === speed, run: () => setSpeed(x) })) },
+      ...((t.duration || 0) < LONG ? [{ text: "Slowed, sped up, pitch", icon: "i-note", run: versions }] : []),
       { text: s.loop ? "Change the looping section" : "Loop a section", icon: "i-loop", run: loopSection },
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },
       { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), { sep: true },
+        { text: sound.room ? `Room: ${ROOMS[sound.room].name}` : "Put it in a room", sub: () => Object.entries(ROOMS).map(([k, r]) => ({ text: r.name, checked: sound.room === k, run: () => { saveSound({ room: k }); toast(k ? `${r.name}, on this device` : "No room"); } })) },
         { text: `Balance: ${balanceWords(sound.balance).toLowerCase()}`, run: () => ctx.openSettings("quality", "#sound-block") },
         { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }] }]),
     { sep: true },
+    { text: s.other_queue ? "Swap to the other queue" : "Put this queue aside", icon: "i-list", run: swapQueues },
     ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
     { text: "Car mode", icon: "i-car", run: ctx.car },
     { text: "What am I hearing?", icon: "i-info", run: () => hearing(t) },
@@ -114,6 +169,7 @@ let drawn = "";
 export function draw(s) {
   const on = s.current && !s.external ? [
     s.speed && s.speed !== 1 && ["speed", `${speedWords(s.speed)} speed`],
+    (s.pitch || s.pitch_follows) && ["pitch", s.pitch_follows ? "Pitch follows speed" : noteWords(s.pitch)],
     s.loop && ["loop", `Looping ${clock(s.loop.start)} to ${clock(s.loop.end)}`]] : [];
   if (s.sleep?.end_of_song) on.push(["stop", "Stops after this song"]);
   if (ctx?.focus?.words()) on.push(["focus", ctx.focus.words()]);
@@ -130,7 +186,7 @@ export function draw(s) {
 }
 globalThis.document?.querySelector?.("#np-on")?.addEventListener("click", (e) => {
   const k = e.target.closest("[data-off]")?.dataset.off;
-  if (k) ({ speed: () => setSpeed(1), loop: () => loop({}), stop: stopAfter, focus: ctx.focus.stop })[k]();
+  if (k) ({ speed: () => setSpeed(1), pitch: () => attempt(() => post("/api/player/pitch", {})), loop: () => loop({}), stop: stopAfter, focus: ctx.focus.stop })[k]();
 });
 
 // ---------- Settings > Media quality ----------
@@ -142,11 +198,20 @@ export function soundHTML(apple) {
     <p class="setting-sub">Brings the loud parts down so you can hear the quiet ones without waking anyone.</p>
     <label class="switch"><input type="checkbox" data-sound="mono" ${s.mono ? "checked" : ""}>Mono sound</label>
     <p class="setting-sub">The same in both ears, for one earbud or one speaker.</p>
+    <h3 class="setting-h">Room</h3>
+    <div class="chips flat">${Object.entries(ROOMS).map(([k, r]) => `<button class="chip" data-room="${k}" aria-pressed="${s.room === k}">${r.name}</button>`).join("")}</div>
+    <h3 class="setting-h">Crossfeed</h3>
+    <div class="chips flat sound-chips">${Object.entries(FEEDS).map(([k, n]) => `<button class="chip" data-feed="${k}" aria-pressed="${s.feed === k}">${n}</button>`).join("")}</div>
+    <p class="setting-sub">For headphones. Each ear also hears a little of the other side, the way it does with speakers, so old stereo songs stop pulling at your head.</p>
     <div class="settings-row balance-row"><label for="sound-balance">Balance</label><span>Left</span>
       <input type="range" id="sound-balance" min="-1" max="1" step="0.05" value="${s.balance}"><span>Right</span><output>${balanceWords(s.balance)}</output></div></section>`;
 }
 export function wireSound(main) {
   $$("[data-sound]", main).forEach((b) => b.addEventListener("change", () => { saveSound({ [b.dataset.sound]: b.checked }); }));
+  for (const k of ["room", "feed"]) $$(`[data-${k}]`, main).forEach((b) => b.addEventListener("click", () => {
+    saveSound({ [k]: b.dataset[k] });
+    $$(`[data-${k}]`, main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  }));
   const slider = $("#sound-balance", main);
   const show = () => { slider.style.setProperty("--fill", `${((Number(slider.value) + 1) / 2) * 100}%`); slider.parentElement.querySelector("output").textContent = balanceWords(Number(slider.value)); };
   if (!slider) return;

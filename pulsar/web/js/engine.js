@@ -14,7 +14,7 @@
 // cuts the music out when it goes through Web Audio, and won't change a player's volume.
 
 import { api, post, streamUrl } from "./api.js";
-import { fadeLength, shouldPreload, shouldStartFade, fadeGains, upNext } from "./crossfade.js";
+import { PRELOAD_LEAD, fadeLength, shouldPreload, shouldStartFade, fadeGains, upNext } from "./crossfade.js";
 import { gainDb, dbToGain, lateOk } from "./loudness.js";
 import { eqFor, filterSpecs, preampDb } from "./eq.js";
 import { buildSound, loadSound } from "./sound.js";
@@ -24,6 +24,8 @@ const FADE_STEP_MS = 50;
 const HAVE_CURRENT_DATA = 2, HAVE_FUTURE_DATA = 3;
 const LOUDNESS_RETRY_MS = 3000, LOUDNESS_TRIES = 6;  // while a song is still being measured
 const EDGE_WATCH = 0.6;  // seconds before a set end or loop point: from here a timer catches it exactly
+const EASE_STEPS = 40;   // quarters of a second a beat-matched song takes to find its own tempo again
+const MISSED_MIX = 6;    // you jumped past the spot where the beats would have lined up: fade like this instead
 const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -62,6 +64,9 @@ export class Engine {
     this.section = null;           // { start, end }: one section over and over
     this.trim = null;           // { start, end }: where this song starts and ends, when it isn't the whole song
     this.rate = 1;
+    this.follows = false;       // like a record: a faster song is a higher one
+    this.pitch = 0;             // semitones, when it doesn't
+    this.gliding = null;        // a timer: a song that came in at another tempo easing back to its own
     this.filters = [];
     this.preamp = null;
 
@@ -171,6 +176,8 @@ export class Engine {
 
     if (!stale && state.current.id !== this.trackId) {
       this.stopFade(); // a song picked by hand cuts a fade short
+      clearInterval(this.gliding);
+      this.gliding = null;
       this.trackId = state.current.id;
       if (this.spare && this.spareId === this.trackId && this.spare.readyState >= HAVE_CURRENT_DATA) {
         // Skipped to the song that was already loading in the spare player: use it.
@@ -200,7 +207,10 @@ export class Engine {
 
     this.volume = state.volume;
     this.applyVolume();
-    if (!stale) this.setRate(state.speed);
+    if (!stale) {
+      this.setPitch(state.pitch, state.pitch_follows);
+      if (!this.gliding) this.setRate(state.speed);
+    }
     if (stale) return;
     this.wantPlaying = state.playing;
     const a = this.audio;
@@ -228,7 +238,15 @@ export class Engine {
     }, { once: true });
   }
 
-  // Playback speed. The browser keeps the pitch where it is.
+  setPitch(semitones, follows) {
+    this.follows = !!follows;
+    for (const el of this.players()) el.preservesPitch = !this.follows;
+    if ((Number(semitones) || 0) === this.pitch) return;
+    this.pitch = Number(semitones) || 0;
+    this.effects?.pitch(this.pitch);
+  }
+
+  // Playback speed. The browser keeps the pitch where it is, unless it follows the speed.
   setRate(r, el = this.audio) {
     r = Number(r) || 1;
     if (el === this.audio) this.rate = r;
@@ -312,7 +330,13 @@ export class Engine {
     this.eq = eqFor(this.source);
     if (!this.ctx || !this.filters.length) return;
     const now = this.ctx.currentTime;
-    filterSpecs(this.eq).forEach((f, i) => this.filters[i].gain.setTargetAtTime(f.gain, now, SMOOTH));
+    filterSpecs(this.eq).forEach((f, i) => {
+      const n = this.filters[i];
+      if (n.type !== f.type) n.type = f.type;
+      n.frequency.setTargetAtTime(f.freq, now, SMOOTH);
+      n.Q.setTargetAtTime(f.Q, now, SMOOTH);
+      n.gain.setTargetAtTime(f.gain, now, SMOOTH);
+    });
     this.preamp.gain.setTargetAtTime(dbToGain(preampDb(this.eq)), now, SMOOTH);
   }
 
@@ -348,7 +372,20 @@ export class Engine {
     const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : this.state?.current?.duration;
     if (!dur) return;
     const remaining = (Math.min(dur, this.trim?.end || dur) - a.currentTime) / this.rate;  // real seconds, at this speed
-    const fade = this.canFade ? fadeLength(this.crossfade, dur, next.duration) : 0;
+    const auto = this.state?.auto_next?.id === next.id ? this.state.auto_next : {};
+    const mix = this.canFade && auto.mix ? auto.mix : null;
+    const until = mix ? (mix.at - a.currentTime) / this.rate : null;  // beats lined up: when the next song comes in
+    if (mix && until > -1) {
+      if (!this.spareId && next.id !== this.spareFailed && until < PRELOAD_LEAD) this.preload(next, mix);
+      if (until < EDGE_WATCH && !this.mixTimer) {
+        this.mixTimer = setTimeout(() => {
+          this.mixTimer = null;
+          if (this.active && a === this.audio && !a.paused && this.spareId === next.id) this.handOff(mix.fade / this.rate, true);
+        }, Math.max(0, until * 1000));
+      }
+      return;
+    }
+    const fade = this.canFade ? fadeLength(mix ? MISSED_MIX : auto.fade ?? this.crossfade, dur, next.duration) : 0;
     if (!this.spareId && next.id !== this.spareFailed && shouldPreload(remaining, fade)) this.preload(next);
     if (shouldStartFade(remaining, fade)) this.handOff(Math.min(fade, remaining));
   }
@@ -373,13 +410,14 @@ export class Engine {
     post("/api/player/ended").catch(() => {});
   }
 
-  preload(t) {
+  preload(t, mix = null) {
     const [song, long] = this.state?.speeds || [1, 1];
     this.spareId = t.id;
     this.spare.src = streamUrl(t.id);
-    this.setRate(t.duration >= 1200 ? long : song, this.spare);
+    this.setRate((t.duration >= 1200 ? long : song) * (mix?.rate ?? 1), this.spare);
+    this.spare.preservesPitch = !this.follows;
     this.loaded(this.spare, t.id);
-    this.jumpWhenLoaded(this.spare, t.id, this.state?.auto_next?.trim?.start || 0);
+    this.jumpWhenLoaded(this.spare, t.id, mix?.from ?? this.state?.auto_next?.trim?.start ?? 0, !!mix);
   }
 
   dropSpare(failed = false) {
@@ -399,7 +437,7 @@ export class Engine {
 
   // Start the next song in the spare player. fade 0: right now (the song just ended).
   // Returns false when it can't (nothing loaded yet); the song then changes the usual way.
-  handOff(fade) {
+  handOff(fade, mixed = false) {
     const next = this.next;
     if (!this.spare || !next || this.spareId !== next.id || this.fading || !this.wantPlaying) return false;
     if (this.spare.readyState < (fade > 0 ? HAVE_FUTURE_DATA : HAVE_CURRENT_DATA)) return false;
@@ -409,6 +447,9 @@ export class Engine {
     this.trim = this.state?.auto_next?.trim || null;
     this.section = null;
     this.rate = this.audio.playbackRate || 1;
+    clearInterval(this.gliding);
+    this.gliding = null;
+    if (mixed) this.easeBack(fade, next);
     if (fade > 0) {
       this.fadeIn = 0;
       this.fading = { el: from, gain: 1, timer: null };
@@ -432,6 +473,18 @@ export class Engine {
     return true;
   }
 
+  // Once the old song is gone, the new one goes back to its own tempo, too slowly to notice.
+  easeBack(after, t) {
+    const el = this.audio, [song, long] = this.state?.speeds || [1, 1], want = t.duration >= 1200 ? long : song, from = this.rate;
+    let left = Math.round(after * 4), step = 0;
+    this.gliding = setInterval(() => {
+      if (el !== this.audio || step >= EASE_STEPS) { clearInterval(this.gliding); this.gliding = null; return; }
+      if (left-- > 0) return;
+      step += 1;
+      this.setRate(from + (want - from) * (step / EASE_STEPS), el);
+    }, 250);
+  }
+
   stopFade() {
     const f = this.fading;
     this.fading = null;
@@ -452,7 +505,7 @@ export class Engine {
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.7;
       this.bins = new Uint8Array(this.analyser.frequencyBinCount);
-      // each player -> its leveller -> preamp -> 10 equalizer bands -> night, mono, balance -> analyser -> speakers
+      // each player -> its leveller -> preamp -> 10 equalizer bands -> pitch, room, night, mono, balance -> analyser -> speakers
       this.preamp = this.ctx.createGain();
       this.filters = filterSpecs(this.eq).map((f) => {
         const b = this.ctx.createBiquadFilter();
@@ -465,6 +518,7 @@ export class Engine {
       this.preamp.gain.value = dbToGain(preampDb(this.eq));
       [this.preamp, ...this.filters].reduce((a, b) => (a.connect(b), b));
       this.effects = buildSound(this.ctx, loadSound());
+      if (this.pitch) this.effects.pitch(this.pitch);
       this.filters.at(-1).connect(this.effects.input);
       this.effects.output.connect(this.analyser);
       for (const el of this.players()) {

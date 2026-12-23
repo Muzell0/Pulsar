@@ -114,6 +114,15 @@ def _seconds(item: dict) -> float | None:
     return float(total)
 
 
+def view_count(text) -> int | None:
+    """"1.6B views" as a number."""
+    m = re.match(r"\s*([\d.,]+)\s*([KMB]?)", str(text or ""), re.I)
+    try:
+        return int(float(m.group(1).replace(",", "")) * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m.group(2).upper()]) if m else None
+    except ValueError:
+        return None
+
+
 def to_track(item: dict, fallback_cover: list | None = None) -> Track | None:
     vid = item.get("videoId")
     if not vid:
@@ -230,6 +239,7 @@ def parse_youtube_url(url: str) -> tuple[str, str] | None:
 
 class YouTubeSource:
     def __init__(self, quality: str = "compat"):
+        self.views: dict[str, int] = {}  # song id -> how often it was played on YouTube, as radio found it
         self._videos: dict[str, str | None] = {}  # song id -> music video id (None = has none)
         self.format = FORMATS.get(quality, FORMATS["compat"])
         self._ytm = None
@@ -277,6 +287,9 @@ class YouTubeSource:
         except Exception as e:
             log.warning("Radio failed: %s", e)
             raise SourceError(f"Couldn't start a radio from that song: {_short(e)}.") from e
+        for i in data.get("tracks", []):  # how popular each one is, for Tune the radio
+            if (n := view_count(i.get("views"))) and i.get("videoId"):
+                self.views[f"yt:{i['videoId']}"] = n
         tracks = [t for t in (to_track(i) for i in data.get("tracks", [])) if t]
         return [t for t in tracks if t.id != track_id]
 

@@ -33,6 +33,8 @@ from .words import Words
 from .past import Past
 from . import pc
 from .smart import Smart
+from .ear import Ear
+from .headphones import Headphones
 from .songs import Songs
 from .tidy import Tidy
 from .sync import Syncer
@@ -40,7 +42,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, tidy as tidy_routes, update
+from .routes import api, credits as credits_routes, diagnostics as diagnostics_routes, discover, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -91,6 +93,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.volume = volume_pref(prefs)
     player.normalize = normalize_pref(prefs)
     player.speed_long = speed_pref(prefs)
+    player.smart_fade = bool(prefs.get("smart_fade", False))
+    player.blend = lambda a, b: app.state.ear.blend(a, b)
     player.skip_silence = bool(prefs.get("skip_silence", False))
     player.marks = lambda tid: app.state.songs.marks(tid)
     player.silence = lambda tid: app.state.songs.silence(tid)
@@ -190,6 +194,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.spelling = Spelling(settings.data_dir)
     app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
     app.state.tidy = Tidy(lambda: app.state.db, yt, sc, lambda: app.state.http, app.state.past, changed=lambda what: player._broadcast(what))
+    app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
+    app.state.headphones = Headphones(settings.data_dir, lambda: app.state.http)
     app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
@@ -215,6 +221,12 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.loudness = Loudness(db, downloads, yt, lambda: app.state.http, settings.data_dir)
     loudness_box.append(app.state.loudness)
     app.state.loudness.want_edges = lambda: player.skip_silence
+
+    def heard(tid):
+        app.state.ear.heard(tid)
+        if tid in player.near() and (player.smart_fade or app.state.ear.party()):
+            player._changed()  # how the next song comes in may be known now
+    app.state.loudness.on_sound = heard
     app.state.loudness.on_edges = lambda tid: player.trims_changed() if player.skip_silence and tid in player.near() else None
 
     app.state.syncer = Syncer(db, settings.data_dir, on_change=lambda: player._broadcast({"type": "synced"}))
@@ -244,6 +256,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
                 "used": not here or bool(app.state.db.recent(limit=1) or app.state.db.local_count()),  # the first-run tour
                 "can_update": here and up.mode in ("git", "exe")}  # updates install only on this computer
 
+    app.include_router(sound_routes.router)  # first: api.py ends with a catch-all for /player/…
     app.include_router(api.router)
     app.include_router(library.router)
     app.include_router(songs_routes.router)

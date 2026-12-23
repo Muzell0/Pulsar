@@ -3,7 +3,7 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
@@ -31,6 +31,7 @@ import * as tune from "./tune.js";
 import * as marks from "./marks.js";
 import * as find from "./find.js";
 import * as tidy from "./tidy.js";
+import * as mood from "./mood.js";
 import * as pc from "./pc.js";
 import * as command from "./command.js";
 import * as car from "./car.js";
@@ -122,7 +123,8 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       : { text: "Download", icon: "i-down", run: () => store.download([t]) }] : []),
     { sep: true },
     ...(t.source === "youtube" ? [{ text: "Start radio", icon: "i-radio", run: () => radio(t) },
-      { text: "Keep out of radio", icon: "i-x", sub: () => [
+      { text: "Radio options", icon: "i-tune", sub: () => [
+        { text: "Tune the radio", icon: "i-tune", run: mood.tuneRadio }, { sep: true }, { label: "Keep out of radio" },
         { text: `This song: ${t.title}`, run: () => hideFromRadio("song", t.id, `${t.title} (${artists(t)})`) },
         ...(t.artists ?? []).slice(0, 3).map((a) => ({ text: `Everything by ${a}`, run: () => hideFromRadio("artist", a, a) })),
       ] }] : []),
@@ -154,6 +156,7 @@ views.init({
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
   crossfade: () => state?.crossfade ?? 0,
+  smartFade: () => !!state?.smart_fade,
   skipSilence: () => !!state?.skip_silence,
   autoplay: () => state?.autoplay ?? true,
   normalize: () => state?.normalize ?? "normal",
@@ -460,6 +463,21 @@ $("#btn-lyrics").addEventListener("click", (e) => {
   }
   if (location.hash.startsWith("#/lyrics")) { e.preventDefault(); history.length > 1 ? history.back() : (location.hash = "#/home"); }
 });
+let drawnOther = "";
+function drawOther(o) {
+  const key = JSON.stringify(o ?? null), el = $("#other-queue");
+  if (key === drawnOther) return;
+  drawnOther = key;
+  el.hidden = !o;
+  el.innerHTML = o ? `${coverHTML(o.cover)}<span><b>${esc(o.from || "Your other queue")}</b><small>${esc(o.song)}${o.count > 1 ? `, then ${o.count - 1} more` : ""}</small></span>
+    <button class="ghost small" data-swap>Swap</button><button class="icon-btn" data-drop aria-label="Throw the other queue away"><svg><use href="#i-x"/></svg></button>` : "";
+}
+$("#other-queue").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-swap]")) return tune.swapQueues();
+  if (!e.target.closest("[data-drop]")) return;
+  const r = await attempt(() => api("/api/player/queues/other", { method: "DELETE" }));
+  if (r) undoToast("The other queue is gone", r.undo);
+});
 $("#q-clear").addEventListener("click", async () => {
   const r = await attempt(() => post("/api/player/clear"));
   if (r) undoToast("Cleared the queue", r.undo);
@@ -515,6 +533,7 @@ connect.init({
   control: (what) => (what === "play" ? setPlaying(!state?.playing) : attempt(() => post(`/api/player/${what === "next" ? "next" : "previous"}`))),
 });
 
+mood.init({ play });
 tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, car: () => car.open(() => state),
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
@@ -638,6 +657,7 @@ async function showPast() {
 let drawnQueue = "";
 function renderQueue(stay = false) {
   const s = state;
+  drawOther(s.other_queue);
   const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;

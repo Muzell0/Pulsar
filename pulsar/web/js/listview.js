@@ -9,7 +9,11 @@ export const SORTS = {
   added: "Date added",
   duration: "Duration",
   stars: "Stars",
+  calm: "Calm to loud",
+  tempo: "Tempo",
+  key: "Key",
 };
+export const BY_SOUND = ["calm", "tempo", "key"];  // once Pulsar has listened to the songs (Pulsar's sound.py)
 
 // "Beyoncé" finds "beyonce", case and accents don't matter.
 export function fold(s) {
@@ -36,12 +40,15 @@ const KEYS = {
   added: (t) => t.added_at ?? 0,
   duration: (t) => t.duration ?? 0,
   stars: (t) => t.stars ?? 0,
+  calm: (t) => (t.sound ? t.sound.energy + 0.001 : 0),
+  tempo: (t) => t.sound?.bpm ?? 0,
+  key: (t) => (t.sound ? t.sound.key + t.sound.bpm / 1000 : 0),  // around the wheel, slow to fast in each key
 };
 
 /**
  * Which songs to show, in which order: indexes into `tracks`.
  * sort is a key of SORTS; desc flips it. Ties keep the list's own order.
- * Songs with no album (or no date) go last whichever way you sort.
+ * Songs with no album (or no date, or not listened to yet) go last whichever way you sort.
  */
 export function view(tracks, { q = "", sort = "custom", desc = false } = {}) {
   let idx = tracks.map((_, i) => i).filter((i) => matches(tracks[i], q));

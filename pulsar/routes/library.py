@@ -30,13 +30,15 @@ def _st(request: Request):
 
 def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     st = _st(request)
-    saved, marks = st.db.downloaded_ids(), st.songs.all()
+    saved, marks, sounds = st.db.downloaded_ids(), st.songs.all(), st.ear.all()
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
         d.update(marks.get(d["id"], {}))
+        if heard := sounds.get(d["id"]):
+            d["sound"] = heard
         if why := st.people.blocked(d):
             d["blocked"] = why
         out.append(d)

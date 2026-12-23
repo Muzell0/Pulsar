@@ -34,6 +34,7 @@ RESUME_MIN = 30            # less than this in: just start over
 RESUME_TAIL = 60           # within this of the end: it's finished, start over
 RESUME_SAVE_EVERY = 10     # seconds between saving where you are
 SPEED_MIN, SPEED_MAX = 0.5, 2.0
+PITCH_MAX = 12.0  # semitones: an octave either way
 LOOP_MIN = 1.0             # the shortest section that can loop, in seconds
 
 
@@ -73,6 +74,14 @@ class Player:
         # Playback speed, with the pitch kept. Long tracks (podcasts, mixes) have their own, remembered.
         self.speed_song: float = 1.0
         self.speed_long: float = 1.0
+        # How much higher or lower songs play, in semitones. pitch_follows: like a record, faster is higher.
+        self.pitch: float = 0.0
+        self.pitch_follows: bool = False
+        # Smart crossfade picks each fade from how the two songs end and start. blend(a, b) says how
+        # one song goes into the next: {"fade": seconds} or {"mix": {...}} (beats lined up), or None.
+        self.smart_fade: bool = False
+        self.blend: Callable[[Track, Track], dict | None] | None = None
+        self.other: dict | None = None  # a second queue, waiting where you left it (put_away's shape)
         self._loop: tuple[str, float, float] | None = None  # (track id, start, end): one section on repeat
         self.skip_silence: bool = False
         self.marks: Callable[[str], tuple[float | None, float | None] | None] | None = None    # your own start and end for a song
@@ -166,11 +175,15 @@ class Player:
             "shuffle": self.shuffle,
             "sleep": self.sleep_state(),
             "crossfade": self.crossfade,
+            "smart_fade": self.smart_fade,
             "normalize": self.normalize,
             "autoplay": self.autoplay,
             "private": self.private,
             "speed": self.speed,
             "speeds": [self.speed_song, self.speed_long],
+            "pitch": 0.0 if self._is_long(self.current) else self.pitch,
+            "pitch_follows": self.pitch_follows and not self._is_long(self.current),
+            "other_queue": self._words_for(self.other),
             "loop": self.loop,
             "trim": self.trim(self.current),
             "skip_silence": self.skip_silence,
@@ -208,6 +221,11 @@ class Player:
             except Exception:
                 ext = None
         nxt = {"index": i, "id": t.id, "external": bool(ext)}
+        if self.blend and not ext:
+            try:
+                nxt.update(self.blend(self.current, t) or {})
+            except Exception:
+                pass
         trim = self.trim(t)
         return {**nxt, "trim": trim} if trim else nxt
 
@@ -325,17 +343,48 @@ class Player:
         """Empties the player and returns what was in it, for bring_back()."""
         self._save_resume()
         kept = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index, "source": self._source,
-                "suggested": dict(self._suggested), "position": self.live_position(), "private": self.private}
+                "suggested": dict(self._suggested), "position": self.live_position(), "private": self.private,
+                "other": self.other}
         self.bring_back(None)
         return kept
 
     def bring_back(self, kept: dict | None) -> None:
         kept = kept or {"queue": [], "keys": [], "index": -1, "source": None, "suggested": {}, "position": 0.0, "private": False}
+        self.other = kept.get("other")
         self.queue, self._keys, self.index = kept["queue"], kept["keys"], kept["index"]
         self._source, self._suggested, self.private = kept["source"], kept["suggested"], kept["private"]
         self._play_gen += 1
         self.position, self.position_at, self.playing = kept["position"], time.time(), False
         self._changed()
+
+    # ---- two queues ----
+    def swap_queues(self, requester: str | None = None) -> None:
+        """Put this queue aside, at this exact spot, and carry on with the other one (or a new, empty one)."""
+        if not self.queue and not self.other:
+            raise ValueError("There's no queue to put aside yet. Play something first.")
+        was, private, waiting = self.playing, self.private, self.other
+        self.other = None
+        mine = self.put_away()
+        self.bring_back({**waiting, "private": private, "other": None} if waiting else None)
+        self.private, self.other = private, mine if mine["queue"] else None
+        if self.current and was:
+            self._ensure_output(requester)
+            self.playing = self.output is not None
+        self.position_at = time.time()
+        self._changed()
+        self._announce_upcoming()
+
+    def drop_other(self) -> None:
+        self.other = None
+        self._changed()
+
+    @staticmethod
+    def _words_for(kept: dict | None) -> dict | None:
+        if not kept or not kept["queue"]:
+            return None
+        t = kept["queue"][max(0, min(kept["index"], len(kept["queue"]) - 1))]
+        src = kept["source"][0] if kept["source"] else None
+        return {"count": len(kept["queue"]) - max(kept["index"], 0), "song": t.title, "cover": t.cover, "from": (src or {}).get("title")}
 
     def replace_snapshot(self, new_tracks: list[Track]) -> dict | None:
         """Before play() replaces the queue: what's needed to put it back, when that's worth
@@ -800,6 +849,13 @@ class Player:
             self.speed_song = round(speed, 2)
         self._changed()
 
+    def set_pitch(self, semitones: float = 0.0, follows: bool = False) -> None:
+        semitones = float(semitones)
+        if not -PITCH_MAX <= semitones <= PITCH_MAX:
+            raise ValueError(f"The pitch can move up to {PITCH_MAX:g} notes either way")
+        self.pitch, self.pitch_follows = 0.0 if follows else round(semitones, 1), bool(follows)
+        self._changed()
+
     def set_loop(self, start: float | None = None, end: float | None = None) -> None:
         """Play one section of this song over and over. No arguments: the whole song again."""
         if start is None or end is None:
@@ -848,6 +904,11 @@ class Player:
                 self.on_prefs({"crossfade": seconds})
             except Exception:
                 pass
+        self._changed()
+
+    def set_smart_fade(self, on: bool) -> None:
+        self.smart_fade = bool(on)
+        self._pref({"smart_fade": self.smart_fade})
         self._changed()
 
     def set_normalize(self, level: str) -> None:

@@ -45,12 +45,15 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=200),
 @router.get("/radio/{track_id}")
 async def radio(track_id: str, request: Request, title: str = "", artist: str = ""):
     try:
-        tracks = await _state(request).youtube.radio(track_id)
+        ear = _state(request).ear
+        seed = Track(id=track_id, source="youtube", title=title, artists=[artist] if artist else [])
+        tracks = await _state(request).youtube.radio(track_id, limit=60 if ear.tuned() else 25)
         if title:  # so Why this song? can say where they came from
-            _state(request).mixes.note(Track(id=track_id, source="youtube", title=title, artists=[artist] if artist else []), tracks)
+            _state(request).mixes.note(seed, tracks)
     except SourceError as e:
         raise HTTPException(502, str(e))
-    return {"tracks": _with_likes(request, _state(request).db.radio_filter(tracks))}
+    tracks = _state(request).db.radio_filter(tracks)
+    return {"tracks": _with_likes(request, ear.tune(tracks, 30, [seed]) if ear.tuned() else tracks)}
 
 
 # ---- songs and artists you don't want in radio -------------------------------------
@@ -157,9 +160,11 @@ async def recent(request: Request, limit: int = Query(50, le=500)):
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
     db, blocked = _state(request).db, _state(request).people.blocked
-    saved, marks = db.downloaded_ids(), _state(request).songs.all()
+    saved, marks, sounds = db.downloaded_ids(), _state(request).songs.all(), _state(request).ear.all()
     out = [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved, **marks.get(t.id, {})} for t in tracks]
     for d in out:
+        if heard := sounds.get(d["id"]):
+            d["sound"] = heard
         if why := blocked(d):
             d["blocked"] = why
     return out

@@ -201,7 +201,7 @@ export async function recents(main, _, alive) {
 export const PARTS = [
   ["people", "i-people", "Profiles and friends", "Profiles • Parental controls • Friends • Concerts", ["#people-block"]],
   ["display", "i-note", "Content and display", "Design • Colors • Folders", ["#appearance-block"]],
-  ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm • Shortcuts", ["#playback-block", "#touch-block", "#alarm-block", "#radio-block", "#hotkeys-block"]],
+  ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm • Shortcuts", ["#playback-block", "#touch-block", "#alarm-block", "#tuner-block", "#radio-block", "#hotkeys-block"]],
   ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#sound-block", "#quality-block", "#whisper-block"]],
   ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#siri-block", "#discord-block", "#sync-block"]],
   ["offline", "i-down", "Downloads and files", "Downloads • Music folders", ["#downloads-block", "#folders-block"]],

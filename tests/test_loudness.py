@@ -218,6 +218,7 @@ class FakeCtx {
   createGain() { return this.make("gain", { gain: new Param(1) }); }
   createBiquadFilter() { return this.make("filter", { type: "", frequency: new Param(0), Q: new Param(0), gain: new Param(0) }); }
   createDynamicsCompressor() { return this.make("squeeze", Object.fromEntries(["threshold", "knee", "ratio", "attack", "release"].map((k) => [k, new Param(0)]))); }
+  createDelay() { return this.make("delay", { delayTime: new Param(0) }); }
   createChannelSplitter() { return this.make("split"); }
   createChannelMerger() { return this.make("merge"); }
   createMediaElementSource(el) { return this.make("source", { el }); }
@@ -252,7 +253,7 @@ def test_engine_levels_songs_and_runs_the_equalizer(tmp_path):
       assert.ok(Math.abs(g.gain.value - 0.501) < 0.001, "leveller turns it down 6 dB");
       assert.equal(e.filters.length, 10);
       assert.equal(g.out[0], e.preamp, "player -> leveller -> preamp");
-      assert.equal(e.filters[9].out[0], e.effects.input, "-> 10 bands -> night, mono, balance");
+      assert.equal(e.filters[9].out[0], e.effects.input, "-> 10 bands -> pitch, room, night, mono, balance");
       assert.equal(e.effects.output.out[0], e.analyser, "-> analyser");
       assert.equal(e.analyser.out[0], e.ctx.destination);
       // the next song is quiet: it's turned up as it loads in the spare player

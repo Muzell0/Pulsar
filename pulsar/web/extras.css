@@ -542,3 +542,62 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
   .map-page { height: calc(100dvh - 190px - env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .w-page > *, .w-page li, .w-months i, .w-back { animation: none; transition: none; } }
+
+/* ---- how songs sound: the equalizer's curve, headphones, moods, two queues ---- */
+.setting-h { margin: 20px 0 10px; font-size: 15px; }
+.phones { max-width: 560px; margin-top: 16px; }
+.phones > label { display: block; margin-bottom: 8px; font-weight: 600; }
+.phones input, .eq-point :is(input, select) { padding: 9px 12px; border: 1px solid transparent; border-radius: calc(6px * var(--round)); background: color-mix(in srgb, var(--star) 10%, transparent); }
+.phones input { width: 100%; }
+:is(.phones input, .eq-point input, .eq-point select):focus { border-color: var(--star); outline: none; }
+.eq-mode { margin-top: 14px; }
+.sound-chips + .setting-sub { margin-top: 10px; }
+.phones-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 10px 14px; border-radius: calc(8px * var(--round)); background: color-mix(in srgb, var(--beam) 14%, transparent); }
+.phones-now[hidden] { display: none; }
+.phones-found { max-height: 280px; margin: 8px 0 0; padding: 4px; overflow: auto; list-style: none; border-radius: calc(8px * var(--round)); background: var(--rise); }
+.phones-found button { display: block; width: 100%; padding: 8px 10px; text-align: left; border-radius: calc(6px * var(--round)); }
+.phones-found button:hover { background: color-mix(in srgb, var(--star) 10%, transparent); }
+.phones-found small { display: block; color: var(--haze); font-size: 12px; }
+.phones-found .empty { padding: 10px; }
+.eq-graph { position: relative; max-width: 640px; height: 240px; margin: 16px 0 4px; border-radius: calc(10px * var(--round)); background: var(--rise); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.eq-graph svg { width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+.eq-graph line { stroke: color-mix(in srgb, var(--star) 9%, transparent); vector-effect: non-scaling-stroke; }
+.eq-graph line.mid { stroke: color-mix(in srgb, var(--star) 28%, transparent); }
+.eq-graph .under { fill: color-mix(in srgb, var(--beam) 18%, transparent); }
+.eq-graph .over { fill: none; stroke: var(--beam); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.eq-dot { position: absolute; touch-action: none; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: var(--star); color: var(--deep); font-size: 12px; font-weight: 700; cursor: grab; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.eq-dot::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+.eq-dot.on { background: var(--beam); outline: 3px solid color-mix(in srgb, var(--beam) 35%, transparent); }
+.eq-point { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 10px 0; min-height: 40px; }
+#eq-block .eq-point label { display: flex; align-items: center; gap: 8px; } .eq-point input { width: 86px; }
+.knob { display: grid; grid-template-columns: 108px 1fr 84px; align-items: center; gap: 14px; margin: 18px 0; font-size: 14px; }
+.knob span:first-child { text-align: right; } .knob input { margin: 0; padding: 0; }
+.version-dialog .section-row { grid-template-columns: 56px 1fr 120px; } .version-dialog .chips { flex-wrap: wrap; margin: 4px 0 14px; }
+.version-dialog .switch { margin: 12px 0 4px; }
+.other-queue { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px; border-radius: calc(8px * var(--round)); background: color-mix(in srgb, var(--star) 7%, transparent); }
+.other-queue[hidden] { display: none; }
+.other-queue .cover { width: 40px; flex: none; }
+.other-queue span { flex: 1; min-width: 0; font-size: 13px; } .other-queue :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.other-queue small { color: var(--haze); }
+.mood-cover { display: grid; place-items: center; background: conic-gradient(from 200deg, #4a5bdc, #b04ac9, #ff7a45, #ffc93d, #4a5bdc); color: #fff; }
+.mood-cover svg { width: 46%; height: 46%; }
+.mood-pad { position: relative; height: min(52vh, 460px); max-width: 860px; margin: 18px 0 16px; border-radius: calc(16px * var(--round)); overflow: hidden; background: #15151c; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.mood-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mood-pad > span { position: absolute; color: #fff; font-weight: 700; font-size: 15px; text-shadow: 0 1px 6px rgba(0, 0, 0, .6); pointer-events: none; }
+.mood-pad .t { top: 12px; left: 50%; translate: -50%; } .mood-pad .b { bottom: 12px; left: 50%; translate: -50%; }
+.mood-pad .l { left: 14px; top: 50%; translate: 0 -50%; } .mood-pad .r { right: 14px; top: 50%; translate: 0 -50%; }
+.mood-spot { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--c); border: 3px solid #fff; box-shadow: 0 4px 24px var(--c); pointer-events: none; }
+.mood-spot[hidden] { display: none; }
+.mood-now { display: flex; align-items: center; justify-content: space-between; gap: 14px; max-width: 860px; font-size: 24px; letter-spacing: -.02em; }
+.mood-now[hidden] { display: none; }
+.mood-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; max-width: 860px; margin: 14px 0 0; padding: 0; list-style: none; }
+.mood-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px; text-align: left; border-radius: calc(6px * var(--round)); }
+.mood-list button:hover { background: color-mix(in srgb, var(--star) 8%, transparent); }
+.mood-list .cover { width: 44px; flex: none; } .mood-list span { min-width: 0; } .mood-list :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mood-list small { color: var(--haze); }
+.mood-listen { margin: 12px 0; }
+@media (max-width: 720px) {
+  .knob { grid-template-columns: 1fr 1fr; gap: 6px; } .knob input { grid-area: 2 / 1 / 3 / 3; } .knob span:first-child { text-align: left; } .knob span:last-child { text-align: right; }
+  .version-dialog .section-row { grid-template-columns: 1fr auto; } .version-dialog .section-row input { grid-area: 2 / 1 / 3 / 3; }
+  .mood-pad { height: 44vh; }
+}

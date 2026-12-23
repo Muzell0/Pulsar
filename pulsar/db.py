@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from . import keep
+from . import keep, sound
 from .models import Track
 
 SCHEMA = """
@@ -261,7 +261,7 @@ CREATE TABLE IF NOT EXISTS history (
 
 
 # These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
-SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms")
+SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds")
 
 
 class Database:
@@ -273,7 +273,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA)
             self._migrate(c)
             if shared:  # without its own, a table's name means the one in the attached database
                 for table in SHARED:
@@ -284,7 +284,7 @@ class Database:
         """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA)
             self._migrate(c)
             if self.shared:
                 for table in SHARED:

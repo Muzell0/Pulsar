@@ -12,8 +12,8 @@ Where the audio comes from:
 - SoundCloud: the copy Pulsar keeps after fetching it to play
 - YouTube: fetched in slices the way the player gets it, into a temporary file
 
-While it has a song's audio, it also reads the song's shape: WAVE_BARS numbers from 0 to 100
-that the SoundCloud design draws as a waveform.
+While it has a song's audio, it also reads the song's shape (WAVE_BARS numbers from 0 to 100
+that the SoundCloud design draws as a waveform) and what it sounds like (sound.py).
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ import time
 from array import array
 from pathlib import Path
 
+from . import sound
 from .sources.tools import ffmpeg_path
 
 log = logging.getLogger("pulsar.loudness")
@@ -105,10 +106,10 @@ def wave_file(path: str, ffmpeg: str | None = None) -> list[int] | None:
     return None if samples is None else wave_bars(samples)
 
 
-def shape_file(path: str, ffmpeg: str | None = None) -> tuple[list[int] | None, tuple[float, float] | None]:
-    """The waveform, and where the sound starts and stops."""
+def shape_file(path: str, ffmpeg: str | None = None) -> tuple[list[int] | None, tuple[float, float] | None, dict | None]:
+    """The waveform, where the sound starts and stops, and what it sounds like (sound.py)."""
     samples = read_samples(path, ffmpeg)
-    return (None, None) if samples is None else (wave_bars(samples), sound_edges(samples))
+    return (None, None, None) if samples is None else (wave_bars(samples), sound_edges(samples), sound.analyse(samples, WAVE_RATE))
 
 
 def read_samples(path: str, ffmpeg: str | None = None) -> array | None:
@@ -143,6 +144,9 @@ class Loudness:
         self.measured = 0         # for Troubleshooting
         self.want_edges = lambda: False       # Skip silence is on: songs measured before it need another look
         self.on_edges = lambda track_id: None
+        self.on_sound = lambda track_id: None
+        self._listen: list[str] = []          # songs you asked Pulsar to listen through (sorting by sound, the mood picker)
+        self.job: dict | None = None          # {"total", "done", "running"} for those
 
     # ---- reading ---------------------------------------------------------------------
     def lookup(self, track_id: str) -> dict:
@@ -189,19 +193,51 @@ class Loudness:
                 self._queue.remove(track_id)
                 self._queue.insert(0, track_id)  # the song that's playing goes first
             return
-        if not self._wants_level(track_id) and not ((wave or self.want_edges()) and self._wants_wave(track_id)):
+        if not self._wants_level(track_id) and not self._wants_sound(track_id) \
+                and not ((wave or self.want_edges()) and self._wants_wave(track_id)):
             return
         self._queued.add(track_id)
         if first:
             self._queue.insert(0, track_id)
         else:
             self._queue.append(track_id)
+        try:
+            self._go()
+        except RuntimeError:  # no event loop (a script): measure later
+            self._queued.discard(track_id)
+            self._queue.remove(track_id)
+
+    def _go(self) -> None:
         if self._worker is None or self._worker.done():
-            try:
-                self._worker = asyncio.get_running_loop().create_task(self._run())
-            except RuntimeError:  # no event loop (a script): measure later
-                self._queued.discard(track_id)
-                self._queue.remove(track_id)
+            self._worker = asyncio.get_running_loop().create_task(self._run())
+
+    def _wants_sound(self, track_id: str) -> bool:
+        r = sound.row(self.db, track_id)
+        return not r or (r["energy"] is None and time.time() - r["made_at"] >= RETRY_FAILED_AFTER)
+
+    def unheard(self, ids: list[str]) -> list[str]:
+        """The ones of these Pulsar could listen to and hasn't."""
+        with self.db.conn() as c:
+            seen = {r["track_id"] for r in c.execute("SELECT track_id FROM sounds WHERE energy IS NOT NULL OR made_at > ?",
+                                                     (time.time() - RETRY_FAILED_AFTER,))}
+        saved = self.db.downloaded_ids()
+        return [i for i in dict.fromkeys(ids) if i not in seen and (not i.startswith("sc:") or i in saved)] if ffmpeg_path() else []
+
+    def listen(self, ids: list[str]) -> dict:
+        """Work out what all of these sound like, one after the other, behind whatever is playing."""
+        have = set(self._listen)
+        new = [i for i in self.unheard(ids) if i not in have]
+        busy = self.job if self.job and self.job["running"] else {"total": 0, "done": 0}
+        self._listen += new
+        self.job = {"total": busy["total"] + len(new), "done": busy["done"], "running": bool(self._listen)}
+        if self._listen:
+            self._go()
+        return self.job
+
+    def stop_listening(self) -> None:
+        self._listen.clear()
+        if self.job:
+            self.job["running"] = False
 
     def _can_measure(self, track_id: str) -> bool:
         if not ffmpeg_path():
@@ -213,14 +249,28 @@ class Loudness:
         return False  # SoundCloud: measured once its copy is on disk
 
     async def _run(self) -> None:
-        while self._queue:
-            track_id = self._queue.pop(0)
+        while self._queue or self._listen:
+            asked = not self._queue
+            track_id = self._listen.pop(0) if asked else self._queue.pop(0)
             try:
                 await self._measure(track_id)
             except Exception as e:  # never let one song stop the rest
                 log.warning("Measuring %s failed: %s", track_id, e)
             finally:
                 self._queued.discard(track_id)
+                if asked and self.job and self.job["running"]:
+                    self.job["done"] += 1
+                    self.job["running"] = bool(self._listen)
+
+    async def audio(self, t) -> tuple[str | None, bool]:
+        """A song's audio as a file: (path, whether it's a temporary one to delete afterwards)."""
+        path = (self.db.local_path(t.id) if t.id.startswith("local:") else None) or self.downloads.path_for(t.id)
+        if path:
+            return str(path), False
+        if t.id.startswith("yt:") and not getattr(self.youtube, "download_mode", False):
+            temp = await self._fetch_youtube(t.id)
+            return temp, bool(temp)
+        return None, False
 
     async def _measure(self, track_id: str) -> None:
         path = self.db.local_path(track_id) if track_id.startswith("local:") else None
@@ -232,8 +282,8 @@ class Loudness:
         if not path:
             return  # not on disk yet (SoundCloud, or YouTube in download mode): try again later
         try:
-            want_level, want_wave = self._wants_level(track_id), self._wants_wave(track_id)
-            jobs = [asyncio.to_thread(fn, path) for fn, want in ((measure_file, want_level), (shape_file, want_wave)) if want]
+            want_level, want_wave, want_sound = self._wants_level(track_id), self._wants_wave(track_id), self._wants_sound(track_id)
+            jobs = [asyncio.to_thread(fn, path) for fn, want in ((measure_file, want_level), (shape_file, want_wave or want_sound)) if want]
             found = await asyncio.gather(*jobs)
         finally:
             if temp:
@@ -241,11 +291,14 @@ class Loudness:
                     os.remove(temp)
                 except OSError:
                     pass
-        if want_wave:
-            peaks, edges = found.pop()
-            self.db.save_waveform(track_id, peaks, edges)
-            if edges and any(edges):
-                self.on_edges(track_id)
+        if want_wave or want_sound:
+            peaks, edges, heard = found.pop()
+            if want_wave:
+                self.db.save_waveform(track_id, peaks, edges)
+                if edges and any(edges):
+                    self.on_edges(track_id)
+            sound.save(self.db, track_id, heard)
+            self.on_sound(track_id)
         if want_level:
             self._save_level(track_id, found.pop())
 

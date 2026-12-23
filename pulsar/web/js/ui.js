@@ -202,6 +202,7 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
   const r = round ? " round" : "";
   if (kind === "liked") return `<div class="cover liked ${cls}"><svg><use href="#i-heart"/></svg></div>`;
+  if (kind === "mood") return `<div class="cover mood-cover ${cls}"><svg><use href="#i-compass"/></svg></div>`;
   if (kind === "surprise") return `<div class="cover surprise ${cls}"><svg><use href="#i-dice"/></svg></div>`;
   if (kind === "saved") return `<div class="cover saved ${cls}"><svg><use href="#i-down"/></svg></div>`;
   if (kind === "smart") return `<div class="cover marks ${cls}"><svg><use href="#i-tune"/></svg></div>`;

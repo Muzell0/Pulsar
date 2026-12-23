@@ -69,6 +69,7 @@ class Mixes:
         self.db = db
         self.youtube = youtube
         self.path = Path(data_dir) / "mixes.json"
+        self.ear = None  # ear.py, for Tune the radio
         self._lock = asyncio.Lock()
         self._failed_at = 0.0
         self.why: dict[str, dict] = self._load().get("why", {})  # song id -> the song of yours it came from
@@ -230,7 +231,7 @@ class Mixes:
             t = random.choice(tracks)
             picks = (await self.youtube.search(f"{t.title} {' '.join(t.artists[:1])}".strip(), limit=1))[:1]
         have = {t.id for t in tracks} | {(_fold(t.title), _lead(t)) for t in tracks}
-        lists = await asyncio.gather(*(self._near(t) for t in picks), return_exceptions=True)
+        lists = await asyncio.gather(*(self._near(t, 50 if self.ear and self.ear.tuned() else 25) for t in picks), return_exceptions=True)
         good = [x for x in lists if not isinstance(x, BaseException)]
         if lists and not good:
             raise lists[0]
@@ -240,7 +241,11 @@ class Mixes:
                 if i < len(x) and x[i].id not in have and (_fold(x[i].title), _lead(x[i])) not in have:
                     have |= {x[i].id, (_fold(x[i].title), _lead(x[i]))}
                     out.append(x[i])
-        return self.db.radio_filter(out)[:count]
+        out = self.db.radio_filter(out)
+        if not self.ear or not self.ear.tuned():
+            return out[:count]
+        ids = {t.id for t in tracks}
+        return [t for t in self.ear.tune(out, count + 5, tracks) if t.id not in ids][:count]
 
     # ---- the saved file ----------------------------------------------------------------
     def _load(self) -> dict:

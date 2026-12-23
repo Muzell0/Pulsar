@@ -106,6 +106,18 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Where a song starts and ends:** cut a long intro once and it's gone everywhere you play it.
   - **Skip silence**, **night listening** (loud parts down, quiet parts up), **mono** and **balance**,
     and a playlist can have its own equalizer.
+  - **Curve and headphones:** drag points on a curve in place of the sliders, or type your headphones and get
+    the settings that even them out (from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) project).
+  - **Rooms and crossfeed:** living room, concert hall, cathedral, a party next door, underwater, and 8D that
+    circles your head. Crossfeed lets each ear hear a little of the other side, like speakers do.
+  - **Slowed, sped up, pitch:** speed and pitch on their own or together like a record, while the song plays.
+    Save the result as a new song.
+  - **Smart crossfade:** listens to how one song ends and the next starts, and picks the length itself.
+    "Mix it like a DJ" on a playlist also lines the beats up when two tempos are close.
+  - **Two queues:** put a queue aside, start another one, and swap between them. Each keeps its spot.
+  - **Knows how songs sound:** Pulsar works out the tempo, key, energy and mood of your songs on your PC. Sort a
+    list from calm to loud, by tempo or by key, point at a mood to play your songs that fit, and tune the
+    radio (familiar or new, hits or deep cuts, calm or loud).
   - **What am I hearing?** says the format and bitrate of the song that's playing.
   - **Autoplay:** when the queue runs out, similar songs keep it going. Turn it off in Settings.
   - **Smart shuffle:** press shuffle a second time to mix similar songs in with yours (marked ✦).
