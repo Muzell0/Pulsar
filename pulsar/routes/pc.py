@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -144,7 +145,7 @@ def this_pc(request: Request):
     return {"app": bool(st.desktop) and here, "editable": here, "actions": hotkeys.ACTIONS, "hotkeys": keys,
             "taken": st.desktop.hotkeys.taken if st.desktop and st.desktop.hotkeys else [],
             "discord": {"on": bool(disc.get("on")), "app_id": disc.get("app_id", "") if here else "", "words": st.discord.words},
-            "calls": {**st.calls.settings, "works": os.name == "nt"}}
+            "calls": {**st.calls.settings, "works": os.name == "nt"}, "keys_work": os.name == "nt"}
 
 
 class KeysIn(BaseModel):
@@ -254,6 +255,16 @@ def wall(request: Request):
     if not d:
         raise HTTPException(409, "The lyrics window opens from the Pulsar app on your PC")
     d.wall()
+    return {"ok": True}
+
+
+@router.post("/pc/quit")
+def quit_pulsar(request: Request):
+    """Quit Pulsar in the apps menu (Linux), or `python -m pulsar.desktop --quit`."""
+    _only_here(request)
+    if not _st(request).quit:
+        raise HTTPException(409, "This Pulsar was started in a terminal. Stop it there.")
+    threading.Timer(.3, _st(request).quit).start()
     return {"ok": True}
 
 

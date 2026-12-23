@@ -15,6 +15,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..plugins import PluginError
 from ..models import Track
 from ..sources import local
 from ..sources.soundcloud import SoundCloudError
@@ -35,9 +36,11 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=200),
     try:
         if kind == "soundcloud":
             tracks = await st.soundcloud.search(q)
+        elif kind.startswith("plug:"):
+            tracks = await st.plugins.find(kind[5:], q)
         else:
             tracks = await st.youtube.search(q, kind=kind)
-    except (SourceError, SoundCloudError) as e:
+    except (SourceError, SoundCloudError, PluginError) as e:
         raise HTTPException(502, str(e))
     return {"tracks": _with_likes(request, tracks)}
 

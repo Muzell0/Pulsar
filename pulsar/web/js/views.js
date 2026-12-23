@@ -49,6 +49,7 @@ import * as creditsUI from "./credits.js";
 import * as around from "./around.js";
 import * as phone from "./phone.js";
 import * as assist from "./assist.js";
+import * as plugins from "./plugins.js";
 import * as platforms from "./platforms.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
@@ -193,6 +194,7 @@ class TrackList {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "like") return store.toggleLike(this.tracks[i]);
     if (act === "more") return this.menu(e.target.closest("[data-act]"), i);
+    if (e.detail > 1) return;  // the second half of a double click: it is playing already
     this.playAt(i);
   }
 
@@ -509,6 +511,7 @@ const PAGES = {
   },
 
   dj: assist.page,
+  plugin: plugins.page,
 
   // YouTube Music's Explore: new releases, moods and genres.
   async explore(main, _, alive) {
@@ -573,11 +576,14 @@ const PAGES = {
       $("#search-input").value = asked;
       history.replaceState(null, "", "#/search");
     }
+    await plugins.ready();
+    if (searchState.kind.startsWith("plug:") && !plugins.nameOf(searchState.kind)) searchState.kind = "songs";  // its plugin is off now
     main.innerHTML = `
       <div class="chips" role="group" aria-label="Search in">
         <button class="chip" data-kind="songs"><svg><use href="#i-yt"/></svg>Songs</button>
         <button class="chip" data-kind="videos"><svg><use href="#i-yt"/></svg>YouTube videos</button>
         <button class="chip" data-kind="soundcloud"><svg><use href="#i-sc"/></svg>SoundCloud</button>
+        ${plugins.chipsHTML()}
       </div>
       <div id="search-results"></div>`;
     $$(".chip", main).forEach((c) => {
@@ -1197,6 +1203,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     </section>
     ${phone.settingsHTML()}
     ${assist.settingsHTML()}
+    ${plugins.settingsHTML()}
     ${around.settingsHTML(st)}
     <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
     <section class="block" id="scrobble-block"><h2>Last.fm and ListenBrainz</h2><div id="scrobble-body"></div></section>
@@ -1318,6 +1325,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   around.wireSettings(main, st, alive);
   phone.wireSettings(alive);
   assist.wireSettings(alive);
+  plugins.wireSettings(alive);
   pc.wireTrouble();
   pc.drawBackups();
   pc.drawPc();
@@ -1829,7 +1837,7 @@ async function runSearch() {
   showWeb();
 }
 
-const searchSources = () => ({ songs: "YouTube Music", videos: "YouTube", soundcloud: "SoundCloud" }[searchState.kind]);
+const searchSources = () => ({ songs: "YouTube Music", videos: "YouTube", soundcloud: "SoundCloud" }[searchState.kind] ?? plugins.nameOf(searchState.kind));
 
 function searchLayout() {
   const box = $("#search-results");

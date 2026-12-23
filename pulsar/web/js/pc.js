@@ -105,7 +105,8 @@ const setKeys = (body) => attempt(() => api("/api/pc/hotkeys", { method: "PUT", 
 export async function drawPc() {
   const r = await api("/api/pc").catch(() => null), keys = $("#hotkeys-body"), disc = $("#discord-body");
   if (!r || !keys) return;
-  $("#hotkeys-block").hidden = $("#discord-block").hidden = !r.editable;
+  $("#discord-block").hidden = !r.editable;
+  $("#hotkeys-block").hidden = !r.editable || !r.keys_work;
   $("#calls-block").hidden = !r.editable;
   $("#calls-body").innerHTML = `<p>When Discord, Zoom, Teams or a call in your browser uses the microphone, your music steps back. It comes back when the call ends.</p>
     <label class="switch"><input type="checkbox" id="calls-on" ${r.calls.on ? "checked" : ""}>Quiet for calls</label>

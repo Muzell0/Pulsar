@@ -22,6 +22,7 @@ from .. import pc, webfetch
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
 from ..models import Track, source_of
+from ..plugins import PluginError
 from ..sources import local
 from ..sources.youtube import SourceError
 
@@ -69,6 +70,14 @@ async def stream(track_id: str, request: Request):
         return FileResponse(path, media_type=cache_mime(path))
     if track_id.startswith("pod:"):
         return await _episode(request, track_id)
+    if track_id.startswith("plug:"):
+        try:
+            got = await app.plugins.where(track_id)
+        except PluginError as e:
+            raise HTTPException(502, str(e))
+        if not isinstance(got, str):
+            return FileResponse(got, media_type=local.mime_for(got))
+        return await _elsewhere(request, got)
     raise HTTPException(400, "Unknown track source")
 
 
@@ -78,14 +87,20 @@ async def _episode(request: Request, track_id: str):
     url = app.podcasts.audio(track_id)
     if not url:
         raise HTTPException(404, "That episode isn't in its show's feed anymore")
+    return await _elsewhere(request, url)
+
+
+async def _elsewhere(request: Request, url: str):
+    """Audio from an address outside Pulsar (a show's feed, a plugin): only ever public ones."""
+    app = request.app.state
     wanted = _clamp_range(request.headers.get("range"))
     try:
         r = await webfetch.get(app.http, url, {"Accept-Encoding": "identity", **({"Range": wanted} if wanted else {})})
     except (httpx.HTTPError, webfetch.NotPublic):
-        raise HTTPException(502, "The show's site isn't answering right now")
+        raise HTTPException(502, "The site it comes from isn't answering right now")
     if r.status_code >= 400:
         await r.aclose()
-        raise HTTPException(502, f"The show's site answered {r.status_code}")
+        raise HTTPException(502, f"The site it comes from answered {r.status_code}")
     kind = (r.headers.get("content-type") or "").split(";")[0]
     headers = {"Cache-Control": "no-store", **({"Accept-Ranges": "bytes"} if r.status_code == 206 or r.headers.get("accept-ranges") == "bytes" else {})}
     for h in ("Content-Length", "Content-Range"):

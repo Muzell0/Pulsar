@@ -82,7 +82,7 @@ class Downloads:
         """Begin downloading (or join the download already running). Doesn't wait."""
         task = self._inflight.get(track.id)
         if task is None:
-            task = asyncio.create_task(self._episode(track) if track.id.startswith("pod:") else asyncio.to_thread(self._download_blocking, track))
+            task = asyncio.create_task(self._episode(track) if track.id.startswith("pod:") else self._plugin(track) if track.id.startswith("plug:") else asyncio.to_thread(self._download_blocking, track))
             self._inflight[track.id] = task
 
             def done(t: asyncio.Task, tid: str = track.id) -> None:
@@ -126,6 +126,14 @@ class Downloads:
         try:
             path = await self.podcasts().download(track.id, self.folder, lambda x: self.active.__setitem__(track.id, x))
         except PodcastError as e:
+            raise DownloadError(str(e)) from e
+        return str(path), path.stat().st_size
+
+    async def _plugin(self, track: Track) -> tuple[str, int]:
+        from .plugins import PluginError
+        try:
+            path = await self.plugins().download(track.id, self.folder)
+        except PluginError as e:
             raise DownloadError(str(e)) from e
         return str(path), path.stat().st_size
 

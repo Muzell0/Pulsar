@@ -834,3 +834,8 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .dj-voice select { max-width: 220px; margin-left: 8px; }
 #claude-body h3, #push-body h3 { margin: 20px 0 6px; font-weight: 700; color: var(--star); }
 #push-body .switch { display: flex; width: fit-content; margin: 10px 0; }
+
+/* ---- plugins (plugins.js) ---- */
+.plugin-tools { display: flex; gap: 8px; flex: none; }
+.plugin-row .switch { flex: 1; min-width: 0; } .plugin-row .switch small[role="alert"] { color: var(--star); overflow-wrap: anywhere; }
+#plugins-body > .settings-row { margin: 14px 0; }

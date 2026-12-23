@@ -2,6 +2,9 @@
 
 **Download:** [Pulsar-Setup.exe](https://github.com/Muzell0/Pulsar/releases/download/latest/Pulsar-Setup.exe) (installer) · **What's new:** Settings > Version history
 
+**Mac and Linux:** paste this in a terminal. It makes a Pulsar app you can click, and it updates itself.
+`curl -fsSL https://raw.githubusercontent.com/Muzell0/Pulsar/main/install.sh | sh`
+
 One music app instead of five: YouTube Music, YouTube videos, SoundCloud, your Spotify library and
 your own music files, with offline downloads. It runs as a Windows app, as an app on your phone's home
 screen, and Stella can control it by voice. Every device shares one queue, and you can move the music
@@ -224,6 +227,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **DJ** on Home: a few songs at a time from your own history (on repeat, a season you left behind, forgotten likes, this time of day, new songs near your favorites), and a voice that says why. It's worked out on your PC, and the voice is the device's own.
 - **Let Claude control it** (Settings > Apps and devices > Claude): any Claude chat can search, play, make playlists and read your stats. Off until you turn it on. Claude Code on the same PC works right away; Claude on the web or phone needs one secret address opened through Tailscale Funnel, and only that address. It can't delete anything.
 - **A panel for other apps**: `panel.html` shows what's playing with the buttons, at any size, for Mission Control, a dashboard or OBS. On the same PC: `http://127.0.0.1:8765/panel.html?bg=101018&accent=8fd3ff`.
+- **Plugins** (Settings > Apps and devices > Plugins): small add-ons for a new place to find songs or a new page.
+  Off until you turn one on, on the PC. [examples/plugins](examples/plugins) has two and shows how to write one.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.
@@ -381,10 +386,19 @@ Stella can say out loud.
 ## Developing
 - `run-app.bat` runs the desktop app from the folder you're editing; `run.bat` runs it in your browser.
   On macOS/Linux, `./run.sh`.
+- **Mac and Linux:** `install.sh` is a git clone with its own Python environment, like `install.bat`. A Mac uses its
+  own WebKit; Linux uses WebKitGTK, or a browser window without it. Shortcuts everywhere, quiet for calls, taskbar
+  buttons and lyrics on the taskbar are Windows only. `desktop.yml` installs it on both and plays a song.
 - **Build the setup:** `powershell -ExecutionPolicy Bypass -File installer\build.ps1` (needs
   [Inno Setup 6](https://jrsoftware.org/isinfo.php)). It makes its own Python environment
   (`.build-venv`), builds Pulsar.exe with PyInstaller, and puts `Pulsar-Setup.exe` in `dist\`.
   `build.bat` builds just `dist\Pulsar\Pulsar.exe`.
+- **Signing the installer:** without a signature Windows shows "Windows protected your PC" the first time. The
+  workflow signs `Pulsar.exe` and the setup once the repo has an
+  [Azure Artifact Signing](https://azure.microsoft.com/en-us/products/artifact-signing) account (paid monthly, and
+  Microsoft checks who you are): variables `SIGN_ENDPOINT`, `SIGN_ACCOUNT` and `SIGN_PROFILE`, and secrets
+  `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` of an app with the "Artifact Signing Certificate
+  Profile Signer" role.
 - `install.bat` is the old way in: a git clone that updates with `git pull`. It still works and is
   handy for testing a branch.
 - Tests: `pip install -r requirements-test.txt`, then `python -m pytest` (no internet needed).

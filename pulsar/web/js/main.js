@@ -38,6 +38,7 @@ import "./window.js";
 import * as around from "./around.js";
 import * as phone from "./phone.js";
 import * as assist from "./assist.js";
+import * as plugins from "./plugins.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
@@ -1055,6 +1056,7 @@ async function start() {
   route();
   people.load();
   pc.init();
+  plugins.init({ play });
   phone.init({ play, tokenQuery: () => (getToken() ? `?token=${encodeURIComponent(getToken())}` : "") });
   speakers.init({ engine, state: () => state, mine: () => isOutput() && !state?.external, redraw: connect.redraw });
   tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });

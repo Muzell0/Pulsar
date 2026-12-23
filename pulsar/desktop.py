@@ -2,8 +2,8 @@
 
     python -m pulsar.desktop        (or Pulsar.exe once built with build.bat)
 
-- The window uses the system's web engine (Edge WebView2 on Windows), so there's
-  no browser and no bundled copy of Chrome.
+- The window uses the system's web engine (Edge WebView2 on Windows, WebKit on a Mac and on Linux),
+  so there's no browser and no bundled copy of Chrome. A Linux without WebKitGTK gets a browser window.
 - Closing the window hides it to the tray and the music keeps playing. Quit from
   the tray menu.
 - Your phone and Stella keep working while the app is open, same as before.
@@ -78,13 +78,95 @@ def _dpi_aware() -> None:
         log.debug("Couldn't turn on per-monitor DPI: %s", e)
 
 
+def own_window() -> bool:
+    """Can Pulsar open a window here? On Linux that takes WebKitGTK, which comes from the system."""
+    if not sys.platform.startswith("linux"):
+        return True
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("WebKit2", "4.1")
+        except ValueError:
+            gi.require_version("WebKit2", "4.0")
+        from gi.repository import Gtk, WebKit2  # noqa: F401
+        return bool(Gtk.init_check()[0])
+    except Exception as e:
+        log.info("No window of its own here: %s", e)
+        return False
+
+
+def _browser_window(url: str) -> None:
+    """A browser window without tabs when there's a browser that can, otherwise a normal tab."""
+    import shutil
+    import subprocess
+    import webbrowser
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"):
+        if exe := shutil.which(name):
+            subprocess.Popen([exe, f"--app={url}", "--class=Pulsar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return
+    webbrowser.open(url)
+
+
+def _in_browser(settings, local: str) -> None:
+    """Pulsar with its page in the browser: it keeps going when the page is closed, until Quit Pulsar."""
+    url = f"{local}/?device=This%20PC#/home"
+    if _already_running(local):
+        return _browser_window(url)
+    from .app import create_app
+    app = create_app(settings)
+    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", timeout_graceful_shutdown=2))  # open pages don't hold it up
+
+    def restart():
+        relaunch("pulsar.desktop")
+        server.should_exit = True
+
+    app.state.updater.restart = restart
+    app.state.quit = lambda: setattr(server, "should_exit", True)
+    if not os.environ.get("PULSAR_RELAUNCHED"):  # after an update its page is still open
+        threading.Timer(1.5, _browser_window, (url,)).start()
+    server.run()
+
+
+def _mac_manners(window, quitting: threading.Event) -> None:
+    """What a Mac app does: its own name and icon in the Dock, Cmd+Q quits, and clicking the Dock icon brings the window back."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import AppKit
+        import objc
+        from webview.platforms.cocoa import BrowserView
+
+        info = AppKit.NSBundle.mainBundle().infoDictionary()
+        info["CFBundleName"] = "Pulsar"
+        if icon := AppKit.NSImage.alloc().initWithContentsOfFile_(str(_asset("icons", "icon-512.png"))):
+            AppKit.NSApplication.sharedApplication().setApplicationIconImage_(icon)
+
+        def applicationShouldTerminate_(self, app):
+            quitting.set()
+            return 1  # NSTerminateNow
+
+        def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+            window.show()
+            return True
+
+        objc.classAddMethods(BrowserView.AppDelegate, [applicationShouldTerminate_, applicationShouldHandleReopen_hasVisibleWindows_])
+    except Exception as e:
+        log.warning("Mac window manners: %s", e)
+
+
 def main() -> None:
     _dpi_aware()
-    import webview  # pywebview
 
     moved = move_old_install()  # first run of the installed app after an install.bat copy
     settings = load_settings()
     setup_logging(settings.data_dir)
+    if "--quit" in sys.argv:
+        try:
+            httpx.post(f"http://127.0.0.1:{settings.port}/api/pc/quit", timeout=5)
+        except httpx.HTTPError:
+            pass  # it isn't running
+        return
     helpers.activate(settings.data_dir)  # a newer yt-dlp, before anything uses it
     from .app import create_app
     if moved:
@@ -95,10 +177,20 @@ def main() -> None:
     server = None
     wait_for_port(settings.host, settings.port)  # after an update restart, let the old copy exit
     app = None
+    if not own_window():
+        return _in_browser(settings, local)
+    import webview  # pywebview
     page = jumplist.page_from(sys.argv)
     if page and not _port_free(settings.host, settings.port):  # a playlist picked from the taskbar while Pulsar is open
         try:
             if httpx.post(f"{local}/api/pc/show", json={"page": page, "play": True}, timeout=5).json().get("shown"):
+                return
+        except Exception as e:
+            log.info("Couldn't reach the open Pulsar: %s", e)
+
+    if os.name != "nt" and app is None and _already_running(local):  # clicked again: bring the open one forward
+        try:
+            if httpx.post(f"{local}/api/pc/show", json={}, timeout=5).json().get("shown"):
                 return
         except Exception as e:
             log.info("Couldn't reach the open Pulsar: %s", e)
@@ -138,7 +230,8 @@ def main() -> None:
         window.hide()  # keep playing in the tray
         return False
 
-    window.events.closing += on_closing
+    if _has_tray():
+        window.events.closing += on_closing
     window.events.shown += lambda: _set_window_icon(window, pc.load(settings.data_dir).get("icon") or "")
     _own_titlebar(window, controls)
 
@@ -161,6 +254,17 @@ def main() -> None:
 
         app.state.updater.restart = restart
         app.state.open_signin = _signin_opener(webview)
+
+        def quit_app():
+            quitting.set()
+            if tray:
+                tray.stop()
+            app.state.desktop.close_all()
+            window.destroy()
+
+        app.state.quit = quit_app
+
+    _mac_manners(window, quitting)
 
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
@@ -485,10 +589,9 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
     try:
         import pystray
         from PIL import Image
-    except Exception as e:
+    except Exception as e:  # not installed, or a Linux desktop without a place for one
         log.info("No tray icon (%s); closing the window will quit Pulsar.", e)
         return None
-
 
     store = PeerStore(data_dir) if data_dir else None
     peer = lambda: store.load() if store else None  # noqa: E731
@@ -546,7 +649,11 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
         pystray.MenuItem("Quit Pulsar", quit_app),
     )
     icon = pystray.Icon("Pulsar", Image.open(_asset("icons", "tray.png")), f"Pulsar {__version__}", menu)
-    icon.run_detached()
+    try:
+        icon.run_detached()
+    except Exception as e:
+        log.warning("No tray icon: %s", e)
+        return None
     return icon
 
 

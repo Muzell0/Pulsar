@@ -35,6 +35,7 @@ from .helpers import Helpers
 from .gigs import Gigs
 from .claude import Claude
 from .dj import DJ
+from .plugins import Plugins
 from .push import Push
 from .securelink import FrontDoor, SecureLink
 from .speakers import Speakers
@@ -55,7 +56,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -97,6 +98,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             app.state.db.add_history(t, player.played_from(t))
             app.state.places.started()
             app.state.scrobble.started(t)
+            app.state.plugins.song_started(t)
             app.state.friends.playing(t)
             if n := app.state.past.reached(t):
                 player._broadcast({"type": "milestone", "plays": n, "title": t.title})
@@ -198,6 +200,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         app.state.http = httpx.AsyncClient(
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
         )
+        app.state.plugins.start()
         background = []
         if scan_on_start:
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
@@ -244,6 +247,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.app = app
     app.state.claude = Claude(app.state, app.state.secure)
     app.state.dj = DJ(app.state)
+    app.state.plugins = Plugins(app.state, settings.data_dir)
+    downloads.plugins = lambda: app.state.plugins
     app.state.push = Push(settings.data_dir, lambda: app.state.http, lambda: getattr(app.state, "loop", None))
     app.state.lights = Lights(app.state)
     app.state.books = Books(lambda: app.state.db)
@@ -262,6 +267,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.health.waiting = lambda: app.state.helpers.waiting
     app.state.health.fallback = lambda: bool(getattr(yt, "download_mode", False))
     yt.health = app.state.health
+    app.state.quit = None  # and this: closes Pulsar
     app.state.desktop = None  # desktop.py fills this in: what the app's own window can do
     app.state.discord = Discord(lambda: {**player.snapshot(with_queue=False)})
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
@@ -335,6 +341,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(around_routes.router)
     app.include_router(phone_routes.router)
     app.include_router(helper_routes.router)
+    app.include_router(plugin_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

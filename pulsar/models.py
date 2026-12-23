@@ -5,13 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Source = Literal["youtube", "soundcloud", "local", "podcast"]
+Source = Literal["youtube", "soundcloud", "local", "podcast", "plugin"]
 
-PREFIXES = {"yt:": "youtube", "sc:": "soundcloud", "local:": "local", "pod:": "podcast"}
+PREFIXES = {"yt:": "youtube", "sc:": "soundcloud", "local:": "local", "pod:": "podcast", "plug:": "plugin"}
 
 
 class Track(BaseModel):
-    # "yt:<videoId>", "sc:<soundcloud id>", "local:<hash>" or "pod:<hash>" (an episode). Stable, so it can be
+    # "yt:<videoId>", "sc:<soundcloud id>", "local:<hash>", "pod:<hash>" (an episode) or "plug:<plugin>:<id>". Stable, so it can be
     # liked, queued, put in playlists and downloaded.
     id: str
     source: Source
