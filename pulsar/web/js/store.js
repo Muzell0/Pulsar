@@ -25,7 +25,7 @@ export function absorb(tracks) {
 }
 
 export const clean = (t) => {
-  const { liked: _l, downloaded: _d, blocked: _b, ...rest } = t;
+  const { liked: _l, downloaded: _d, blocked: _b, stars: _s, tags: _t, note: _n, noted_at: _a, ...rest } = t;
   return rest;
 };
 

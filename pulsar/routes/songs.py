@@ -5,13 +5,55 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..models import Track
-from ..songs import file_format, format_words
+from ..songs import clean_tag, file_format, format_words
+from .library import _decorate
 
 router = APIRouter(prefix="/api")
 
 
 def _st(request: Request):
     return request.app.state
+
+
+class TagsIn(BaseModel):
+    tracks: list[Track] = Field(min_length=1, max_length=10000)
+    add: list[str] = Field(default=[], max_length=50)
+    remove: list[str] = Field(default=[], max_length=50)
+
+
+class TagEdit(BaseModel):
+    name: str | None = Field(default=None, max_length=200)  # null: off every song
+
+
+@router.get("/marks")
+def marks(request: Request):
+    """Your tags, and how many songs have stars or a note."""
+    songs = _st(request).songs
+    return {"tags": songs.tags(), "rated": len(songs.rated()), "notes": len(songs.notes())}
+
+
+@router.get("/marks/{kind}")
+def marked(kind: str, request: Request, tag: str = ""):
+    songs = _st(request).songs
+    if kind not in ("tag", "rated", "notes"):
+        raise HTTPException(404)
+    return {"tracks": _decorate(request, songs.tagged(clean_tag(tag)) if kind == "tag" else songs.rated() if kind == "rated" else songs.notes())}
+
+
+@router.post("/tags")
+def tag_songs(body: TagsIn, request: Request):
+    songs = _st(request).songs
+    songs.tag(body.tracks, [t for t in map(clean_tag, body.add) if t], [clean_tag(t) for t in body.remove])
+    return {"tags": songs.tags()}
+
+
+@router.patch("/tags/{tag}")
+def edit_tag(tag: str, body: TagEdit, request: Request):
+    new = clean_tag(body.name) if body.name is not None else None
+    if new == "":
+        raise HTTPException(400, "A tag needs a name")
+    _st(request).songs.rename_tag(clean_tag(tag), new)
+    return {"tag": new}
 
 
 @router.get("/songs/{track_id}")

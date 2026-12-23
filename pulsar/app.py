@@ -26,7 +26,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, diagnostics as diagnostics_routes, discover, keep as keep_routes, library, lyrics as lyrics_routes, people as people_routes, platforms as platforms_routes, settings as settings_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -208,6 +208,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(api.router)
     app.include_router(library.router)
     app.include_router(songs_routes.router)
+    app.include_router(keep_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

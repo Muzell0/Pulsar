@@ -5,6 +5,7 @@
 import { post } from "./api.js";
 import { attempt, openMenu, plural, toast } from "./ui.js";
 import * as store from "./store.js";
+import { tagMany } from "./marks.js";
 
 let list = null;          // the TrackList they're in
 let picked = new Set();   // places in list.all, so sorting or searching the list keeps them
@@ -61,7 +62,7 @@ function draw() {
   const b = (id, icon, label) => `<button class="icon-btn" data-pick="${id}" aria-label="${label}" title="${label}"><svg><use href="#${icon}"/></svg></button>`;
   bar.innerHTML = `<b>${picked.size.toLocaleString()} selected</b>
     ${b("play", "i-play", "Play these")}${b("queue", "i-plus", "Add to queue")}${b("playlist", "i-library", "Add to playlist")}
-    ${b("like", "i-heart", "Save to Liked Songs")}${b("download", "i-down", "Download")}
+    ${b("like", "i-heart", "Save to Liked Songs")}${b("tag", "i-tag", "Add a tag")}${b("download", "i-down", "Download")}
     ${list.opts.onRemoveMany ? b("remove", "i-trash", "Remove from this playlist") : ""}${b("done", "i-x", "Clear selection")}`;
   bar.hidden = false;
 }
@@ -83,6 +84,7 @@ async function act(e) {
       return clear();
     }
     case "download": clear(); return store.download(all);
+    case "tag": { if (await tagMany(all)) clear(); return; }
     case "remove": clear(); return l.opts.onRemoveMany(places);
     default: return clear();
   }

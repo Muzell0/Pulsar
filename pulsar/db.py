@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from . import keep
 from .models import Track
 
 SCHEMA = """
@@ -272,6 +273,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
+            c.executescript(keep.SCHEMA)
             self._migrate(c)
             if shared:  # without its own, a table's name means the one in the attached database
                 for table in SHARED:
@@ -363,6 +365,10 @@ class Database:
                     c.execute(f"ALTER TABLE waveforms ADD COLUMN {col} REAL")
                 except sqlite3.OperationalError:
                     pass
+            try:
+                c.execute("ALTER TABLE playlists ADD COLUMN cover TEXT")  # one you picked: beats the app's own
+            except sqlite3.OperationalError:
+                pass
             c.execute("PRAGMA user_version = 9")
 
     @contextmanager
@@ -709,6 +715,7 @@ class Database:
 
     def delete_playlist(self, pid: str) -> bool:
         with self.conn() as c:
+            keep.bin_playlist(c, pid)
             c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{pid}",))
             gone = c.execute("DELETE FROM playlists WHERE id = ?", (pid,)).rowcount > 0
             if gone:
@@ -857,6 +864,7 @@ class Database:
         with self.conn() as c:
             if not c.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
                 raise KeyError("Playlist not found")
+            keep.remember(c, pid)
             start = c.execute("SELECT COALESCE(MAX(pos) + 1, 0) FROM playlist_items WHERE playlist_id = ?", (pid,)).fetchone()[0]
             now = time.time()
             c.executemany(
@@ -873,6 +881,7 @@ class Database:
         now = time.time()
         added = added or [(None, None)] * len(tracks)
         with self.conn() as c:
+            keep.remember(c, pid)
             before = {r["track_id"]: r["added_at"] for r in c.execute("SELECT track_id, added_at FROM playlist_items WHERE playlist_id = ?", (pid,))}
             c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
             c.executemany(
@@ -978,6 +987,7 @@ class Database:
             c.execute("DELETE FROM spotify_likes")
 
     def _rewrite_items(self, c: sqlite3.Connection, pid: str, rows: list) -> None:
+        keep.remember(c, pid)
         c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
         c.executemany(
             "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
@@ -1470,7 +1480,7 @@ def _playlist_row(r: sqlite3.Row) -> dict:
         "id": r["id"], "name": r["name"], "description": r["description"],
         "origin": r["origin"], "origin_url": r["origin_url"],
         "created_at": r["created_at"], "updated_at": r["updated_at"], "made_at": r["made_at"],
-        "image": r["image"], "owner": r["owner"], "folder_id": r["folder_id"], "lib_pos": r["lib_pos"],
+        "image": r["cover"] or r["image"], "cover": r["cover"], "owner": r["owner"], "folder_id": r["folder_id"], "lib_pos": r["lib_pos"],
         "collaborative": bool(r["collaborative"]), "folder_manual": bool(r["folder_manual"]),
     }
 

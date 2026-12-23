@@ -137,7 +137,7 @@ def timeline(request: Request):
 
     db, years = _st(request).db, {}
     year = lambda at: datetime.fromtimestamp(at).year  # noqa: E731
-    slot = lambda y: years.setdefault(y, {"songs": 0, "artists": Counter(), "apps": Counter(), "first": [], "playlists": []})  # noqa: E731
+    slot = lambda y: years.setdefault(y, {"songs": 0, "artists": Counter(), "apps": Counter(), "first": [], "playlists": [], "notes": []})  # noqa: E731
     for s in db.timeline():
         y, t = slot(year(s["at"])), json.loads(s["track"])
         y["songs"] += 1
@@ -151,6 +151,8 @@ def timeline(request: Request):
         if at and not (p["origin"] == "spotify-sync" and p["owner"] and not p["collaborative"]):
             slot(year(at))["playlists"].append({**{k: p[k] for k in ("id", "name", "image", "covers", "count")},
                                                "at": at, "kind": kind, "platform": platform_of(p["origin"])})
-    return {"years": [{"year": y, "songs": v["songs"], "artists": v["artists"].most_common(3), "apps": dict(v["apps"]),
+    for n in _st(request).songs.notes():
+        slot(year(n["noted_at"]))["notes"].append(n)
+    return {"years": [{"year": y, "notes": _decorate(request, v["notes"]), "songs": v["songs"], "artists": v["artists"].most_common(3), "apps": dict(v["apps"]),
                        "first": _decorate(request, v["first"]), "playlists": sorted(v["playlists"], key=lambda p: p["at"])}
                       for y, v in sorted(years.items(), reverse=True)]}

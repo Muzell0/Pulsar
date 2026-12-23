@@ -1,5 +1,7 @@
 // Talking to the Pulsar server: JSON calls, the live event stream, auth.
 
+import { tidyIn, tidyOut } from "./titles.js";
+
 const TOKEN_KEY = "pulsar.token";
 const CLIENT_KEY = "pulsar.client";
 const NAME_KEY = "pulsar.deviceName";
@@ -65,7 +67,7 @@ export async function api(path, { method = "GET", body, form } = {}) {
   const token = getToken();
   if (token) headers["X-Pulsar-Token"] = token;
   if (!form && method !== "GET") headers["Content-Type"] = "application/json";
-  const payload = form ?? (body === undefined ? undefined : JSON.stringify(body));
+  const payload = form ?? (body === undefined ? undefined : JSON.stringify(body, tidyOut));
   const res = await fetch(path, { method, headers, body: payload });
   if (res.status === 401) {
     window.dispatchEvent(new Event("pulsar:locked"));
@@ -76,7 +78,7 @@ export async function api(path, { method = "GET", body, form } = {}) {
     const detail = typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
     throw new ApiError(detail);
   }
-  return data;
+  return tidyIn(data);
 }
 
 export const post = (path, body) => api(path, { method: "POST", body });
@@ -94,7 +96,7 @@ export function connectEvents(onMessage, onStatus) {
   const t = getToken();
   if (t) params.set("token", t);
   const es = new EventSource(`/api/events?${params}`);
-  es.onmessage = (e) => onMessage(JSON.parse(e.data));
+  es.onmessage = (e) => onMessage(tidyIn(JSON.parse(e.data)));
   es.onopen = () => onStatus?.(true);
   es.onerror = () => onStatus?.(false);
   return es;

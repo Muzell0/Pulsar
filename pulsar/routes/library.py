@@ -30,12 +30,13 @@ def _st(request: Request):
 
 def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     st = _st(request)
-    saved = st.db.downloaded_ids()
+    saved, marks = st.db.downloaded_ids(), st.songs.all()
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
+        d.update(marks.get(d["id"], {}))
         if why := st.people.blocked(d):
             d["blocked"] = why
         out.append(d)
@@ -108,6 +109,8 @@ def summary(request: Request):
         "offline": _st(request).offline.status(),
         "local": db.local_count(),
         "artists": db.followed_artists(),
+        "tags": _st(request).songs.tags(),
+        "marked": len(_st(request).songs.all()),
     }
 
 
@@ -127,11 +130,11 @@ class PlaylistFolderIn(BaseModel):
     folder_id: str | None = None
 
 
-PIN_ITEM = re.compile(r"(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+)")
+PIN_ITEM = re.compile(r"(liked|downloads|local|saved|marks|playlist:[\w-]+|folder:[\w-]+)")
 
 
 class LibraryItemIn(BaseModel):
-    item: str = Field(pattern=r"^(liked|downloads|local|saved|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
+    item: str = Field(pattern=r"^(liked|downloads|local|saved|marks|playlist:[\w-]+|folder:[\w-]+|artist:[\w-]+)$")
     pinned: bool = True
 
 

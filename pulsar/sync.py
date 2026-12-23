@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
+from . import keep
 from .db import Database
 from .themes import ThemeStore
 
@@ -160,6 +161,8 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
             if mine and mine["updated_at"] >= p.get("updated_at", 0):
                 continue
             folder = p.get("folder_id") if p.get("folder_id") in local_folders else None
+            if mine:
+                keep.remember(c, pid)
             fields = (p.get("name") or "Playlist", p.get("description") or "", p.get("origin") or "pulsar", p.get("origin_url"),
                       p.get("image"), p.get("owner"), folder, int(bool(p.get("collaborative"))), p.get("updated_at") or now)
             if mine:
@@ -184,6 +187,7 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
             elif kind == "playlist":
                 r = c.execute("SELECT updated_at FROM playlists WHERE id = ?", (iid,)).fetchone()
                 if r and r["updated_at"] <= at:
+                    keep.bin_playlist(c, iid)
                     c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{iid}",))
                     c.execute("DELETE FROM playlists WHERE id = ?", (iid,))
                     ch.playlists_removed += 1

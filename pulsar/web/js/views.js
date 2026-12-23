@@ -10,6 +10,8 @@ import { tintOf } from "./tint.js";
 import { enableSwipe, SWIPES } from "./swipe.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
+import * as marks from "./marks.js";
+import { cleaning, setCleaning } from "./titles.js";
 import * as store from "./store.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
@@ -45,6 +47,11 @@ export function init(context) {
   store.onChange((what) => {
     if (what === "likes" || what === "downloads") mounted.forEach((m) => m.refresh());
     if (what === "library") lib.redrawAll();
+    if (what.marks) mounted.forEach((m) => {
+      const hit = (m.all ?? []).filter((t) => t.id === what.marks);
+      hit.forEach((t) => Object.assign(t, what));
+      if (hit.length) m.render();
+    });
   });
 }
 
@@ -120,7 +127,7 @@ class TrackList {
     }
     this.el.innerHTML = trackRowsHTML(this.tracks, {
       currentId: ctx.currentId(), liked: store.liked, saved: store.saved, draggable: !!this.opts.onMove && this.plain !== false,
-      added: !!this.opts.added, addedBy: this.opts.addedBy ?? null,
+      added: !!this.opts.added, addedBy: this.opts.addedBy ?? null, notes: !!this.opts.notes,
     });
     this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
     this.el.classList.toggle("cols-added-by", !!this.opts.added && !!this.opts.addedBy);
@@ -202,7 +209,7 @@ function listToolsHTML() {
 
 // Wires the box and button to a TrackList. `key` remembers the sort for this page;
 // `sorts` is which of SORTS make sense here, the first being the list's own order.
-function wireListTools(root, list, key, { sorts = ["custom", "title", "artist", "album", "duration"], customName } = {}) {
+function wireListTools(root, list, key, { sorts = ["custom", "title", "artist", "album", "duration", "stars"], customName } = {}) {
   const box = root.querySelector(".list-find");
   const btn = root.querySelector(".list-sort");
   if (!box || !btn) return;
@@ -219,7 +226,7 @@ function wireListTools(root, list, key, { sorts = ["custom", "title", "artist", 
   btn.addEventListener("click", () => openMenu(btn, [
     { label: "Sort by" },
     ...sorts.map((k) => ({ text: names[k], checked: st.sort === k, run: () => {
-      st.desc = st.sort === k ? !st.desc : k === "added"; // same choice again flips it; newest first for dates
+      st.desc = st.sort === k ? !st.desc : k === "added" || k === "stars"; // same choice again flips it; newest first for dates
       st.sort = k;
       try { localStorage.setItem(`pulsar.sort.${key}`, JSON.stringify({ sort: st.sort, desc: st.desc })); } catch {}
       apply();
@@ -636,7 +643,7 @@ const PAGES = {
     main.innerHTML = heroHTML({ kind: "Playlist", title: "Liked Songs", coverHtml: coverHTML(null, { kind: "liked" }), meta: `${plural(tracks.length, "song")}${totalTime(tracks) ? `, ${totalTime(tracks)}` : ""}`, tint: "#5b3cc4" })
       + actionsHTML({ more: true, tools: true, keep: "liked" }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
-    wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Recently added" });
+    wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration", "stars"], customName: "Recently added" });
     wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text)).concat(eqRow("#/liked"))) });
   },
 
@@ -758,7 +765,7 @@ const PAGES = {
         },
         onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
       });
-      wireListTools(main, list, `playlist.${id}`, { sorts: ["custom", "title", "artist", "album", ...(cols.added ? ["added"] : []), "duration"] });
+      wireListTools(main, list, `playlist.${id}`, { sorts: ["custom", "title", "artist", "album", ...(cols.added ? ["added"] : []), "duration", "stars"] });
     }
     if (!synced && p.tracks.length) suggestFor(main, id, list, alive);
     const describe = async () => {
@@ -771,6 +778,8 @@ const PAGES = {
     };
     if (!synced) $(".hero h1", main).addEventListener("click", rename);
     const queueAll = { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) };
+    const cover = { text: "Change the cover", icon: "i-paint", run: () => marks.pickCover(p, reload) };
+    const older = { text: "How it changed over time", icon: "i-clock", run: () => marks.showHistory(p, reload) };
     const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
     const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
     wireActions(main, () => list?.tracks ?? p.tracks, {
@@ -783,6 +792,8 @@ const PAGES = {
           const r = await attempt(() => post("/api/playlists", { name: `${p.name} (copy)`, tracks: p.tracks.map(store.clean) }));
           if (r) { await store.refreshLibrary(); location.hash = `#/playlist/${r.id}`; toast("Made an editable copy"); }
         } },
+        cover,
+        older,
         queueAll,
         ...platforms.copyRows(p),
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
@@ -793,16 +804,18 @@ const PAGES = {
         { sep: true },
         { text: "Rename", run: rename },
         { text: p.description ? "Edit description" : "Add a description", run: describe },
+        cover,
+        older,
         queueAll,
         { sep: true },
         ...platforms.copyRows(p),
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
-          if (!await confirmBox(`Delete ${p.name}?`, offline.isOn(`playlist:${id}`) ? "This removes the playlist from Pulsar, and the songs it kept downloaded on this PC." : "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
+          if (!await confirmBox(`Delete ${p.name}?`, offline.isOn(`playlist:${id}`) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded.")) return;
           await attempt(() => api(`/api/playlists/${id}`, { method: "DELETE" }));
           await store.refreshLibrary();
           location.hash = "#/library";
-          toast(`Deleted ${p.name}`);
+          marks.deleted(id, p.name, () => { location.hash = `#/playlist/${id}`; });
         } },
       ]),
     });
@@ -886,6 +899,8 @@ const PAGES = {
   },
 
   timeline: (main, _, alive) => platforms.timeline(main, alive, ctx),
+  tags: (main, arg, alive) => marks.page(main, arg, alive, { ctx, list: (el, tracks, opts) => new TrackList(el, tracks, opts) }),
+  trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
 
   async import(main, _, alive) {
     main.innerHTML = `<div class="page">
@@ -1020,6 +1035,8 @@ PAGES.settings = async function settings(main, arg, alive) {
         ${[["open", "Open every time"], ["remember", "How I left them"], ["closed", "Closed until I open one"]].map(([k, label]) =>
           `<button class="chip" data-subfolders="${k}" aria-pressed="${lib.subMode() === k}">${label}</button>`).join("")}
       </div>
+      <label class="switch" style="margin-top:18px"><input type="checkbox" id="set-titles" ${cleaning() ? "checked" : ""}>Clean up song names</label>
+      <p class="setting-sub">Leaves out YouTube's "(Official Video) [4K]" and the like. Dates, under About this song, still shows the whole name.</p>
     </section>
     ${playbackHTML(ctx.crossfade(), ctx.normalize(), ctx.autoplay(), ctx.skipSilence())}
     ${touch.settingsHTML(Object.fromEntries(touch.SWIPE_CHOICES.map((k) => [k, SWIPES[k].label || "Nothing"])))}
@@ -1161,6 +1178,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   $("#set-share")?.addEventListener("change", (e) => save({ share: e.target.checked }, "Saved"));
   $$("[data-w]", main).forEach((b) => b.addEventListener("click", () => save({ whisper_model: b.dataset.w }, b.dataset.w === "off" ? "Whisper lyrics are off" : "Whisper lyrics are on")));
   renderUpdates(st.editable, alive, false, st.auto_update);
+  $("#set-titles", main).addEventListener("change", (e) => { setCleaning(e.target.checked); location.reload(); });
   $$("[data-subfolders]", main).forEach((b) => b.addEventListener("click", () => {
     lib.setSubMode(b.dataset.subfolders);
     $$("[data-subfolders]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));

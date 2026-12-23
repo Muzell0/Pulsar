@@ -59,6 +59,14 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Several songs at once:** <kbd>Ctrl</kbd> or <kbd>Shift</kbd> + click (or **Select songs** in a song's
     menu on a phone), then play, queue, like, download, or add or remove them together.
   - Adding a song a playlist already has asks first, and playlists can have a description.
+  - **Tags, stars and notes:** in a song's ••• menu. Half stars, your own tags, and a note that shows on
+    your timeline. **Tags and stars** in Your Library has them all.
+  - **Covers:** upload a picture, use a song's cover, or colors with the playlist's name on them.
+  - **How it changed over time:** every day a playlist changed, what changed, and a button to bring that
+    day back or save it as a new playlist.
+  - **Trash:** deleted playlists wait 30 days (**Create**, then **Trash**).
+  - **Clean song names:** YouTube's "(Official Video) [4K]" is left out. The full name is still there
+    under **Dates**, and Settings turns this off.
   - **Artists you follow:** press **Follow** on an artist page. Pulsar checks every few hours for new
     albums and singles and lights up the bell at the top (**What's new**).
 - **Playing**

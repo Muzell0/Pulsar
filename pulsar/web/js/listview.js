@@ -8,6 +8,7 @@ export const SORTS = {
   album: "Album",
   added: "Date added",
   duration: "Duration",
+  stars: "Stars",
 };
 
 // "Beyoncé" finds "beyonce", case and accents don't matter.
@@ -16,7 +17,7 @@ export function fold(s) {
 }
 
 function haystack(t) {
-  return fold([t.title, ...(t.artists ?? []), t.album].filter(Boolean).join(" "));
+  return fold([t.title, t.full_title, ...(t.artists ?? []), t.album, ...(t.tags ?? []), t.note].filter(Boolean).join(" "));
 }
 
 /** Does song `t` match the words typed in `q`? Every word has to show up somewhere. */
@@ -34,6 +35,7 @@ const KEYS = {
   album: (t) => text(t.album),
   added: (t) => t.added_at ?? 0,
   duration: (t) => t.duration ?? 0,
+  stars: (t) => t.stars ?? 0,
 };
 
 /**

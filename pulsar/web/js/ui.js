@@ -203,6 +203,7 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   const r = round ? " round" : "";
   if (kind === "liked") return `<div class="cover liked ${cls}"><svg><use href="#i-heart"/></svg></div>`;
   if (kind === "saved") return `<div class="cover saved ${cls}"><svg><use href="#i-down"/></svg></div>`;
+  if (kind === "marks") return `<div class="cover marks ${cls}"><svg><use href="#i-star"/></svg></div>`;
   if (kind === "local") return `<div class="cover local ${cls}"><svg><use href="#i-folder"/></svg></div>`;
   if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(art(u))}" alt="" loading="lazy">`).join("")}</div>`;
   if (list.length) return `<div class="cover${r} ${cls}"><img src="${esc(art(list[0]))}" alt="" loading="lazy"></div>`;
@@ -219,7 +220,10 @@ export function addedDate(ts) {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, draggable = false, added = false, addedBy = null } = {}) {
+/** Five stars, half of one filled when it's 3.5. */
+export const starsHTML = (n) => `<span class="stars" style="--n:${n}" role="img" aria-label="${n} of 5 stars">★★★★★</span>`;
+
+export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, notes = false, draggable = false, added = false, addedBy = null } = {}) {
   // addedBy: null to hide the column, else a function turning a Spotify user id into a name
   const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
   const rows = tracks.map((t, i) => {
@@ -232,7 +236,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
     return `<div class="row${t.id === currentId ? " is-current" : ""}${t.blocked ? " is-blocked" : ""}"${t.blocked ? ` title="${esc(t.blocked)}"` : ""} data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
       <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<i class="eq" aria-hidden="true"><b></b><b></b><b></b></i><svg class="play-glyph"><use href="#i-play"/></svg></span>
-      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}${t.explicit ? `<i class="explicit" role="img" aria-label="Explicit" title="Explicit">E</i>` : ""}<span>${artistLine}</span>${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div></div></div>
+      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}${t.explicit ? `<i class="explicit" role="img" aria-label="Explicit" title="Explicit">E</i>` : ""}<span>${artistLine}</span>${t.stars ? starsHTML(t.stars) : ""}${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div>${notes && t.note ? `<div class="r-note">${esc(t.note)}</div>` : ""}</div></div>
       <div class="r-album">${album}</div>
       ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
       <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>

@@ -4,6 +4,7 @@ It belongs to the song's id, so it's there wherever the song is: any playlist, s
 """
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -11,6 +12,10 @@ from .models import Track
 
 FIELDS = {"start": "start_at", "end": "end_at", "stars": "stars", "note": "note"}
 CODECS = {"mp4a": "AAC", "aac": "AAC", "opus": "Opus", "mp3": "MP3", "flac": "FLAC", "alac": "ALAC", "vorbis": "Vorbis"}
+
+
+def clean_tag(tag: str) -> str:
+    return " ".join(tag.replace("#", " ").split()).lower()[:40]
 
 
 class Songs:
@@ -33,7 +38,51 @@ class Songs:
         w = self.db().waveform(track_id)
         return tuple(v or None for v in w["edges"]) if w and w["edges"] else None
 
+    def all(self) -> dict[str, dict]:
+        """{id: {"stars", "tags"}} for every song that has any: what a list shows next to its songs."""
+        out: dict[str, dict] = {}
+        with self.db().conn() as c:
+            for r in c.execute("SELECT track_id, stars FROM song_extras WHERE stars IS NOT NULL"):
+                out[r["track_id"]] = {"stars": r["stars"]}
+            for r in c.execute("SELECT track_id, tag FROM song_tags ORDER BY tag"):
+                out.setdefault(r["track_id"], {}).setdefault("tags", []).append(r["tag"])
+        return out
+
+    def tags(self) -> list[dict]:
+        with self.db().conn() as c:
+            return [dict(r) for r in c.execute("SELECT tag, COUNT(*) AS count FROM song_tags GROUP BY tag ORDER BY count DESC, tag")]
+
+    def tagged(self, tag: str) -> list[dict]:
+        with self.db().conn() as c:
+            return [{**json.loads(r["track"]), "added_at": r["added_at"]} for r in
+                    c.execute("SELECT track, added_at FROM song_tags WHERE tag = ? ORDER BY added_at DESC", (tag,))]
+
+    def rated(self) -> list[dict]:
+        with self.db().conn() as c:
+            return [json.loads(r["track"]) for r in
+                    c.execute("SELECT track FROM song_extras WHERE stars IS NOT NULL ORDER BY stars DESC, updated_at DESC")]
+
+    def notes(self) -> list[dict]:
+        with self.db().conn() as c:
+            return [{**json.loads(r["track"]), "note": r["note"], "noted_at": r["noted_at"]} for r in
+                    c.execute("SELECT track, note, noted_at FROM song_extras WHERE note IS NOT NULL ORDER BY noted_at DESC")]
+
     # ---- changing ----
+    def tag(self, tracks: list[Track], add: list[str] = (), remove: list[str] = ()) -> None:
+        with self.db().conn() as c:
+            for t in tracks:
+                c.executemany("INSERT OR IGNORE INTO song_tags (tag, track_id, track, added_at) VALUES (?, ?, ?, ?)",
+                              [(tag, t.id, t.model_dump_json(), time.time()) for tag in add])
+                c.executemany("DELETE FROM song_tags WHERE tag = ? AND track_id = ?", [(tag, t.id) for tag in remove])
+
+    def rename_tag(self, old: str, new: str | None) -> None:
+        """None takes the tag off every song."""
+        with self.db().conn() as c:
+            if new:
+                c.execute("UPDATE OR IGNORE song_tags SET tag = ? WHERE tag = ?", (new, old))
+            if new != old:
+                c.execute("DELETE FROM song_tags WHERE tag = ?", (old,))
+
     def set(self, track: Track, changes: dict) -> dict:
         """changes: any of start, end, stars and note. None takes one away."""
         now = time.time()
