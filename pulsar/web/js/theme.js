@@ -161,6 +161,7 @@ export function look() {
 export function setLook(patch) {
   write(LOOK_KEY, { ...look(), ...patch });
   applyTheme();
+  globalThis.dispatchEvent?.(new Event("pulsar:theme"));
 }
 export const resetLook = () => setLook(PLAIN);
 export const useFinish = (f) => setLook({ ...FINISH, accent: "", ...f.look });

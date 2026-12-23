@@ -191,6 +191,46 @@ CREATE TABLE IF NOT EXISTS resume_points (
     updated_at REAL NOT NULL
 );
 
+-- Concerts near you by artists you like (concerts.py)
+CREATE TABLE IF NOT EXISTS concerts (
+    id       TEXT PRIMARY KEY,
+    artist   TEXT NOT NULL,
+    day      TEXT NOT NULL,           -- YYYY-MM-DD, where the show is
+    data     TEXT NOT NULL,           -- JSON: name, time, venue, city, url
+    found_at REAL NOT NULL,
+    seen     INTEGER NOT NULL DEFAULT 0
+);
+
+-- Friends (friends.py). The id is their public key.
+CREATE TABLE IF NOT EXISTS friends (
+    id       TEXT PRIMARY KEY,
+    name     TEXT NOT NULL,
+    state    TEXT NOT NULL,           -- asked (by you) | wants (to be yours) | friend | no
+    inbox    TEXT,                    -- where to ask them, until they say yes
+    feed_key TEXT,                    -- opens what they share with friends
+    feed     TEXT,                    -- the last of it, JSON
+    feed_at  REAL,
+    added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id        TEXT PRIMARY KEY,
+    friend_id TEXT NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+    mine      INTEGER NOT NULL,
+    text      TEXT NOT NULL DEFAULT '',
+    track     TEXT,                   -- JSON Track
+    at        REAL NOT NULL,
+    state     TEXT NOT NULL DEFAULT 'new'  -- mine: sending | sent | delivered | failed. Theirs: new | read
+);
+CREATE INDEX IF NOT EXISTS idx_messages ON messages(friend_id, at);
+-- What friends haven't confirmed yet: sent again until they do.
+CREATE TABLE IF NOT EXISTS outbox (
+    id        TEXT PRIMARY KEY,
+    friend_id TEXT NOT NULL,
+    body      TEXT NOT NULL,
+    first_at  REAL NOT NULL,
+    next_at   REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
     rowid     INTEGER PRIMARY KEY AUTOINCREMENT,
     id        TEXT NOT NULL,
@@ -200,14 +240,24 @@ CREATE TABLE IF NOT EXISTS history (
 """
 
 
+# These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
+SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms")
+
+
 class Database:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, shared: Path | None = None):
+        """shared: another Pulsar database to use for the SHARED tables (a second profile)."""
         self.path = path
+        self.shared: Path | None = None
         self._liked_cache: tuple[set[str], set[str]] | None = None
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
             self._migrate(c)
+            if shared:  # without its own, a table's name means the one in the attached database
+                for table in SHARED:
+                    c.execute(f"DROP TABLE IF EXISTS {table}")
+        self.shared = shared
 
     def _migrate(self, c: sqlite3.Connection) -> None:
         version = c.execute("PRAGMA user_version").fetchone()[0]
@@ -279,13 +329,23 @@ class Database:
             except sqlite3.OperationalError:
                 pass
             c.execute("PRAGMA user_version = 7")
+        if version < 8:
+            # 0.17: when a playlist was made in the app it came from, and which songs an import has seen.
+            try:
+                c.execute("ALTER TABLE playlists ADD COLUMN made_at REAL")
+            except sqlite3.OperationalError:
+                pass
+            c.execute("CREATE TABLE IF NOT EXISTS import_seen (url TEXT PRIMARY KEY, ids TEXT NOT NULL)")
+            c.execute("PRAGMA user_version = 8")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
         c = sqlite3.connect(self.path, timeout=10)
         c.row_factory = sqlite3.Row
-        c.execute("PRAGMA foreign_keys = ON")
         try:
+            c.execute("PRAGMA foreign_keys = ON")
+            if self.shared:
+                c.execute("ATTACH DATABASE ? AS shared", (str(self.shared),))
             yield c
             c.commit()
         finally:
@@ -350,6 +410,47 @@ class Database:
             )
             c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (track.id,))
         self._liked_cache = None
+
+    def liked_since(self, track_id: str, at: float) -> None:
+        """The same like from another app: the earliest date is when you really found the song."""
+        with self.conn() as c:
+            c.execute("UPDATE likes SET liked_at = ? WHERE id = ? AND liked_at > ?", (at, track_id, at))
+
+    def import_seen(self, url: str) -> set[str] | None:
+        """Songs already offered by this imported playlist; None: never imported."""
+        with self.conn() as c:
+            r = c.execute("SELECT ids FROM import_seen WHERE url = ?", (url,)).fetchone()
+        return set(json.loads(r["ids"])) if r else None
+
+    def save_import_seen(self, url: str, ids: list[str]) -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO import_seen (url, ids) VALUES (?, ?)", (url, json.dumps(list(dict.fromkeys(ids)))))
+
+    def song_dates(self, track_id: str) -> dict:
+        """Everything Pulsar knows about when: liked, first and last played, and each playlist."""
+        with self.conn() as c:
+            liked = c.execute("SELECT liked_at FROM likes WHERE id = ?", (track_id,)).fetchone()
+            h = c.execute("SELECT COUNT(*) AS n, MIN(played_at) AS a, MAX(played_at) AS b FROM history WHERE id = ?", (track_id,)).fetchone()
+            lists = c.execute("SELECT p.id, p.name, p.origin, i.added_at FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id"
+                              " WHERE i.track_id = ? ORDER BY i.added_at", (track_id,)).fetchall()
+        return {"liked": liked["liked_at"] if liked else None, "plays": h["n"], "first": h["a"], "last": h["b"],
+                "playlists": [{"id": r["id"], "name": r["name"], "origin": r["origin"], "added": r["added_at"] or None} for r in lists]}
+
+    def timeline(self) -> list[dict]:
+        """Every song in your library on the earliest date any app has for it, oldest first."""
+        songs: dict[str, dict] = {}
+        with self.conn() as c:
+            rows = c.execute("SELECT id, track, liked_at AS at, '' AS origin, NULL AS pid FROM likes UNION ALL"
+                             " SELECT i.track_id, i.track, i.added_at, p.origin, p.id FROM playlist_items i"
+                             " JOIN playlists p ON p.id = i.playlist_id"
+                             " WHERE NOT (p.origin = 'spotify-sync' AND p.owner IS NOT NULL AND p.collaborative = 0)")
+            for r in rows:
+                if not r["at"]:
+                    continue
+                s = songs.get(r["id"])
+                if not s or r["at"] < s["at"]:
+                    songs[r["id"]] = {"at": r["at"], "track": r["track"], "origin": r["origin"]}
+        return sorted(songs.values(), key=lambda s: s["at"])
 
     def liked_matcher(self) -> tuple[set[str], set[str]]:
         """(liked song ids, liked 'title|artist' keys): a song counts as liked when this exact
@@ -508,14 +609,14 @@ class Database:
 
     # ---- playlists -----------------------------------------------------------
     def create_playlist(self, name: str, description: str = "", origin: str = "pulsar",
-                        origin_url: str | None = None, tracks: list[Track] | None = None) -> str:
+                        origin_url: str | None = None, tracks: list[Track] | None = None, made_at: float | None = None) -> str:
         pid = uuid.uuid4().hex[:12]
         now = time.time()
         with self.conn() as c:
             c.execute(
-                "INSERT INTO playlists (id, name, description, origin, origin_url, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (pid, name.strip() or "New playlist", description, origin, origin_url, now, now),
+                "INSERT INTO playlists (id, name, description, origin, origin_url, created_at, updated_at, made_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (pid, name.strip() or "New playlist", description, origin, origin_url, now, now, made_at),
             )
         if tracks:
             self.add_to_playlist(pid, tracks)
@@ -524,7 +625,7 @@ class Database:
     def playlists(self) -> list[dict]:
         with self.conn() as c:
             rows = c.execute(
-                """SELECT p.*, COUNT(i.pos) AS count,
+                """SELECT p.*, COUNT(i.pos) AS count, MIN(NULLIF(i.added_at, 0)) AS first_added, MAX(i.added_at) AS last_added,
                           SUM(CASE WHEN d.id IS NOT NULL THEN 1 ELSE 0 END) AS downloaded
                    FROM playlists p LEFT JOIN playlist_items i ON i.playlist_id = p.id
                    LEFT JOIN downloads d ON d.id = i.track_id AND d.pinned = 1
@@ -534,6 +635,7 @@ class Database:
             for r in rows:
                 d = _playlist_row(r)
                 d["count"] = r["count"]
+                d["first_added"], d["last_added"] = r["first_added"], r["last_added"] or None
                 d["downloaded"] = r["downloaded"] or 0  # songs you chose to download
                 d["covers"] = self._covers(c, r["id"])
                 out.append(d)
@@ -550,6 +652,8 @@ class Database:
             d = _playlist_row(r)
             d["tracks"] = [Track.model_validate_json(i["track"]) for i in items]
             d["added"] = [[i["added_at"], i["added_by"]] for i in items]
+            known = [i["added_at"] for i in items if i["added_at"]]
+            d["first_added"], d["last_added"] = (min(known), max(known)) if known else (None, None)
             d["count"] = len(d["tracks"])
             d["covers"] = self._covers(c, pid)
             return d
@@ -721,7 +825,8 @@ class Database:
             c.execute("INSERT INTO library_meta (item, touched_at) VALUES (?, ?)"
                       " ON CONFLICT(item) DO UPDATE SET touched_at = excluded.touched_at", (item, time.time()))
 
-    def add_to_playlist(self, pid: str, tracks: list[Track]) -> int:
+    def add_to_playlist(self, pid: str, tracks: list[Track], dates: list[float | None] | None = None) -> int:
+        """dates: when each went in, for songs from another app (None: that app doesn't say)."""
         with self.conn() as c:
             if not c.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
                 raise KeyError("Playlist not found")
@@ -729,7 +834,7 @@ class Database:
             now = time.time()
             c.executemany(
                 "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at) VALUES (?, ?, ?, ?, ?)",
-                [(pid, start + i, t.id, t.model_dump_json(), now) for i, t in enumerate(tracks)],
+                [(pid, start + i, t.id, t.model_dump_json(), (dates[i] or 0) if dates else now) for i, t in enumerate(tracks)],
             )
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
         return len(tracks)
@@ -741,10 +846,11 @@ class Database:
         now = time.time()
         added = added or [(None, None)] * len(tracks)
         with self.conn() as c:
+            before = {r["track_id"]: r["added_at"] for r in c.execute("SELECT track_id, added_at FROM playlist_items WHERE playlist_id = ?", (pid,))}
             c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
             c.executemany(
                 "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
-                [(pid, i, t.id, t.model_dump_json(), a[0] or now, a[1]) for i, (t, a) in enumerate(zip(tracks, added))],
+                [(pid, i, t.id, t.model_dump_json(), a[0] or before.get(t.id, now if a[0] is None else 0), a[1]) for i, (t, a) in enumerate(zip(tracks, added))],
             )
             c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (now, pid))
 
@@ -1046,6 +1152,11 @@ class Database:
             return [(r["id"], r["size"]) for r in c.execute(
                 f"SELECT id, size FROM downloads WHERE by_list = 1 AND id NOT IN (SELECT id FROM {self._WANTED})")]
 
+    def offline_wanted(self) -> set[str]:
+        """Songs this profile's downloaded playlists (and picks) need."""
+        with self.conn() as c:
+            return {r[0] for r in c.execute(f"SELECT id FROM {self._WANTED} UNION SELECT id FROM offline_picks")}
+
     def offline_progress(self) -> dict[str, dict]:
         """Each downloaded playlist: how many different songs it has, and how many are here."""
         out = {}
@@ -1224,6 +1335,42 @@ class Database:
         with self.conn() as c:
             c.execute("UPDATE releases SET seen = 1 WHERE seen = 0")
 
+    # ---- concerts ----------------------------------------------------------------------
+    def save_concerts(self, rows: list[dict], artists: list[str]) -> list[dict]:
+        """What's on now for these artists. Shows that are gone from the list go. Returns the new ones."""
+        new, now = [], time.time()
+        with self.conn() as c:
+            have = {r["id"]: r["artist"] for r in c.execute("SELECT id, artist FROM concerts")}
+            ids = {r["id"] for r in rows}
+            c.executemany("DELETE FROM concerts WHERE id = ?", [(i,) for i, a in have.items() if a in artists and i not in ids])
+            for r in rows:
+                if r["id"] not in have:
+                    new.append(r)
+                c.execute("INSERT INTO concerts (id, artist, day, data, found_at) VALUES (?, ?, ?, ?, ?)"
+                          " ON CONFLICT(id) DO UPDATE SET day = excluded.day, data = excluded.data",
+                          (r["id"], r["artist"], r["day"], json.dumps(r), now))
+        return new
+
+    def concerts(self, artist: str | None = None) -> list[dict]:
+        sql, args = "SELECT data, found_at, seen FROM concerts WHERE day >= ?", [time.strftime("%Y-%m-%d")]
+        if artist:
+            sql, args = sql + " AND artist = ?", [*args, artist]
+        with self.conn() as c:
+            return [{**json.loads(r["data"]), "found_at": r["found_at"], "seen": bool(r["seen"])}
+                    for r in c.execute(sql + " ORDER BY day, id", args)]
+
+    def unseen_concerts(self) -> int:
+        with self.conn() as c:
+            return c.execute("SELECT COUNT(*) FROM concerts WHERE seen = 0 AND day >= ?", (time.strftime("%Y-%m-%d"),)).fetchone()[0]
+
+    def mark_concerts_seen(self) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE concerts SET seen = 1 WHERE seen = 0")
+
+    def clear_concerts(self) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM concerts")
+
     # ---- songs and artists kept out of radio ------------------------------------------
     def hide_from_radio(self, kind: str, key: str, label: str) -> None:
         with self.conn() as c:
@@ -1294,7 +1441,7 @@ def _playlist_row(r: sqlite3.Row) -> dict:
     return {
         "id": r["id"], "name": r["name"], "description": r["description"],
         "origin": r["origin"], "origin_url": r["origin_url"],
-        "created_at": r["created_at"], "updated_at": r["updated_at"],
+        "created_at": r["created_at"], "updated_at": r["updated_at"], "made_at": r["made_at"],
         "image": r["image"], "owner": r["owner"], "folder_id": r["folder_id"], "lib_pos": r["lib_pos"],
         "collaborative": bool(r["collaborative"]), "folder_manual": bool(r["folder_manual"]),
     }

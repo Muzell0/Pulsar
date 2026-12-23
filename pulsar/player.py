@@ -79,6 +79,7 @@ class Player:
         # What the queue was played from (a playlist, an album...) and which songs came with it.
         self._source: tuple[dict, frozenset[str]] | None = None
         self.private: bool = False  # private session: nothing is written to the history
+        self.blocked: Callable[[Track], str | None] = lambda t: None  # why a song may not play (limits.py)
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
@@ -218,6 +219,7 @@ class Player:
         """
         if not tracks:
             raise ValueError("Nothing to play")
+        tracks, start = self._playable(tracks, start)
         if shuffle is not None:
             self._set_shuffle_flag(bool(shuffle))
         n = len(tracks)
@@ -237,6 +239,45 @@ class Player:
         self._ensure_output(requester)
         self._start(start)
         self._ask_smart()
+
+    def _playable(self, tracks: list[Track], start: int | None = None) -> tuple[list[Track], int | None]:
+        """The songs this profile may play, and where `start` is among them. ValueError when the
+        song that was picked (or every song) isn't allowed."""
+        why = [self.blocked(t) for t in tracks]
+        if not any(why):
+            return tracks, start
+        if start is not None:
+            start = max(0, min(int(start), len(tracks) - 1))
+            if why[start] and (start or len(tracks) == 1):  # 0 is also "from the top": just skip ahead then
+                raise ValueError(why[start])
+            start = sum(1 for w in why[:start] if not w)
+        ok = [t for t, w in zip(tracks, why) if not w]
+        if not ok:
+            raise ValueError(next(w for w in why if w))
+        return ok, start
+
+    def drop_blocked(self) -> None:
+        """The limits changed: songs that aren't allowed anymore leave the queue."""
+        for i in reversed(range(len(self.queue))):
+            if self.blocked(self.queue[i]):
+                self.remove(i)
+
+    # ---- another profile takes over ----
+    def put_away(self) -> dict:
+        """Empties the player and returns what was in it, for bring_back()."""
+        self._save_resume()
+        kept = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index, "source": self._source,
+                "suggested": dict(self._suggested), "position": self.live_position(), "private": self.private}
+        self.bring_back(None)
+        return kept
+
+    def bring_back(self, kept: dict | None) -> None:
+        kept = kept or {"queue": [], "keys": [], "index": -1, "source": None, "suggested": {}, "position": 0.0, "private": False}
+        self.queue, self._keys, self.index = kept["queue"], kept["keys"], kept["index"]
+        self._source, self._suggested, self.private = kept["source"], kept["suggested"], kept["private"]
+        self._play_gen += 1
+        self.position, self.position_at, self.playing = kept["position"], time.time(), False
+        self._changed()
 
     def replace_snapshot(self, new_tracks: list[Track]) -> dict | None:
         """Before play() replaces the queue: what's needed to put it back, when that's worth
@@ -265,6 +306,7 @@ class Player:
         self._announce_upcoming()
 
     def play_next(self, tracks: list[Track], requester: str | None = None) -> None:
+        tracks, _ = self._playable(tracks)
         if self.current is None:
             return self.play(tracks, requester=requester)
         at = self.index + 1
@@ -276,6 +318,7 @@ class Player:
         self._announce_upcoming()
 
     def add(self, tracks: list[Track], requester: str | None = None) -> None:
+        tracks, _ = self._playable(tracks)
         was_empty = self.current is None
         top = max(self._keys, default=-1.0)
         # What you add plays before the songs autoplay put at the end.
@@ -478,6 +521,7 @@ class Player:
 
     def _not_queued(self, tracks: list[Track]) -> list[Track]:
         have = {t.id for t in self.queue}
+        tracks = [t for t in tracks if not self.blocked(t)]
         return [t for t in tracks if not (t.id in have or have.add(t.id))]
 
     def _drop_suggested(self, kind: str) -> None:

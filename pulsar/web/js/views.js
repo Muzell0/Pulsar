@@ -21,6 +21,8 @@ import { SORTS, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab, linkHTML } from "./shell.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
+import * as people from "./people.js";
+import * as platforms from "./platforms.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
 
@@ -35,6 +37,7 @@ let sidebar;        // the Your Library list on the left
 export function init(context) {
   ctx = context;
   you.init({ ctx, TrackList });
+  people.init(ctx);
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
   store.onChange((what) => {
@@ -327,7 +330,7 @@ export function signinWarning() {
 
 export function setNewDot(n) {
   if (n !== undefined) unseenReleases = Number(n) || 0;
-  $$(".new-dot").forEach((d) => { d.hidden = !unseenReleases; d.textContent = unseenReleases > 9 ? "9+" : String(unseenReleases || ""); });
+  $$(".bell-btn .new-dot").forEach((d) => { d.hidden = !unseenReleases; d.textContent = unseenReleases > 9 ? "9+" : String(unseenReleases || ""); });
   $$(".bell-btn").forEach((b) => b.setAttribute("aria-label", unseenReleases ? `What's new: ${plural(unseenReleases, "new release")}` : "What's new"));
 }
 
@@ -387,6 +390,7 @@ export async function render(route) {
   pageCleanup?.();
   pageCleanup = null;
   main.classList.remove("with-side");
+  main.onclick = main.onchange = main.onsubmit = null;  // people.js listens on the page itself
   const [name, ...rest] = route;
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
@@ -494,6 +498,10 @@ const PAGES = {
 
   // Everything you've played, by day and by the playlist it came from (js/you.js).
   history: (main, arg, alive) => you.recents(main, arg, alive),
+  friends: (main, arg, alive) => people.friendsPage(main, arg, alive),
+  messages: (main, arg, alive) => people.messagesPage(main, arg, alive),
+  concerts: (main, arg, alive) => people.concertsPage(main, arg, alive),
+  profiles: (main, arg, alive) => people.profilesPage(main, arg, alive),
 
   // A mood or genre from the Search page.
   async genre(main, id, alive) {
@@ -537,6 +545,7 @@ const PAGES = {
         <h1 class="page-title">${esc(shell().words.library)}</h1>
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <a class="ghost small" href="#/stats">Your stats</a>
+        <a class="ghost small" href="#/timeline">Timeline</a>
         <a class="ghost small" href="#/import">Import</a>
       </div>
       ${shell().rows ? `<nav class="lib-rows only-phone" aria-label="${esc(shell().words.library)}">${shell().rows.map((r) => (r.chip
@@ -695,7 +704,8 @@ const PAGES = {
       await attempt(() => post(`/api/spotify/load/${id}`));
       p.spotify_loading = true;
     }
-    const origin = { spotify: "Imported from Spotify", youtube: "Imported from YouTube", soundcloud: "Imported from SoundCloud" }[p.origin];
+    const origin = p.platform !== "pulsar" && !synced ? `From ${platforms.NAMES[p.platform]}` : "";
+    const dates = waiting ? "" : [platforms.madeWords(p), p.last_added && p.count > 1 ? `last song added ${platforms.day(p.last_added)}` : ""].filter(Boolean).join(", ");
     const kind = p.collaborative ? "Collaborative playlist" : p.owner && synced ? "Saved playlist" : "Playlist";
     const by = p.owner ? `<b>${esc(p.owner)}</b>` : "<b>You</b>";
     const counts = synced && p.spotify_total != null && p.spotify_found < p.spotify_total
@@ -705,7 +715,7 @@ const PAGES = {
     main.innerHTML = heroHTML({
       kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
-      meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", "),
+      meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", ") + (dates ? `<span class="hero-dates">${esc(dates)}</span>` : ""),
     }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
     let list = null;
@@ -769,6 +779,7 @@ const PAGES = {
           if (r) { await store.refreshLibrary(); location.hash = `#/playlist/${r.id}`; toast("Made an editable copy"); }
         } },
         queueAll,
+        ...platforms.copyRows(p),
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
         ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(p.origin_url, "Link copied") }] : []),
       ] : [
@@ -777,6 +788,8 @@ const PAGES = {
         { text: "Rename", run: rename },
         { text: p.description ? "Edit description" : "Add a description", run: describe },
         queueAll,
+        { sep: true },
+        ...platforms.copyRows(p),
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
           if (!await confirmBox(`Delete ${p.name}?`, offline.isOn(`playlist:${id}`) ? "This removes the playlist from Pulsar, and the songs it kept downloaded on this PC." : "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
@@ -812,7 +825,7 @@ const PAGES = {
 
   // What's new (the bell): releases from artists you follow.
   async new(main, _, alive) {
-    const data = await api("/api/releases");
+    const [data, shows] = await Promise.all([api("/api/releases"), api("/api/concerts").then((r) => r.concerts).catch(() => [])]);
     if (!alive()) return;
     const fresh = data.releases.filter((r) => r.new), older = data.releases.filter((r) => !r.new);
     const lists = [fresh, older, data.artists].filter((l) => l.length);
@@ -821,6 +834,7 @@ const PAGES = {
       ${you.subHead("What's new")}<h1 class="page-title">What's new</h1>
       ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
         <button class="ghost small" id="check-now">Check now</button></p>` : ""}
+      ${shows.length ? `<h2 class="shelf-title">Concerts near you <a href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
       ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty" style="padding-left:0">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
       ${older.length ? gridHTML(`Earlier this year`, older) : ""}
       ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
@@ -861,11 +875,17 @@ const PAGES = {
       },
     });
     wireCards(main, [a.albums, a.singles, a.related].filter((l) => l.length));
+    const tour = await api(`/api/concerts?artist=${encodeURIComponent(a.name)}`).catch(() => null);
+    if (alive() && tour?.concerts.length) $(".page", main).insertAdjacentHTML("afterbegin", `<h2 class="shelf-title">Near you</h2><div class="shows">${tour.concerts.slice(0, 5).map((c) => people.showHTML(c, false)).join("")}</div>`);
   },
+
+  timeline: (main, _, alive) => platforms.timeline(main, alive, ctx),
 
   async import(main, _, alive) {
     main.innerHTML = `<div class="page">
       <h1 class="page-title">Bring your music</h1>
+      <p class="lede">Every app you've used, in one library. Songs keep the dates they had when the app gives them, and your <a href="#/timeline">timeline</a> puts it all in order.</p>
+      ${platforms.importHTML()}
       <section class="block">
         <h2>Keep Spotify in sync</h2>
         <p>Connect your Spotify account once and Pulsar copies your Liked Songs and every playlist, then keeps them up to date every 30 minutes.</p>
@@ -873,7 +893,7 @@ const PAGES = {
       </section>
       <section class="block">
         <h2>Paste a link</h2>
-        <p>YouTube or YouTube Music videos and playlists, SoundCloud songs and sets, or public Spotify playlists and albums. Playlists get saved to Your Library.</p>
+        <p>YouTube or YouTube Music videos and playlists, SoundCloud songs and sets, public Spotify playlists and albums, or public Deezer playlists. Playlists get saved to Your Library.</p>
         <form class="inline-form" id="link-form">
           <input id="link-input" type="url" required placeholder="https://open.spotify.com/playlist/..." aria-label="Link">
           <button class="pill">Import</button>
@@ -881,7 +901,7 @@ const PAGES = {
       </section>
       <section class="block">
         <h2>Your YouTube Music library</h2>
-        <p>Copies your liked songs and every playlist you made or saved on YouTube Music. It uses the YouTube sign-in from Settings, so there's nothing else to log in to. Run it again any time to bring the playlists up to date.</p>
+        <p>Copies your liked songs and every playlist you made or saved on YouTube Music. It uses the YouTube sign-in from Settings, so there's nothing else to log in to. New songs keep coming in after that. YouTube Music doesn't say when you added them.</p>
         <div class="settings-row"><button class="pill" id="ytm-import">Import my YouTube Music</button>
           <a class="ghost small" href="#/settings">YouTube sign-in</a></div>
       </section>
@@ -894,33 +914,45 @@ const PAGES = {
         </form>
       </section>
       <section class="block">
-        <h2>Your whole Spotify library</h2>
-        <p>Spotify only gives full libraries (every liked song and private playlist) through its data download. It's free and takes a few days.</p>
-        <ol>
-          <li>Open <b>spotify.com/account/privacy</b> and request <b>Account data</b>.</li>
-          <li>When Spotify emails you, download the zip.</li>
-          <li>Drop the zip (or YourLibrary.json and the Playlist files) here. CSV exports from Exportify or TuneMyMusic work too.</li>
-        </ol>
-        <label class="drop" id="drop"><b>Choose files or drop them here</b><span>.zip, .json or .csv</span>
-          <input type="file" id="file-input" multiple accept=".zip,.json,.csv" hidden></label>
+        <h2>A Deezer profile</h2>
+        <p>Copies the playlists and favorite tracks on a public profile, with the dates they were made and added.</p>
+        <form class="inline-form" id="dz-form">
+          <input id="dz-input" required placeholder="deezer.com/profile/123456" aria-label="Deezer profile" autocomplete="off" spellcheck="false">
+          <button class="pill">Import</button>
+        </form>
+      </section>
+      <section class="block">
+        <h2>Apple Music, Amazon Music and any other app</h2>
+        ${platforms.fileHTML()}
+        <label class="drop" id="drop"><b>Choose files or drop them here</b><span>.zip, .xml, .json or .csv</span>
+          <input type="file" id="file-input" multiple accept=".zip,.xml,.json,.csv" hidden></label>
+      </section>
+      <section class="block">
+        <h2>Take it with you</h2>
+        <p>Your liked songs and every playlist as one CSV file, with dates. Transfer sites can put it into Apple Music, Amazon Music and others.</p>
+        <a class="pill" href="/api/platforms/file" download>Save my library as a file</a>
       </section>
       <section class="block" id="jobs-block" hidden><h2>Imports</h2><div id="jobs"></div></section>
     </div>`;
 
+    const bring = await platforms.wireImport(main, alive, () => pollJobs(alive));
     $("#link-form").addEventListener("submit", (e) => {
       e.preventDefault();
       openLink($("#link-input").value.trim());
     });
     $("#ytm-import").addEventListener("click", async (e) => {
-      e.currentTarget.disabled = true;
-      const r = await attempt(() => post("/api/import/youtube-music", {}));
-      e.currentTarget.disabled = false;
-      if (r) { toast("Reading your YouTube Music library…"); pollJobs(alive); }
+      const b = e.currentTarget;
+      b.disabled = true;
+      await bring("youtube");
+      b.disabled = false;
     });
     $("#sc-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const r = await attempt(() => post("/api/import/soundcloud-profile", { profile: $("#sc-input").value.trim() }));
-      if (r) { toast(`Reading soundcloud.com/${r.user}…`); $("#sc-input").value = ""; pollJobs(alive); }
+      if (await bring("soundcloud", $("#sc-input").value.trim())) $("#sc-input").value = "";
+    });
+    $("#dz-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (await bring("deezer", $("#dz-input").value.trim())) $("#dz-input").value = "";
     });
     const input = $("#file-input"), drop = $("#drop");
     input.addEventListener("change", () => upload([...input.files]));
@@ -990,6 +1022,11 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
+    </section>
+    <section class="block" id="people-block">
+      <h2>Profiles, friends and concerts</h2>
+      <p>Everyone who shares this Pulsar can have their own profile, and kid profiles come with limits.</p>
+      <div class="settings-row"><a class="pill" href="#/profiles">Profiles</a><a class="ghost" href="#/profiles/parental">Parental controls</a><a class="ghost" href="#/friends">Friends</a><a class="ghost" href="#/concerts">Concerts</a></div>
     </section>
     <section class="block" id="folders-block">
       <h2>Music folders</h2>
@@ -1904,7 +1941,7 @@ export async function openLink(url) {
   } else if (r.kind === "album" || r.kind === "artist") {
     location.hash = `#/${r.kind}/${r.id}`;
   } else if (r.kind === "job") {
-    toast(`Matching ${plural(r.job.total, "song")} from Spotify…`);
+    toast(`Matching ${plural(r.job.total, "song")}…`);
     location.hash = "#/import";
   }
 }
@@ -1913,7 +1950,8 @@ async function upload(files) {
   if (!files.length) return;
   const form = new FormData();
   files.forEach((f) => form.append("files", f, f.name));
-  toast("Reading your Spotify files…");
+  form.append("platform", platforms.pickedApp());
+  toast("Reading your files…");
   const r = await attempt(() => api("/api/import/spotify-export", { method: "POST", form }));
   if (r) toast(`Found ${plural(r.liked, "liked song")} and ${plural(r.playlists, "playlist")}. Matching them now.`);
 }

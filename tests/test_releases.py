@@ -119,8 +119,10 @@ def test_followed_artists_show_in_your_library(tmp_path):
       globalThis.sessionStorage = globalThis.localStorage;
       globalThis.location = new URL("http://pulsar.test/");
       globalThis.history = { replaceState() {} };
-      globalThis.document = { querySelector: () => null, addEventListener() {} };
+      globalThis.document = { querySelector: () => null, addEventListener() {}, documentElement: { style: { setProperty() {}, removeProperty() {} }, dataset: {} } };
       globalThis.window = { addEventListener() {}, dispatchEvent() {} };
+      globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+      globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
       const store = await import("@WEB@/store.js");
       const lib = await import("@WEB@/library.js");
       store.summary.artists = [{ artist_id: "UCnova", name: "Nova Ray", cover: null, followed_at: 5 }];

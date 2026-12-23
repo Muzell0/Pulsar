@@ -25,7 +25,7 @@ def _here_only(request: Request) -> None:
 @router.get("/snapshot")
 async def get_snapshot(request: Request):
     st = request.app.state
-    return await asyncio.to_thread(snapshot, st.db, st.settings.data_dir)
+    return await asyncio.to_thread(snapshot, st.people.owner_db, st.settings.data_dir)
 
 
 @router.post("/merge")
@@ -33,7 +33,7 @@ async def post_merge(request: Request):
     st = request.app.state
     try:
         body = await request.json()
-        changes = await asyncio.to_thread(merge, st.db, st.settings.data_dir, body)
+        changes = await asyncio.to_thread(merge, st.people.owner_db, st.settings.data_dir, body)
     except SyncError as e:
         raise HTTPException(400, str(e))
     except ValueError:

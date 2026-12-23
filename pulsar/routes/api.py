@@ -154,9 +154,13 @@ async def recent(request: Request, limit: int = Query(50, le=500)):
 
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
-    db = _state(request).db
+    db, blocked = _state(request).db, _state(request).people.blocked
     saved = db.downloaded_ids()
-    return [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved} for t in tracks]
+    out = [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved} for t in tracks]
+    for d in out:
+        if why := blocked(d):
+            d["blocked"] = why
+    return out
 
 
 # ---- player ------------------------------------------------------------------
@@ -346,6 +350,8 @@ async def private(body: OnBody, request: Request):
     """Private session: what plays isn't written to your history until it's off (or Pulsar restarts)."""
     p = _state(request).player
     p.set_private(body.on)
+    if body.on:
+        _state(request).friends.quiet()
     return {**_ack(request), "private": p.private}
 
 
@@ -475,6 +481,8 @@ async def ended(request: Request, client: str | None = Client):
 async def visual(track_id: str, request: Request):
     """A music video to play (muted) behind the song in Now playing."""
     yt = _state(request).youtube
+    if not _state(request).people.limits()["videos"]:
+        return {"video": None}
     vid = await yt.video_for(track_id) if hasattr(yt, "video_for") else None
     return {"video": vid}
 

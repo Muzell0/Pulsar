@@ -108,6 +108,10 @@
 :root[data-light] { color-scheme: light; }   /* light themes (Customize): light scrollbars and form controls */
 
 * { box-sizing: border-box; }
+/* --home: the room the iPhone's home bar takes at the bottom (0 on phones with a button, and on PCs). The
+   phone says so itself; --home-bar is js/window.js filling in when it doesn't. Kept the same real size
+   whatever the app's size is set to. */
+:root { --home: calc(max(env(safe-area-inset-bottom, 0px), var(--home-bar, 0px)) / var(--zoom, 1)); }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body {
   background: var(--void);
@@ -829,7 +833,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .app[data-tab="search"] .main { padding-top: 0; }
   .tabs {
     grid-area: tabs; display: flex; justify-content: space-around;
-    padding: 8px 4px calc(6px + env(safe-area-inset-bottom));
+    padding: 8px 4px calc(6px + var(--home));
     background: linear-gradient(180deg, color-mix(in srgb, var(--void) 70%, transparent), var(--void) 40%);
   }
   .tabs a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--haze); padding: 2px 10px; }
@@ -856,10 +860,10 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .np { padding-top: env(safe-area-inset-top); background: linear-gradient(180deg, color-mix(in srgb, var(--song-tint, var(--hero-tint)) 75%, var(--night)), var(--night) 78%); }
   .np-head { padding: 10px 12px 4px 20px; }
   .np-head b { text-align: center; font-size: 13px; }
-  .np-scroll { padding: 8px 22px calc(24px + env(safe-area-inset-bottom)); }
+  .np-scroll { padding: 8px 22px calc(24px + var(--home)); }
   /* the cover shrinks on short screens so the controls are always reachable without scrolling */
-  .orb { width: min(100%, max(180px, calc(calc(100dvh / var(--zoom)) - 410px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); margin: 18px auto 26px; }
-  :root[data-theme="pulsar"] .orb { width: min(82%, max(160px, calc(calc(100dvh / var(--zoom)) - 430px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))); }
+  .orb { width: min(100%, max(180px, calc(calc(100dvh / var(--zoom)) - 410px - env(safe-area-inset-top) - var(--home)))); margin: 18px auto 26px; }
+  :root[data-theme="pulsar"] .orb { width: min(82%, max(160px, calc(calc(100dvh / var(--zoom)) - 430px - env(safe-area-inset-top) - var(--home)))); }
   .np-title { font-size: 22px; }
   .np-controls { margin-top: 14px; }
   .np-controls .seek { margin-bottom: 6px; }
@@ -898,7 +902,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .block { padding: 16px; }
   .pair { grid-template-columns: 1fr; }
   .lyrics, .lyrics-head { padding-left: 16px; padding-right: 16px; }
-  .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(150px + var(--home)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1037,12 +1041,12 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .flow-moods button:hover i { scale: 1.07; }
 
 /* your picture on a phone, and the panel behind it */
-.face { place-items: center; width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--beam); color: var(--on-beam); font-weight: 800; font-size: 15px; }
+.face { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--beam); color: var(--on-beam); font-weight: 800; font-size: 15px; }
 .face { position: relative; } .face-in { display: grid; place-items: center; }
 .face svg { width: 18px; height: 18px; }
 .account { position: fixed; color: var(--star); background: var(--deep); padding: 0; border: 0; margin: 0; max-width: none; max-height: none; overflow-y: auto; }
-.account[data-style="drawer"] { inset: 0 auto 0 0; width: min(86vw, 360px); height: 100%; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-.account[data-style="sheet"] { inset: auto 0 0; width: 100%; max-height: 86%; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.account[data-style="drawer"] { inset: 0 auto 0 0; width: min(86vw, 360px); height: 100%; border-radius: 0; padding: env(safe-area-inset-top) 0 var(--home); }
+.account[data-style="sheet"] { inset: auto 0 0; width: 100%; max-height: 86%; border-radius: 18px 18px 0 0; padding-bottom: var(--home); }
 .account:not([open]) { opacity: 1; }
 .account[data-style="drawer"]:not([open]) { transform: translateX(-100%); }
 .account[data-style="sheet"]:not([open]) { transform: translateY(100%); }
@@ -1204,7 +1208,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .stage-progress i { display: block; height: 100%; width: 0; background: #fff; }
 .stage-next { margin: 0; text-align: center; color: var(--haze); font-size: 14px; min-height: 1.4em; }
 @media (max-width: 720px) {
-  .pick-bar { bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .pick-bar { bottom: calc(150px + var(--home)); }
   .suggest { padding: 8px 14px 32px; }
   .day .shelf-title { padding: 0 14px; }
   .genres { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1325,3 +1329,182 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .settings-list small { color: var(--haze); font-size: 14px; }
   .settings-list .go { width: 18px; height: 18px; color: var(--haze); }
 }
+
+/* ============ people: profiles, friends, messages, concerts (js/people.js) ============ */
+:root[data-profiles] .face { background: var(--face); color: #101010; }  /* more than one profile: your own color */
+.avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--av, color-mix(in srgb, var(--star) 12%, transparent)); color: #fff; font-weight: 800; font-size: 18px; }
+.avatar svg { width: 55%; height: 55%; }
+.avatar:not([style]) { color: var(--star); }
+.count { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--beam); color: var(--on-beam); font: 700 12px/20px var(--body); text-align: center; flex: none; }
+.linky { text-decoration: underline; color: inherit; font: inherit; }
+.explicit { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 2px; background: var(--haze); color: var(--void); font: 700 9px/1 var(--body); flex: none; }
+.row.is-blocked { opacity: .38; }
+.block label:not(.switch) { display: grid; gap: 6px; font-size: 14px; color: var(--haze); max-width: 420px; }
+.block select { padding: 10px 12px; border-radius: calc(8px * var(--round)); background: var(--night); color: var(--star); border: 1px solid var(--line); font: inherit; }
+.block h3 { margin: 20px 0 10px; font-size: 15px; }
+.block .switch + .switch, .block .setting-sub + .switch { margin-top: 12px; }
+.profile-edit .switch { display: flex; }
+#friends-on, #concert-form { display: grid; gap: 16px; justify-items: start; }
+#friends-on input:not([type=checkbox]), #concert-form input { width: min(420px, 74vw); max-width: 100%; padding: 11px 14px; border-radius: calc(8px * var(--round)); border: 1px solid var(--line); background: var(--night); color: var(--star); font-size: 16px; }
+.block .settings-row + .fine { margin-top: 12px; }
+.steps { margin: 0 0 18px; padding-left: 20px; display: grid; gap: 6px; }
+
+.friend { display: flex; align-items: center; gap: 4px; }
+.friend-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 10px 8px; border-radius: calc(8px * var(--round)); }
+a.friend-row:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
+.friend-row > span:not(.avatar) { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.friend-row :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend-row small { color: var(--haze); font-size: 13px; }
+.friend-row > small { flex: none; }
+.friend-row.unread small { color: var(--star); font-weight: 600; }
+.friend .eq.on { display: flex; }
+.ask-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; margin-bottom: 12px; border-radius: calc(12px * var(--round)); background: var(--deep); }
+.ask-card > span:not(.avatar) { flex: 1 1 130px; display: grid; } .ask-card small { color: var(--haze); }
+.friends-week { margin: 26px 0; } .friends-page .block { margin-top: 22px; }
+
+.account-people { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 16px 12px 8px; border-top: 1px solid var(--line); }
+.account-people a { flex: 0 0 84px; display: grid; justify-items: center; gap: 2px; text-align: center; align-content: start; }
+.account-people .avatar { width: 60px; height: 60px; font-size: 24px; position: relative; }
+.account-people .who { position: relative; margin-bottom: 8px; border-radius: 50%; } .account-people .add .avatar { margin-bottom: 8px; }
+.account-people .live { box-shadow: 0 0 0 2px var(--deep), 0 0 0 4px var(--beam); }
+.account-people img { position: absolute; right: -8px; bottom: -4px; width: 30px; height: 30px; object-fit: cover; border-radius: 5px; border: 3px solid var(--deep); box-sizing: content-box; }
+.account-people :is(b, small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.account-people small { color: var(--haze); }
+.account-chats { padding: 8px 10px; } .account-chats h3 { margin: 8px; font-size: 18px; }
+.account-head .swap { flex: none; display: inline-block; }
+@media (min-width: 721px) {
+  .account[data-style="menu"] { inset: 62px 14px auto auto; width: 340px; max-height: min(78vh, 720px); border-radius: calc(12px * var(--round)); box-shadow: 0 18px 60px rgb(0 0 0 / .55); border: 1px solid var(--line); }
+  .account[data-style="menu"]::backdrop { background: transparent; backdrop-filter: none; }
+  .account[data-style="menu"] nav :is(a, button) { padding: 10px 18px; font-size: 14.5px; }
+  .account[data-style="menu"] nav svg { width: 20px; height: 20px; }
+  .account[data-style="menu"] nav a:hover, .account[data-style="menu"] nav button:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
+}
+
+.main:has(> .chat) { overflow: hidden; }
+.chat { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); }
+.chat-head { display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.chat-head > span:not(.avatar) { flex: 1; min-width: 0; display: grid; } .chat-head b { font-size: 18px; }
+.chat-head :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .chat-head small { color: var(--haze); }
+.chat-log { overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px; display: flex; flex-direction: column; gap: 6px; }
+.chat-log > :first-child { margin-top: auto; } .chat-log > [data-older] { align-self: center; }
+.chat-log time { align-self: center; margin: 12px 0 6px; color: var(--haze); font-size: 12px; }
+.msg { max-width: min(76%, 460px); align-self: flex-start; display: grid; gap: 4px; justify-items: start; }
+.msg.mine { align-self: flex-end; justify-items: end; }
+.msg p { margin: 0; padding: 9px 14px; border-radius: 18px; background: var(--rise); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.4; user-select: text; }
+.msg.mine p { background: var(--beam); color: var(--on-beam); }
+.msg > small { color: var(--haze); font-size: 12px; }
+.msg-song, .chat-song { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 14px; background: var(--rise); text-align: left; max-width: 100%; }
+.msg-song > span, .chat-song > span { min-width: 0; display: grid; } .msg-song > svg { width: 18px; height: 18px; margin: 0 8px; flex: none; }
+:is(.msg-song, .chat-song) :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; } :is(.msg-song, .chat-song) small { color: var(--haze); font-size: 13px; }
+:is(.msg-song, .chat-song) .cover { width: 48px; flex: none; }
+.chat-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.chat-song { flex: 1 0 100%; } .chat-song[hidden] { display: none; } .chat-song > span { flex: 1; }
+.chat-form textarea { flex: 1; min-width: 0; min-height: 42px; height: 42px; padding: 10px 16px; border-radius: 21px; border: 0; resize: none; background: var(--rise); color: var(--star); font: inherit; font-size: 16px; line-height: 1.35; }
+.chat-form .round-btn { width: 42px; height: 42px; flex: none; } .chat-form .send { background: var(--beam); color: var(--on-beam); }
+
+.shows { display: grid; gap: 4px; margin-bottom: 22px; }
+.show { display: flex; align-items: center; gap: 16px; padding: 10px; border-radius: calc(8px * var(--round)); }
+a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
+.show-day { width: 56px; height: 56px; flex: none; display: grid; place-content: center; text-align: center; border-radius: calc(8px * var(--round)); background: var(--rise); }
+.show-day small { text-transform: uppercase; font-size: 11px; font-weight: 700; } .show-day b { font-size: 20px; line-height: 1.1; }
+.show > span:not(.show-day, .show-go) { flex: 1; min-width: 0; display: grid; gap: 2px; } .show > span > small { color: var(--haze); font-size: 13px; }
+.show-go { padding: 6px 14px; border-radius: calc(999px * var(--round)); border: 1px solid var(--haze); font-weight: 600; font-size: 13px; flex: none; }
+
+.who-grid { display: flex; flex-wrap: wrap; gap: 22px; margin: 22px 0; }
+.who-grid button { width: 110px; display: grid; justify-items: center; gap: 4px; }
+.who-grid .avatar { width: 96px; height: 96px; font-size: 40px; margin-bottom: 8px; transition: scale .15s; } .who-grid button:hover .avatar { scale: 1.05; }
+.who-grid [aria-current] .avatar { box-shadow: 0 0 0 3px var(--night), 0 0 0 6px var(--star); }
+.who-grid b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .who-grid small { color: var(--haze); min-height: 1.2em; }
+.profile-edit h2 { display: flex; align-items: center; gap: 12px; } .profile-edit h2 .avatar { width: 34px; height: 34px; font-size: 15px; }
+.colors { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; } .colors button { width: 30px; height: 30px; border-radius: 50%; background: var(--av); }
+.colors [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--deep), 0 0 0 4px var(--star); }
+@media (max-width: 720px) {
+  .top-right .face { display: none; }
+  .chat-head { padding: 12px 14px 8px; } .chat-head .round-btn { display: grid !important; flex: none; } .ask-card { gap: 8px; } .ask-card :is(.pill, .ghost) { padding: 9px 14px; } .chat-log { padding: 12px 14px; } .chat-form { padding: 10px 12px; }
+  .who-grid { justify-content: center; } .who-grid button { width: 96px; } .show-go { display: none; }
+}
+.top-right .face { align-self: center; margin: 0; }
+
+/* ============ where the music is playing (js/connect.js) ============ */
+.device-strip { display: flex; align-items: center; justify-content: flex-end; gap: 6px; text-align: right; }
+.device-strip[hidden] { display: none; }
+.device-strip svg { width: 13px; height: 13px; flex: none; }
+.device-strip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) { .device-strip { justify-content: flex-start; } }
+.connect[data-style="corner"] { inset: auto 14px calc(var(--bar-h) + 16px) auto; width: 340px; max-height: 70vh; border-radius: calc(12px * var(--round)); box-shadow: 0 18px 60px rgb(0 0 0 / .55); border: 1px solid var(--line); }
+.connect[data-style="corner"]::backdrop { background: transparent; backdrop-filter: none; }
+.connect { padding-bottom: calc(14px + var(--home)) !important; }
+.connect-now { display: flex; align-items: center; gap: 14px; padding: 18px 16px 12px; }
+.connect-now > span:not(.connect-dev) { flex: 1; min-width: 0; display: grid; } .connect-now b { font-size: 19px; color: var(--beam); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect small { color: var(--haze); font-size: 13px; }
+.connect-dev { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--beam) 18%, transparent); color: var(--beam); } .connect-dev svg { width: 24px; height: 24px; }
+.connect-song { display: flex; align-items: center; gap: 8px; padding: 8px 16px; } .connect-song img { width: 48px; height: 48px; object-fit: cover; border-radius: calc(6px * var(--round)); }
+.connect-song > span { flex: 1; min-width: 0; display: grid; margin-left: 4px; } .connect :is(.connect-song, .connect-next) :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect-vol { display: flex; align-items: center; gap: 12px; padding: 10px 16px; } .connect-vol svg { width: 20px; height: 20px; flex: none; color: var(--haze); } .connect-vol input { flex: 1; min-width: 0; margin: 0; padding: 0; }
+.connect h3 { display: flex; justify-content: space-between; margin: 14px 16px 6px; font-size: 14px; } .connect h3 a { color: var(--haze); font-weight: 500; }
+.connect-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; font-size: 15px; text-align: left; } .connect-row svg { width: 22px; height: 22px; color: var(--haze); }
+.connect-row:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
+.connect-next { display: grid; padding: 5px 16px; font-size: 14px; } .connect .fine { padding: 0 16px; }
+@media (min-width: 721px) {  /* the strip gets its own line under the player instead of covering it */
+  :root[data-elsewhere]:not([data-theme="applemusic"]) .app { box-sizing: border-box; padding-bottom: 24px; }
+  :root:not([data-theme="applemusic"]) .device-strip { bottom: -24px; height: 22px; padding: 0 16px; border-radius: 0; }
+}
+@media (max-width: 720px) { #toast { width: max-content; max-width: calc(100vw - 32px); } }
+
+/* ============ Pulsar's top bar as the window's title bar (js/window.js) ============ */
+#btn-dots, .friends-btn { display: none; }
+.win-buttons { display: none; }
+:root[data-frameless]:not(:fullscreen) .win-buttons { display: flex; position: fixed; top: 0; right: 0; z-index: 25; height: 38px; app-region: no-drag; }
+[data-theme="soundcloud"] .win-buttons button { color: inherit; }
+.win-buttons button { width: 46px; display: grid; place-items: center; color: var(--star); }
+.win-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.win-buttons button:hover { background: color-mix(in srgb, var(--star) 12%, transparent); }
+.win-buttons [data-win="close"]:hover { background: #c42b1c; color: #fff; }
+.win-buttons .is-restore, :root[data-maximized] .win-buttons .is-max { display: none; } :root[data-maximized] .win-buttons .is-restore { display: inline; }
+[data-theme="soundcloud"] .win-buttons { color: #fff; }
+:root[data-frameless] .top { padding-right: 150px !important; }
+:root[data-frameless] :is(.top, .win-strip) { app-region: drag; }
+:root[data-frameless] .top :is(a, button, input, form, label) { app-region: no-drag; }
+.win-top { display: none; } :root[data-frameless]:not([data-maximized]) .win-top { display: block; position: fixed; inset: 0 0 auto; height: 4px; z-index: 26; cursor: ns-resize; app-region: no-drag; }
+@media (max-width: 720px) {  /* a narrow window has no top bar: the buttons get a line of their own */
+  :root[data-frameless] .app { box-sizing: border-box; padding-top: 38px; }
+  .win-strip { position: fixed; inset: 0 0 auto; height: 38px; z-index: 20; }
+}
+@media (min-width: 721px) { .win-strip { display: none; } }
+
+/* ============ every app in one library (js/platforms.js) ============ */
+.chip-from { display: inline-flex; align-items: center; gap: 4px; } .chip-from svg { width: 14px; height: 14px; }
+.lede { color: var(--haze); max-width: 68ch; } .lede b { color: var(--star); font-weight: 600; }
+.hero-dates { display: block; margin-top: 4px; opacity: .8; }
+.timeline section { margin-top: 40px; scroll-margin-top: 16px; }
+.timeline h2 { font-size: 32px; margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; } .timeline h2 small { font-size: 14px; color: var(--haze); font-weight: 400; }
+.timeline h3 { font-size: 15px; margin: 20px 0 10px; }
+.years { display: flex; gap: 6px; height: 150px; overflow-x: auto; scrollbar-width: none; margin-top: 20px; }
+.years button { flex: 1 0 44px; max-width: 90px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; font-size: 12px; color: var(--haze); }
+.years i { display: block; width: 100%; background: var(--beam); border-radius: calc(4px * var(--round)); opacity: .75; } .years button:hover { color: var(--star); } .years button:hover i { opacity: 1; }
+.years span { flex: none; } .years button { height: 100%; } .years i { flex: 0 1 auto; }
+.finds { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
+.finds > * { display: grid; gap: 2px; align-content: start; text-align: left; min-width: 0; } .finds .cover { width: 100%; aspect-ratio: 1; margin-bottom: 6px; display: grid; border-radius: calc(6px * var(--round)); overflow: hidden; }
+.finds :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .finds b { font-size: 14px; } .finds small { font-size: 12px; color: var(--haze); }
+.looks { padding: 14px 18px calc(18px + var(--home)) !important; }
+.looks-head { display: flex; justify-content: space-between; align-items: center; } .looks-head h2 { font-size: 18px; margin: 0; } .looks h3 { font-size: 14px; margin: 18px 0 8px; } .looks > .ghost { display: table; margin-top: 18px; }
+.looks-row { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin: 12px -18px 0; padding: 4px 18px; scroll-snap-type: x proximity; }
+.looks-row button { flex: 0 0 104px; display: grid; gap: 8px; justify-items: center; scroll-snap-align: center; } .looks-row b { font-size: 12px; font-weight: 600; }
+.mock { position: relative; width: 104px; height: 190px; border-radius: 16px; background: var(--a); box-shadow: 0 0 0 1px color-mix(in srgb, var(--star) 18%, transparent); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 14px 9px 40px; overflow: hidden; }
+.looks-row [aria-pressed="true"] .mock { box-shadow: 0 0 0 3px var(--beam); }
+.mock i { background: var(--b); border-radius: 5px; } .mock i:first-child { grid-column: 1 / -1; height: 8px; width: 55%; background: var(--c); }
+.mock u { position: absolute; left: 7px; right: 7px; bottom: 23px; height: 14px; border-radius: 4px; background: linear-gradient(90deg, var(--d) 35%, var(--b) 35%); } .mock em { position: absolute; inset: auto 14px 9px; height: 5px; background: radial-gradient(circle, var(--c) 2.500px, transparent 3px) 0 / 25% 100%; }
+
+/* ============ a problem worth reading: stays until you close it (ui.js notice) ============ */
+.notice { position: fixed; z-index: 29; right: 16px; bottom: calc(var(--bar-h) + 74px); width: min(calc(92vw / var(--zoom)), 400px); display: flex; gap: 8px; align-items: flex-start; padding: 16px 8px 16px 18px;
+  border-radius: calc(12px * var(--round)); background: var(--rise); color: var(--star); border-left: 4px solid #f0a020; box-shadow: 0 18px 60px rgb(0 0 0 / .55); }
+.notice[hidden] { display: none; } .notice > div { flex: 1; min-width: 0; } .notice b { font-size: 15px; overflow-wrap: anywhere; }
+.notice p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--star); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.notice-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .notice-acts button { padding: 9px 16px; border-radius: calc(999px * var(--round)); font-size: 14px; font-weight: 700; background: color-mix(in srgb, var(--star) 14%, transparent); }
+.notice-acts button:first-child { background: var(--beam); color: var(--on-beam); }
+@media (max-width: 720px) { .notice { left: 4vw; right: 4vw; width: auto; bottom: calc(150px + var(--home)); } }
+
+/* The home-screen app doesn't zoom (js/window.js): no pinch, no double tap, and iPhones zoom into any
+   text box smaller than 16px. */
+:root[data-app] { touch-action: pan-x pan-y; }
+@media (max-width: 720px) and (pointer: coarse) { input:not([type="range"], [type="checkbox"]), textarea, select { font-size: max(16px, calc(16px / var(--zoom))) !important; } }

@@ -52,7 +52,27 @@ export function toast(msg, { action, run } = {}) {
   }
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), action ? 6500 : 3400);  // time to reach Undo
+  toastTimer = setTimeout(() => (el.hidden = true), Math.max(action ? 6500 : 3400, 1500 + 65 * String(msg).length));  // time to read it, and to reach Undo
+}
+
+/** Something went wrong and there's something to read or do: stays until you close it, apart from the
+ *  passing toasts. Another one takes its place. actions: [["Fix it", fn], ...] */
+export function notice(title, text, actions = []) {
+  let el = $("#notice");
+  if (!el) {
+    el = Object.assign(document.createElement("div"), { id: "notice", className: "notice" });
+    el.setAttribute("role", "alert");
+    document.body.append(el);
+  }
+  el.innerHTML = `<div><b>${esc(title)}</b><p>${esc(text)}</p>${actions.length ? `<div class="notice-acts">${actions.map(([t], i) => `<button data-i="${i}">${esc(t)}</button>`).join("")}</div>` : ""}</div>
+    <button class="icon-btn" data-x aria-label="Close"><svg><use href="#i-x"/></svg></button>`;
+  el.hidden = false;
+  el.onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    el.hidden = true;
+    actions[b.dataset.i]?.[1]();
+  };
 }
 
 // A "Removed from ..." message with Undo. `token` comes from the server; after the undo
@@ -74,7 +94,8 @@ export async function attempt(fn) {
   try {
     return await fn();
   } catch (e) {
-    toast(e instanceof ApiError ? e.message : "Couldn't reach Pulsar. Is it still running?");
+    const said = e instanceof ApiError ? e.message : "Couldn't reach Pulsar. Is it still running?";
+    said.length > 110 ? notice("That didn't work", said) : toast(said);
     return undefined;
   }
 }
@@ -127,8 +148,15 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
+/** An empty <dialog> to fill and show, made the first time it's needed. */
+export function openDialog(id, cls) {
+  let d = document.getElementById(id);
+  if (!d) { d = Object.assign(document.createElement("dialog"), { id, className: cls }); document.body.append(d); }
+  return d;
+}
+
 // ---------- prompt dialog ----------
-export function ask({ title, text = "", value = "", ok = "Save", placeholder = "" }) {
+export function ask({ title, text = "", value = "", ok = "Save", placeholder = "", pin = false }) {
   const d = $("#prompt-dialog");
   $("#prompt-title").textContent = title;
   $("#prompt-text").textContent = text;
@@ -137,6 +165,8 @@ export function ask({ title, text = "", value = "", ok = "Save", placeholder = "
   input.value = value;
   input.placeholder = placeholder;
   input.hidden = value === null;
+  input.type = pin ? "password" : "text";
+  input.inputMode = pin ? "numeric" : "";
   d.showModal();
   if (!input.hidden) { input.focus(); input.select(); }
   return new Promise((resolve) => {
@@ -200,9 +230,9 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
       : `<svg class="src" aria-label="${t.source}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`;
     const artistLine = t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}" data-stop>${esc(artists(t))}</a>` : esc(artists(t));
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
-    return `<div class="row${t.id === currentId ? " is-current" : ""}" data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
+    return `<div class="row${t.id === currentId ? " is-current" : ""}${t.blocked ? " is-blocked" : ""}"${t.blocked ? ` title="${esc(t.blocked)}"` : ""} data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
       <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<i class="eq" aria-hidden="true"><b></b><b></b><b></b></i><svg class="play-glyph"><use href="#i-play"/></svg></span>
-      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span>${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div></div></div>
+      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}${t.explicit ? `<i class="explicit" role="img" aria-label="Explicit" title="Explicit">E</i>` : ""}<span>${artistLine}</span>${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div></div></div>
       <div class="r-album">${album}</div>
       ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
       <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>

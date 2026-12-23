@@ -49,6 +49,14 @@ class SpotifyPlayback:
         player.on_change = self.on_change
         spotify.on_synced = self.forget_ids
 
+    def use(self, spotify, db) -> None:
+        """Another profile is on: their Spotify account, their songs."""
+        self.sp.on_synced = None
+        self.sp, self.db = spotify, db
+        self._ids, self._device, self._started = None, None, None
+        self.failed.clear()
+        spotify.on_synced = self.forget_ids
+
     # ---- which songs go to Spotify -------------------------------------------------
     @property
     def enabled(self) -> bool:

@@ -75,7 +75,8 @@
   :root[data-theme="applemusic"] .app.now-open .np-controls .icon-btn svg { width: 24px; height: 24px; }
   :root[data-theme="applemusic"] .np-controls .np-extra { display: none; }
   :root[data-theme="applemusic"] .np-controls .np-vol { display: flex; align-items: center; gap: 10px; color: var(--haze); margin-top: 6px; }
-  :root[data-theme="applemusic"] .device-strip { bottom: 0; }
+  :root[data-theme="applemusic"] .device-strip { bottom: -22px; height: 22px; z-index: 6; }  /* the player is on top here: the strip hangs under it */
+  :root[data-theme="applemusic"][data-elsewhere] .main { margin-top: 22px; }
   :root[data-theme="applemusic"] .toast, :root[data-theme="applemusic"] .pick-bar { bottom: 24px; }
 }
 /* plain names in the menu, when there's room for names */
@@ -122,4 +123,13 @@
   :root[data-theme="applemusic"] .np .buttons.big .icon-btn svg { width: 30px; height: 30px; }
   :root[data-theme="applemusic"] .np-controls .np-vol:not([hidden]) { display: flex !important; }
   :root[data-theme="applemusic"] .np-meta .icon-btn { background: rgba(255, 255, 255, .16); border-radius: 50%; width: 34px; height: 34px; }
+}
+
+/* Your picture is at the bottom of the sidebar here, so its menu opens above it. */
+@media (min-width: 721px) { :root[data-theme="applemusic"] .account[data-style="menu"] { inset: auto auto 56px 12px; } }
+
+/* The player is across the top here, so it holds the window's buttons and moves the window. */
+@media (min-width: 721px) {
+  :root[data-theme="applemusic"][data-frameless] .bar { padding-right: 150px; app-region: drag; }
+  :root[data-theme="applemusic"][data-frameless] .bar :is(a, button, input, label) { app-region: no-drag; }
 }

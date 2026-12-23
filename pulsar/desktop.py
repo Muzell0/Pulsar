@@ -26,6 +26,7 @@ from .app import create_app
 from .config import load_settings, move_old_install, save_settings
 from .diagnostics import setup_logging
 from .sync import PeerStore
+from .titlebar import WindowApi
 from .updater import relaunch, wait_for_port
 
 log = logging.getLogger("pulsar.desktop")
@@ -112,9 +113,10 @@ def main() -> None:
     if peer.paired and peer.remote:  # Settings > Your other PCs: use the main PC's Pulsar here
         start_url = peer.open_url(local) if _already_running(peer.url, peer.token) else f"{local}/?mainoff=1#/home"
     # --tray: started with Windows (the setup's "Start Pulsar with Windows"): only the tray icon at first.
+    controls = WindowApi()
     window = webview.create_window(
         "Pulsar", start_url, width=1360, height=860, min_size=(420, 560), background_color=BG, text_select=False,
-        hidden="--tray" in sys.argv and _has_tray(),
+        hidden="--tray" in sys.argv and _has_tray(), js_api=controls,
     )
 
     quitting = threading.Event()
@@ -128,8 +130,10 @@ def main() -> None:
 
     window.events.closing += on_closing
     window.events.shown += lambda: _set_window_icon(window)
+    _own_titlebar(window, controls)
 
     tray = _start_tray(window, local, quitting, settings.data_dir)
+    _start_taskbar(window, local, quitting, settings.data_dir, app)
 
     if app is not None:
         def restart():
@@ -244,6 +248,94 @@ def _set_window_icon(window) -> None:
         form.Invoke(Action(lambda: setattr(form, "Icon", Icon(ico))))
     except Exception as e:
         log.debug("Couldn't set the window icon: %s", e)
+
+
+def _own_titlebar(window, controls: WindowApi) -> None:
+    """Pulsar's top bar is the title bar (titlebar.py)."""
+    if os.name != "nt":
+        return
+    from . import titlebar
+
+    def shown():
+        try:
+            from System import Action  # pythonnet, which pywebview uses on Windows
+            form, bar = window.native, controls._bar or titlebar.TitleBar()
+
+            def on_its_thread():
+                bar.attach(int(form.Handle.ToInt64()))
+                try:  # lets the page mark where the window can be dragged (app-region in styles.css)
+                    form.webview.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
+                except Exception as e:
+                    log.debug("Dragging goes through the page: %s", e)
+            form.Invoke(Action(on_its_thread))
+            first, controls._bar = controls._bar is None, bar
+            if first:
+                titlebar.fit(window, bar)  # the page may have been loaded for a while (started in the tray)
+        except Exception as e:
+            log.warning("Kept the normal title bar: %s", e)
+
+    def loaded():
+        if controls._bar:
+            titlebar.fit(window, controls._bar)
+
+    window.events.shown += shown
+    window.events.loaded += loaded
+
+
+def _start_taskbar(window, local: str, quitting: threading.Event, data_dir: Path, app) -> None:
+    """Previous, play/pause, next and repeat under Pulsar's picture in the taskbar (taskbar.py)."""
+    if os.name != "nt":
+        return
+    from . import taskbar
+
+    store = PeerStore(data_dir)
+
+    def where() -> tuple[str, dict]:
+        """The Pulsar this window shows: the main PC's or this one."""
+        p = store.load()
+        return (p.url, {"x-pulsar-token": p.token}) if p.paired and p.remote else (local, {})
+
+    def read() -> dict:
+        base, headers = where()
+        if base == local and app is not None:
+            p = app.state.player
+            return {"current": p.current, "playing": p.playing, "repeat": p.repeat}
+        return httpx.get(f"{base}/api/player", timeout=3, headers=headers).json()
+
+    def click(button: int) -> None:
+        def run():
+            base, headers = where()
+            try:
+                if button == taskbar.REPEAT:
+                    httpx.post(f"{base}/api/player/repeat", timeout=3, headers=headers, json={"mode": taskbar.NEXT_REPEAT[buttons.state.get("repeat", "off")]})
+                else:
+                    httpx.post(f"{base}/api/player/{('previous', 'toggle', 'next')[button]}", timeout=3, headers=headers)
+            except Exception as e:
+                log.info("Taskbar button: %s", type(e).__name__)
+        threading.Thread(target=run, daemon=True).start()  # never hold up the window
+
+    try:
+        buttons = taskbar.Buttons(click)
+    except Exception as e:
+        log.info("No taskbar buttons: %s", e)
+        return
+
+    def attach(*_):
+        try:
+            from System import Action  # pythonnet, which pywebview uses on Windows
+            form = window.native
+
+            def on_its_thread():
+                try:
+                    buttons.attach(int(form.Handle.ToInt64()))
+                except Exception as e:
+                    log.warning("No taskbar buttons: %s", e)
+            form.Invoke(Action(on_its_thread))
+        except Exception as e:
+            log.warning("No taskbar buttons: %s", e)
+
+    window.events.shown += attach
+    threading.Thread(target=taskbar.follow, args=(read, buttons.update, quitting), name="pulsar-taskbar", daemon=True).start()
 
 
 def _has_tray() -> bool:

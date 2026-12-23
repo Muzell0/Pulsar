@@ -43,9 +43,10 @@ log = logging.getLogger("pulsar.spotify")
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 API = "https://api.spotify.com/v1"
-SCOPES = ("playlist-read-private playlist-read-collaborative user-library-read "
+SCOPES = ("playlist-read-private playlist-read-collaborative user-library-read playlist-modify-private "
           "user-read-playback-state user-modify-playback-state")  # the last two: "Play through Spotify"
 CONTROL_SCOPE = "user-modify-playback-state"
+COPY_SCOPE = "playlist-modify-private"  # copying a playlist to Spotify (platforms.py)
 SYNC_EVERY = 30 * 60
 RETRY_UNMATCHED_AFTER = 7 * 24 * 3600
 MIN_GAP = 0.6  # seconds between Web API requests
@@ -87,18 +88,19 @@ class SyncStatus:
 
 
 class Spotify:
-    def __init__(self, db: Database, settings, youtube, http_getter):
+    def __init__(self, db: Database, settings, youtube, http_getter, folder: Path | None = None):
         self.db = db
         self.settings = settings
         self.youtube = youtube
         self._http = http_getter
-        self.token_path = Path(settings.data_dir) / "spotify_token.json"
+        self.token_path = Path(folder or settings.data_dir) / "spotify_token.json"  # each profile has its own
         self.status = SyncStatus()
         self._pending: dict[str, str] = {}  # login state -> PKCE verifier
         self._lock = asyncio.Lock()
         self._likes_full_at = 0.0
         self._blocked_until = 0.0   # Spotify said "wait" (rate limit) until this time
         self._last_call = 0.0
+        self.skip = set  # playlists that are Pulsar's own copies: not to be brought back in
         self.on_synced = None  # called after each sync (playback refreshes its song map)
         self._loading: set[str] = set()  # saved playlists whose songs are loading now
         self._load_errors: dict[str, str] = {}
@@ -266,6 +268,10 @@ class Spotify:
     def can_control(self) -> bool:
         """Did the login include permission to control playback? (Older logins didn't.)"""
         return bool(self._token) and CONTROL_SCOPE in (self._token.get("scope") or "")
+
+    @property
+    def can_make_playlists(self) -> bool:
+        return bool(self._token) and COPY_SCOPE in (self._token.get("scope") or "")
 
     async def call(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> dict | None:
         """Any Web API request. Returns the JSON answer, or None for 'no content'."""
@@ -450,7 +456,8 @@ class Spotify:
     async def _sync_playlists(self) -> None:
         self.status.phase = "Playlists"
         me = self._token.get("user_id") or (await self.get("/me")).get("id")
-        playlists = await self._all("/me/playlists")
+        copies = self.skip()
+        playlists = [p for p in await self._all("/me/playlists") if p and p.get("id") not in copies]
         mirrored = self.db.spotify_playlists()
         seen, copied, saved = set(), 0, 0
         fills, backlog = 0, 0

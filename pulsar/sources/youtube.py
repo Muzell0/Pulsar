@@ -49,7 +49,7 @@ def _short(e: Exception) -> str:
             return (f"YouTube wants to check you're not a bot, even with your {signin_name()} sign-in. "
                     "Open youtube.com in that browser, play any video, close the browser, then try again")
         return "YouTube wants to check you're not a bot. Turn on Settings > YouTube sign-in to fix it"
-    return text if len(text) <= 140 else text[:137] + "..."
+    return text if len(text) <= 300 else text[:297] + "..."
 
 
 @dataclass
@@ -129,6 +129,7 @@ def to_track(item: dict, fallback_cover: list | None = None) -> Track | None:
         cover=_big_thumb(item.get("thumbnails") or item.get("thumbnail") or fallback_cover, vid),
         artist_id=next((a["id"] for a in artists if a.get("id")), None),
         album_id=album.get("id") if isinstance(album, dict) else None,
+        explicit=item.get("isExplicit"),
         url=f"https://music.youtube.com/watch?v={vid}",
     )
 

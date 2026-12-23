@@ -6,10 +6,10 @@ import deno
 import imageio_ffmpeg
 from PyInstaller.utils.hooks import collect_all
 
-datas, binaries, hiddenimports = [("pulsar/web", "pulsar/web")], [], ["pulsar.desktop"]
+datas, binaries, hiddenimports = [("pulsar/web", "pulsar/web")], [], ["pulsar.desktop", "pulsar.taskbar", "pulsar.titlebar"]
 if os.path.exists("pulsar/history.json"):  # Settings > Version history (installer/make_history.py)
     datas.append(("pulsar/history.json", "pulsar"))
-for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen"):
+for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen", "cryptography"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

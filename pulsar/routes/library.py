@@ -7,15 +7,18 @@ import re
 import time
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from ..cache import DownloadError
 from ..offline import KEY, LIMITS
 from ..importers import ImportError_, fetch_spotify_embed, parse_export, parse_spotify_url
 from ..models import Track
+from ..platforms import NAMES, PlatformError, parse_deezer, platform_of
 from ..sources.soundcloud import SoundCloudError
 from ..sources.youtube import SourceError, parse_youtube_url
+
+from .platforms import since
 
 router = APIRouter(prefix="/api")
 MAX_UPLOAD = 200 * 1024 * 1024
@@ -33,6 +36,8 @@ def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
+        if why := st.people.blocked(d):
+            d["blocked"] = why
         out.append(d)
     return out
 
@@ -43,7 +48,7 @@ def _source_errors(fn):
     async def wrapper(*args, **kwargs):
         try:
             return await fn(*args, **kwargs)
-        except (SourceError, SoundCloudError, ImportError_, DownloadError) as e:
+        except (SourceError, SoundCloudError, ImportError_, DownloadError, PlatformError) as e:
             raise HTTPException(502, str(e))
     return wrapper
 
@@ -91,6 +96,8 @@ def summary(request: Request):
     playlists = db.playlists()
     for p in playlists:
         # Someone else's playlist you saved on Spotify: lives in the "Saved playlists" group.
+        p["since"], p["since_kind"] = since(p)
+        p["platforms"] = [platform_of(p["origin"]), *(k for k in _st(request).platforms.data["copies"].get(p["id"], {}))]
         p["saved"] = p["origin"] == "spotify-sync" and p["owner"] is not None and not p["collaborative"]
     return {
         "playlists": playlists,
@@ -214,7 +221,10 @@ def get_playlist(pid: str, request: Request):
         raise HTTPException(404, "That playlist doesn't exist anymore")
     p["tracks"] = _decorate(request, p["tracks"])
     for t, (added_at, added_by) in zip(p["tracks"], p.pop("added")):
-        t["added_at"], t["added_by"] = added_at, added_by
+        t["added_at"], t["added_by"] = added_at or None, added_by
+    p["since"], p["since_kind"] = since(p)
+    p["platform"] = platform_of(p["origin"])
+    p["copies"] = _st(request).platforms.copies(pid)
     if p["origin"] == "spotify-sync":
         st = _st(request)
         info = st.db.spotify_id_for(pid) or {}
@@ -568,7 +578,12 @@ async def import_link(body: LinkIn, request: Request):
             return {"kind": "playlist", "id": pid, "count": len(tracks)}
         return {"kind": "tracks", "tracks": _decorate(request, tracks)}
 
-    raise HTTPException(400, "Pulsar can open YouTube, YouTube Music, SoundCloud and Spotify links.")
+    dz = parse_deezer(url) if "deezer.com" in url else None
+    if dz and dz[0] == "playlist":
+        p = await st.platforms.deezer.playlist(dz[1])
+        return {"kind": "job", "job": st.importer.start(p.name, [p], origin="deezer").public()}
+
+    raise HTTPException(400, "Pulsar can open YouTube, YouTube Music, SoundCloud, Spotify and Deezer links.")
 
 
 @router.post("/import/youtube-music")
@@ -611,7 +626,8 @@ async def import_soundcloud_profile(body: ProfileIn, request: Request):
 
 
 @router.post("/import/spotify-export")
-async def import_spotify_export(request: Request, files: list[UploadFile] = File(...)):
+async def import_spotify_export(request: Request, files: list[UploadFile] = File(...), platform: str = Form("")):
+    """Any app's music as a file: Spotify's data download, Library.xml, CSVs, or Pulsar's own JSON."""
     blobs, total = {}, 0
     for f in files:
         data = await f.read()
@@ -623,8 +639,9 @@ async def import_spotify_export(request: Request, files: list[UploadFile] = File
         export = parse_export(blobs)
     except ImportError_ as e:
         raise HTTPException(400, str(e))
-    job = _st(request).importer.start("Your Spotify library", export.playlists, liked=export.liked)
-    return {"job": job.public(), "liked": len(export.liked), "playlists": len(export.playlists)}
+    origin = platform if platform in NAMES else export.platform if export.platform in NAMES else "spotify"
+    job = _st(request).importer.start(f"Your {NAMES[origin]} library", export.playlists, liked=export.liked, origin=origin)
+    return {"platform": NAMES[origin], "job": job.public(), "liked": len(export.liked), "playlists": len(export.playlists)}
 
 
 @router.get("/import/jobs")

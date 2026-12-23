@@ -47,6 +47,8 @@ class Settings:
     # A browser to borrow your YouTube sign-in from, for when YouTube asks to
     # "confirm you're not a bot". "pulsar" is Pulsar's own sign-in (signin.py). "" means off.
     youtube_cookies: str = ""
+    # The ntfy server friends' notes go through (friends.py). Friends must all use the same one.
+    friends_relay: str = "https://ntfy.sh"
     # The file these settings came from (and get saved back to).
     path: Path | None = None
 
@@ -117,6 +119,10 @@ def load_settings(path: Path | None = None) -> Settings:
     if "youtube_cookies" in raw:
         b = str(raw["youtube_cookies"]).lower().strip()
         s.youtube_cookies = b if b in COOKIE_BROWSERS or b == "pulsar" else ""
+    if "friends_relay" in raw:
+        s.friends_relay = str(raw["friends_relay"]).strip().rstrip("/")
+        if not s.friends_relay.startswith(("https://", "http://")):
+            raise ValueError("friends_relay must be a web address, like https://ntfy.sh")
     return s
 
 
@@ -140,6 +146,7 @@ def save_settings(s: Settings) -> Path:
         f"auto_update = {'true' if s.auto_update else 'false'}",
         f"spotify_playback = {'true' if s.spotify_playback else 'false'}",
         f"youtube_cookies = {q(s.youtube_cookies)}",
+        *([f"friends_relay = {q(s.friends_relay)}"] if s.friends_relay != Settings.friends_relay else []),
         f"data_dir = {q(s.data_dir)}",
         "",
     ]

@@ -61,6 +61,12 @@ jobs:
           "Setup: {0:N1} MB" -f ((Get-Item dist/Pulsar-Setup.exe).Length / 1MB)
           Get-Content dist/latest.json
 
+      - name: Test the taskbar buttons and title bar (they need real Windows)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pytest -r requirements-test.txt
+          python -m pytest tests/test_taskbar.py tests/test_titlebar.py -q -rs
+
       - name: Publish rolling "latest" release
         if: github.ref == 'refs/heads/main'
         shell: pwsh

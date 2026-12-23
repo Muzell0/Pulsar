@@ -81,7 +81,7 @@ def test_every_design_file_is_loaded_and_saved_for_offline():
     assert shells == files == set(DESIGNS)
     for f in files:
         assert f'href="designs/{f}.css"' in index and f'"designs/{f}.css"' in sw
-    for js in ("shell", "nowpage", "wave", "account", "you"):
+    for js in ("shell", "nowpage", "wave", "account", "you", "people", "connect", "window", "platforms"):
         assert f'"js/{js}.js"' in sw
 
 
@@ -100,7 +100,7 @@ def test_a_design_file_only_touches_its_own_design(design):
 
 def test_every_icon_exists():
     index = (WEB / "index.html").read_text()
-    for js in ("shell", "nowpage", "views", "account", "you"):
+    for js in ("shell", "nowpage", "views", "account", "you", "people", "connect", "window", "platforms"):
         for icon in re.findall(r"""["#](i-[a-z-]+)["']""", (WEB / f"js/{js}.js").read_text()):
             assert f'id="{icon}"' in index, icon
 

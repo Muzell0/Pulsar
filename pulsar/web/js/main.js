@@ -3,7 +3,7 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, toast, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, clock, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
@@ -20,6 +20,11 @@ import { shell, markTab } from "./shell.js";
 import * as nowpage from "./nowpage.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
+import * as people from "./people.js";
+import * as connect from "./connect.js";
+import "./window.js";
+import * as platforms from "./platforms.js";
+import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
 if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
@@ -47,6 +52,7 @@ function pageSource() {
 
 async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
+  if (start !== null && tracks[start]?.blocked) return toast(tracks[start].blocked);
   opts = { source: pageSource(), ...opts };
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
@@ -104,6 +110,8 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       ] }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
+    { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
+    ...(people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
@@ -148,7 +156,7 @@ function route() {
     if (!shownPage) { shownPage = "home"; views.render(["home"]); }  // opened straight on the player: Home goes under it
     return;
   }
-  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local"].includes(parts[0]) ? parts[0] : "page";
+  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local", "friends", "messages", "concerts"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   markTab(tab);
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
@@ -337,6 +345,18 @@ const engine = new Engine(audio, {
 });
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
 
+/** Open Settings at one block (a phone opens just the part that has it). */
+function openSettings(part, block) {
+  location.hash = `#/settings/${part}`;
+  let tries = 0;
+  const look = setInterval(() => {
+    const el = $(block);
+    if (el || ++tries > 40) clearInterval(look);
+    el?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, 100);
+}
+const FIX = [["YouTube sign-in", () => openSettings("devices", "#youtube-block")], ["Test YouTube", () => openSettings("about", "#trouble-block")]];
+
 // When a song won't play: say why, skip it, but stop after 3 in a row instead of burning the queue.
 async function songFailed() {
   const t = state?.current;
@@ -350,17 +370,17 @@ async function songFailed() {
   failuresInARow += 1;
   if (/not a bot/.test(reason)) { // every song would fail the same way, so stop instead of skipping
     await post("/api/player/pause").catch(() => {});
-    toast(`Couldn't play ${t?.title ?? "that song"}: ${reason}.`);
+    notice(`Couldn't play ${t?.title ?? "that song"}`, `${reason}. The music is paused, because the next songs would stop the same way.`, FIX);
     failuresInARow = 0;
     return;
   }
   if (failuresInARow >= 3) {
     await post("/api/player/pause").catch(() => {});
-    toast(`3 songs in a row wouldn't play${reason ? ` (${reason})` : ""}. Open Settings > Troubleshooting and run Test YouTube.`);
+    notice("3 songs in a row wouldn't play", `${reason ? `${reason}. ` : ""}The music is paused. Test YouTube shows which step breaks.`, [FIX[1]]);
     failuresInARow = 0;
     return;
   }
-  toast(`Couldn't play ${t?.title ?? "that song"}${reason ? `: ${reason}` : ""}. Skipping it.`);
+  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.");
   setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
 }
 
@@ -395,7 +415,7 @@ const controls = {
       toast({ all: "Repeating the whole queue", one: "Repeating this song", off: "Repeat off" }[mode]);
     }
   },
-  device: (el) => deviceMenu(el),
+  device: () => connect.open(),
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ctl]");
@@ -461,14 +481,11 @@ function setFill(input) {
 }
 
 const playOn = (id) => attempt(() => post("/api/player/output", { client: id }));
-function deviceMenu(el) {
-  const clients = state?.clients ?? [];
-  openMenu(el, [{ label: "Play on" }, ...clients.map((c) => ({
-    text: c.id === clientId ? `${c.name} (this device)` : c.name,
-    checked: state?.output?.id === c.id,
-    run: () => playOn(c.id),
-  }))]);
-}
+connect.init({
+  state: () => state, clientId, playOn, canSetVolume,
+  setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
+  control: (what) => (what === "play" ? setPlaying(!state?.playing) : attempt(() => post(`/api/player/${what === "next" ? "next" : "previous"}`))),
+});
 
 // ---------- sleep timer ----------
 // The timer lives on the server, so every device shows it and it works whichever one plays.
@@ -648,10 +665,7 @@ function render(prev) {
   const ext = s.external ? (s.external_label || "Spotify") : null;
   $$(".device-line").forEach((el) => (el.textContent = ext ? `Playing in ${ext}` : !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`));
   $$('[data-ctl="device"]').forEach((el) => el.classList.toggle("is-elsewhere", !!ext || (!!out && !here)));
-  const strip = $("#device-strip");
-  strip.hidden = !ext && (!out || here);
-  if (ext) strip.textContent = `Playing in ${ext}`;
-  else if (out && !here) strip.textContent = `Playing on ${out.name}`;
+  connect.update(s);
 
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
@@ -786,6 +800,8 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
+  } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
+    people.onEvent(msg);
   } else if (msg.type === "signin") { // the Sign in here window finished
     toast(msg.message);
     if (location.hash.startsWith("#/settings")) route();
@@ -859,12 +875,23 @@ upBtn.addEventListener("click", async () => {
   ]);
 });
 
+// Spotify's ••• menu: what the other designs have as buttons along the top.
+$("#btn-dots").addEventListener("click", (e) => openMenu(e.currentTarget, [
+  { text: "Change the design", icon: "i-paint", run: () => designMenu($("#btn-dots")) },
+  { text: "Import music", icon: "i-import", run: () => (location.hash = "#/import") },
+  { text: "Full screen", icon: "i-full", run: () => stage.toggle(() => stage.draw(state)) },
+  { sep: true },
+  ...(upBtn.hidden ? [] : [{ text: update?.behind ? "Update Pulsar" : "Check for updates", icon: "i-update", run: () => upBtn.click() }]),
+  { text: "Settings", icon: "i-gear", run: () => (location.hash = "#/settings") },
+]));
+
 let wasDown = false;
 async function start() {
   const info = await api("/api/info").catch(() => null);
   if (!info) return; // locked: the token prompt is up
-  await store.refreshLibrary();
+  await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
   route();
+  people.load();
   if (info.can_update) {
     upBtn.hidden = false;
     update = { behind: info.update_available ? 1 : 0, incoming: [] };
