@@ -129,6 +129,7 @@ def to_track(item: dict, fallback_cover: list | None = None) -> Track | None:
         cover=_big_thumb(item.get("thumbnails") or item.get("thumbnail") or fallback_cover, vid),
         artist_id=next((a["id"] for a in artists if a.get("id")), None),
         album_id=album.get("id") if isinstance(album, dict) else None,
+        explicit=item.get("isExplicit"),
         url=f"https://music.youtube.com/watch?v={vid}",
     )
 

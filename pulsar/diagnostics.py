@@ -31,6 +31,7 @@ def setup_logging(data_dir: Path) -> Path:
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
     root = logging.getLogger()
     root.setLevel(logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs whole addresses, and some hold a key
     if not any(isinstance(h, RotatingFileHandler) for h in root.handlers):
         fh = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
         fh.setFormatter(fmt)

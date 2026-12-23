@@ -33,6 +33,8 @@ def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
+        if why := st.people.blocked(d):
+            d["blocked"] = why
         out.append(d)
     return out
 

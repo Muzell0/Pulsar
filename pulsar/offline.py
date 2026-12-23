@@ -51,6 +51,7 @@ class Offline:
     def __init__(self, db, downloads: Downloads, quality: Callable[[], str], prefs: dict | None = None,
                  save_prefs: Callable[[dict], None] | None = None, playing: Callable[[], str | None] = lambda: None):
         self.db = db
+        self.others: Callable[[], list] = list       # the other profiles' databases: they share the files
         self.downloads = downloads
         self.quality = quality
         self.prefs = clean_prefs(prefs)
@@ -85,13 +86,13 @@ class Offline:
         self.db.clear_offline()
 
         def go():
-            return sum(self.downloads.remove(t) for t in self.db.downloaded_ids())
+            return sum(self.downloads.remove(t) for t in self.db.downloaded_ids() - self._theirs())
         before = self.db.downloads_size()
         removed = await asyncio.to_thread(go)
         return {"removed": removed, "freed": before - self.db.downloads_size(), **self.status()}
 
     def set_prefs(self, changes: dict) -> dict:
-        self.prefs = clean_prefs({**self.prefs, **changes})
+        self.prefs.update(clean_prefs({**self.prefs, **changes}))  # one set of prefs, shared by every profile
         if self.save_prefs:
             self.save_prefs({"offline": self.prefs})
         self.wake()
@@ -204,9 +205,16 @@ class Offline:
         self.count += 1
         self.finished.append((self.count, track.id))
 
+    def _theirs(self) -> set[str]:
+        """Songs another profile keeps downloaded: they stay, whatever this one does."""
+        return set().union(*(db.offline_wanted() for db in self.others()))
+
     def sweep(self, now: bool = False) -> tuple[int, int]:
         """Delete songs that were only here for a playlist and aren't in one anymore."""
         unwanted = self.db.offline_unwanted()
+        if unwanted:
+            theirs = self._theirs()
+            unwanted = [u for u in unwanted if u[0] not in theirs]
         ids, t = {i for i, _ in unwanted}, time.time()
         self._unwanted = {i: self._unwanted.get(i, t) for i in ids}
         removed = freed = 0

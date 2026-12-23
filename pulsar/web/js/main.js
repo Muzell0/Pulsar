@@ -20,6 +20,8 @@ import { shell, markTab } from "./shell.js";
 import * as nowpage from "./nowpage.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
+import * as people from "./people.js";
+import * as connect from "./connect.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
 if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
@@ -47,6 +49,7 @@ function pageSource() {
 
 async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
+  if (start !== null && tracks[start]?.blocked) return toast(tracks[start].blocked);
   opts = { source: pageSource(), ...opts };
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
@@ -104,6 +107,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       ] }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
+    ...(people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
@@ -148,7 +152,7 @@ function route() {
     if (!shownPage) { shownPage = "home"; views.render(["home"]); }  // opened straight on the player: Home goes under it
     return;
   }
-  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local"].includes(parts[0]) ? parts[0] : "page";
+  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local", "friends", "messages", "concerts"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   markTab(tab);
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
@@ -395,7 +399,7 @@ const controls = {
       toast({ all: "Repeating the whole queue", one: "Repeating this song", off: "Repeat off" }[mode]);
     }
   },
-  device: (el) => deviceMenu(el),
+  device: () => connect.open(),
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ctl]");
@@ -461,14 +465,11 @@ function setFill(input) {
 }
 
 const playOn = (id) => attempt(() => post("/api/player/output", { client: id }));
-function deviceMenu(el) {
-  const clients = state?.clients ?? [];
-  openMenu(el, [{ label: "Play on" }, ...clients.map((c) => ({
-    text: c.id === clientId ? `${c.name} (this device)` : c.name,
-    checked: state?.output?.id === c.id,
-    run: () => playOn(c.id),
-  }))]);
-}
+connect.init({
+  state: () => state, clientId, playOn, canSetVolume,
+  setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
+  control: (what) => (what === "play" ? setPlaying(!state?.playing) : attempt(() => post(`/api/player/${what === "next" ? "next" : "previous"}`))),
+});
 
 // ---------- sleep timer ----------
 // The timer lives on the server, so every device shows it and it works whichever one plays.
@@ -648,10 +649,7 @@ function render(prev) {
   const ext = s.external ? (s.external_label || "Spotify") : null;
   $$(".device-line").forEach((el) => (el.textContent = ext ? `Playing in ${ext}` : !out ? "No speaker picked" : here ? "This device" : `Playing on ${out.name}`));
   $$('[data-ctl="device"]').forEach((el) => el.classList.toggle("is-elsewhere", !!ext || (!!out && !here)));
-  const strip = $("#device-strip");
-  strip.hidden = !ext && (!out || here);
-  if (ext) strip.textContent = `Playing in ${ext}`;
-  else if (out && !here) strip.textContent = `Playing on ${out.name}`;
+  connect.update(s);
 
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
@@ -786,6 +784,8 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
+  } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
+    people.onEvent(msg);
   } else if (msg.type === "signin") { // the Sign in here window finished
     toast(msg.message);
     if (location.hash.startsWith("#/settings")) route();
@@ -863,8 +863,9 @@ let wasDown = false;
 async function start() {
   const info = await api("/api/info").catch(() => null);
   if (!info) return; // locked: the token prompt is up
-  await store.refreshLibrary();
+  await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
   route();
+  people.load();
   if (info.can_update) {
     upBtn.hidden = false;
     update = { behind: info.update_available ? 1 : 0, incoming: [] };

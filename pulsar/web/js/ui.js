@@ -128,7 +128,7 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
 // ---------- prompt dialog ----------
-export function ask({ title, text = "", value = "", ok = "Save", placeholder = "" }) {
+export function ask({ title, text = "", value = "", ok = "Save", placeholder = "", pin = false }) {
   const d = $("#prompt-dialog");
   $("#prompt-title").textContent = title;
   $("#prompt-text").textContent = text;
@@ -137,6 +137,8 @@ export function ask({ title, text = "", value = "", ok = "Save", placeholder = "
   input.value = value;
   input.placeholder = placeholder;
   input.hidden = value === null;
+  input.type = pin ? "password" : "text";
+  input.inputMode = pin ? "numeric" : "";
   d.showModal();
   if (!input.hidden) { input.focus(); input.select(); }
   return new Promise((resolve) => {
@@ -200,9 +202,9 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
       : `<svg class="src" aria-label="${t.source}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`;
     const artistLine = t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}" data-stop>${esc(artists(t))}</a>` : esc(artists(t));
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
-    return `<div class="row${t.id === currentId ? " is-current" : ""}" data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
+    return `<div class="row${t.id === currentId ? " is-current" : ""}${t.blocked ? " is-blocked" : ""}"${t.blocked ? ` title="${esc(t.blocked)}"` : ""} data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">
       <span class="r-num">${numbered ? `<span class="n">${i + 1}</span>` : ""}<i class="eq" aria-hidden="true"><b></b><b></b><b></b></i><svg class="play-glyph"><use href="#i-play"/></svg></span>
-      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}<span>${artistLine}</span>${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div></div></div>
+      <div class="r-song">${thumb}<div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${src}${t.explicit ? `<i class="explicit" role="img" aria-label="Explicit" title="Explicit">E</i>` : ""}<span>${artistLine}</span>${t.where ? `<span class="r-where">${esc(t.where)}</span>` : ""}</div></div></div>
       <div class="r-album">${album}</div>
       ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
       <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>

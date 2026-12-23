@@ -87,12 +87,12 @@ class SyncStatus:
 
 
 class Spotify:
-    def __init__(self, db: Database, settings, youtube, http_getter):
+    def __init__(self, db: Database, settings, youtube, http_getter, folder: Path | None = None):
         self.db = db
         self.settings = settings
         self.youtube = youtube
         self._http = http_getter
-        self.token_path = Path(settings.data_dir) / "spotify_token.json"
+        self.token_path = Path(folder or settings.data_dir) / "spotify_token.json"  # each profile has its own
         self.status = SyncStatus()
         self._pending: dict[str, str] = {}  # login state -> PKCE verifier
         self._lock = asyncio.Lock()

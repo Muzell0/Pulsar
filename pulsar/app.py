@@ -17,20 +17,15 @@ from .config import Settings, load_settings
 from .db import Database
 from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, volume_pref
 from .loudness import Loudness
-from .mixes import Mixes
-from .releases import Releases
-from .alarm import Alarm
-from .undo import UndoBook
+from .people import People, kept_from_kids
+from .profiles import Profiles
 from .cache import Downloads
-from .offline import Offline
-from .importers import Importer
 from .sync import Syncer
 from .lyrics import Lyrics
 from .updater import Updater
-from .spotify import Spotify
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
+from .routes import api, diagnostics as diagnostics_routes, discover, library, lyrics as lyrics_routes, people as people_routes, settings as settings_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -67,7 +62,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     def track_started(t):
         if not player.private:
-            db.add_history(t, player.played_from(t))
+            app.state.db.add_history(t, player.played_from(t))
+            app.state.friends.playing(t)
         if loudness_box:
             loudness_box[0].request(t.id)
 
@@ -79,8 +75,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.normalize = normalize_pref(prefs)
     player.autoplay = bool(prefs.get("autoplay", True))
     player.smart = bool(prefs.get("smart", False)) and player.shuffle
-    player.resume_lookup = db.resume_point          # long tracks pick up where you left off
-    player.on_resume_point = db.save_resume_point
+    player.resume_lookup = lambda tid: app.state.db.resume_point(tid)          # long tracks pick up where you left off
+    player.on_resume_point = lambda tid, at: app.state.db.save_resume_point(tid, at)
     player.on_prefs = lambda changes: save_prefs(settings.data_dir, changes)
 
     def warm_up(t):
@@ -98,13 +94,12 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             asyncio.get_running_loop().create_task(fetch())
 
     player.on_upcoming = warm_up
-    mixes = Mixes(db, yt, settings.data_dir)
     finding: set[asyncio.Task] = set()  # keeps the look-ups below alive until they finish
 
     def find_similar(use, tracks, count, seeds):
         async def go():
             try:
-                use(await mixes.similar_to(tracks, count, seeds))
+                use(await app.state.mixes.similar_to(tracks, count, seeds))
             except Exception as e:  # offline or YouTube said no: the queue just ends as it is
                 log.info("No similar songs: %s", e)
         try:
@@ -125,7 +120,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     player.on_autoplay = autoplay
     player.on_smart = smart_shuffle
-    player.is_liked = db.is_liked
+    player.is_liked = lambda t: app.state.db.is_liked(t)
 
     def warm_hint(t):
         """The pointer is resting on a song: get it ready in case it gets clicked.
@@ -149,12 +144,10 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         if scan_on_start:
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, settings.music_dirs)
             background.append(asyncio.create_task(app.state.updater.background()))
-            background.append(asyncio.create_task(app.state.spotify.background()))
-            background.append(asyncio.create_task(app.state.releases.background()))
-            background.append(asyncio.create_task(app.state.alarm.background()))
-            background.append(asyncio.create_task(app.state.offline.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
+            app.state.people.start()
         yield
+        app.state.people.stop()
         for task in background:
             task.cancel()
         await app.state.http.aclose()
@@ -167,28 +160,17 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
-    app.state.offline = Offline(db, downloads, lambda: settings.audio_quality, prefs.get("offline"),
-                                lambda changes: save_prefs(settings.data_dir, changes),
-                                lambda: player.current.id if player.current else None)
-    app.state.importer = Importer(db, yt)
     app.state.updater = Updater()
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
-    app.state.spotify = Spotify(db, settings, yt, lambda: app.state.http)
-    app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, db, settings)
     app.state.player = player
+    app.state.people = People(app.state, Profiles(settings.data_dir), db, prefs, lambda changes: save_prefs(settings.data_dir, changes))
+    player.blocked = app.state.people.blocked
+    app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, app.state.db, settings)
     app.state.loudness = Loudness(db, downloads, yt, lambda: app.state.http, settings.data_dir)
     loudness_box.append(app.state.loudness)
 
-    def new_releases(found):
-        """Tell every open device (a message, and the dot on the bell)."""
-        player._broadcast({"type": "releases", "unseen": db.unseen_releases(),
-                           "found": [{"title": r["title"], "artist": r["artist"], "kind": r["kind"], "id": r["browse_id"]} for r in found]})
-    app.state.releases = Releases(db, yt, on_new=new_releases)
-    app.state.alarm = Alarm(settings.data_dir, player, db)
-    app.state.mixes = mixes
-    app.state.undo = UndoBook()
     app.state.syncer = Syncer(db, settings.data_dir, on_change=lambda: player._broadcast({"type": "synced"}))
 
     @app.middleware("http")
@@ -199,6 +181,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             given = request.headers.get("x-pulsar-token") or request.query_params.get("token") or ""
             if not hmac.compare_digest(given, settings.token):
                 return JSONResponse({"detail": "Missing or wrong token"}, status_code=401)
+        if app.state.people.profiles.active["kid"] and kept_from_kids(request.method, request.url.path):
+            return JSONResponse({"detail": "A kid profile can't change this. Switch to a parent's profile first."}, status_code=403)
         res = await call_next(request)
         # Your likes or playlists may have changed: the downloaded ones follow along.
         if request.method not in ("GET", "HEAD") and request.url.path.startswith(("/api/likes", "/api/playlists", "/api/undo")):
@@ -220,6 +204,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(settings_routes.pair_router)
     app.include_router(update.router)
     app.include_router(themes_routes.router)
+    app.include_router(people_routes.router)
     app.include_router(sync_routes.router)
     app.include_router(lyrics_routes.router)
     app.include_router(spotify_routes.router)

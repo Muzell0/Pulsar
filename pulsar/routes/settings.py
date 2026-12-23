@@ -74,6 +74,7 @@ def pair_code(app_state) -> dict:
 def get_settings(request: Request):
     st = request.app.state.settings
     here = _is_local(request)
+    kid = request.app.state.people.profiles.active["kid"]
     return {
         "editable": here,
         "music_dirs": [str(p) for p in st.music_dirs],
@@ -87,8 +88,8 @@ def get_settings(request: Request):
         "config_path": str(st.path) if here and st.path else None,
         "data_dir": str(st.data_dir) if here else None,
         "log_file": str(st.data_dir / "pulsar.log") if here else None,
-        "pair_url": _pair_url(request) if here else None,
-        "pair_code": pair_code(request.app.state)["code"] if here and st.shared else None,
+        "pair_url": _pair_url(request) if here and not kid else None,
+        "pair_code": pair_code(request.app.state)["code"] if here and st.shared and not kid else None,
         "addresses": _addresses() if here else [],
         "listening_on": request.app.state.listening_on,
         "tools": {k: bool(v) for k, v in tools.status().items()},

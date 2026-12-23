@@ -196,6 +196,7 @@ export async function recents(main, _, alive) {
 // ---------- Settings on a phone: a list first, then one part at a time ----------
 // Every block is still on the one Settings page. This only says which part each belongs to.
 export const PARTS = [
+  ["people", "i-people", "Profiles and friends", "Profiles • Parental controls • Friends • Concerts", ["#people-block"]],
   ["display", "i-note", "Content and display", "Design • Colors • Folders", ["#appearance-block"]],
   ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm", ["#playback-block", "#alarm-block", "#radio-block"]],
   ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#quality-block", "#whisper-block"]],

@@ -20,6 +20,22 @@ at the top right (on Home on a phone) makes it look like another music app inste
   the weeks before it, plus 4 weeks, 6 months and all time. Share a week as text.
 - **Recents:** what you played, by day and by the playlist or album you played it from.
 - **Private session** (Settings > Playback): what you play isn't added to Recents or your stats.
+- **Playing on another device:** open Pulsar anywhere while music plays on your PC or phone and it says
+  where. The strip under the player (or the speaker button) opens the song, that device's volume, what's
+  next, and "This device" to bring the music over.
+- **Profiles** (your picture > Switch): everyone gets their own likes, playlists, Recents, stats, friends
+  and Spotify. All devices control one player, so switching changes it everywhere. Downloads, local
+  files and PC-to-PC sync stay shared or with the first profile.
+- **Parental controls** (Settings > Profiles, friends and concerts): kid profiles need your PIN to leave
+  and can't change settings. Turn off explicit songs, videos and SoundCloud, or friends, and block
+  artists. It stops kids in the app, not someone who edits files on the PC. Forgot the PIN? Quit Pulsar
+  and delete the `"pin"` entry in `profiles.json` in the data folder.
+- **Friends and messages:** swap friend codes with someone who has Pulsar to see what they're playing and
+  their week in music, and to send messages and songs. It's off until you turn it on. See
+  [Friends and privacy](#friends-and-privacy).
+- **Concerts:** shows near you by artists you follow or play most, checked daily, with ticket links.
+  Needs your own free Ticketmaster key; the Concerts page walks you through it.
+- **Taskbar buttons** (Windows): point at Pulsar in the taskbar for previous, play/pause, next and repeat.
 - **On a phone,** your picture on Home opens your stats, Recents, new releases, downloads, settings and
   your devices (tap one to move the music there), and Settings opens one part at a time.
 - **Made for you** (on Home): up to four **Daily mixes** around your top artists, **On repeat**,
@@ -181,6 +197,20 @@ can't change the volume of music in a web app).
 - **Play through Spotify:** a switch in Settings > Spotify. Needs the Spotify app open; otherwise songs
   play in Pulsar as usual. Turning it on asks you to reconnect Spotify once.
 
+## Friends and privacy
+Spotify doesn't let other apps see friend activity or messages, so friends need Pulsar too.
+
+- Notes go through [ntfy.sh](https://ntfy.sh), a free message service that keeps them about 12 hours. If
+  someone's PC is off longer, Pulsar sends messages again for up to two weeks.
+- Everything is locked on your PC first (X25519 and ChaCha20-Poly1305), so ntfy can't read it. It can
+  see that something was sent, when, how big, and from which internet address.
+- A friend code only lets someone ask. Make a new one any time and the old one stops working.
+- A private session, or turning off sharing, sends nothing about what you play.
+- Messages show up while Pulsar is open. There are no phone notifications: iPhones only allow those for
+  apps on a secure web address, which a home PC doesn't have.
+- Want your own server? Run ntfy and set `friends_relay = "https://your.server"` in `pulsar.toml`.
+  Friends have to use the same one.
+
 ## When a song won't play
 - **Settings > Troubleshooting > Test YouTube** checks every step a song goes through and shows which
   one breaks. The log is `data\pulsar.log`.
@@ -233,6 +263,9 @@ Stella can say out loud.
 - `pulsar/loudness.py` measures songs for Even out volume (`web/js/loudness.js` and `eq.js` do the turning up and down)
 - `pulsar/releases.py` followed artists and their new releases
 - `pulsar/alarm.py` the alarm clock
+- `pulsar/people.py`, `profiles.py`, `limits.py` profiles and parental controls
+- `pulsar/friends.py` friends and encrypted messages; `pulsar/concerts.py` concerts from Ticketmaster
+- `pulsar/taskbar.py` the buttons in the Windows taskbar preview
 - `pulsar/signin.py` Pulsar's own YouTube sign-in
 - `pulsar/updater.py` one-click updates (GitHub releases, or git for an install.bat copy)
 - `installer/`, `.github/workflows/setup.yml` Pulsar-Setup.exe and the Latest build release

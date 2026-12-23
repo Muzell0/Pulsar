@@ -23,6 +23,8 @@ class Track(BaseModel):
     # Links for artist/album pages (YouTube Music ids). Optional everywhere.
     artist_id: str | None = None
     album_id: str | None = None
+    # Marked explicit on YouTube Music. None: nobody says (videos, SoundCloud, songs saved before 0.17).
+    explicit: bool | None = None
     # Original web page (SoundCloud permalink, YouTube watch page).
     url: str | None = None
 

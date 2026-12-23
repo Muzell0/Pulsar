@@ -191,6 +191,46 @@ CREATE TABLE IF NOT EXISTS resume_points (
     updated_at REAL NOT NULL
 );
 
+-- Concerts near you by artists you like (concerts.py)
+CREATE TABLE IF NOT EXISTS concerts (
+    id       TEXT PRIMARY KEY,
+    artist   TEXT NOT NULL,
+    day      TEXT NOT NULL,           -- YYYY-MM-DD, where the show is
+    data     TEXT NOT NULL,           -- JSON: name, time, venue, city, url
+    found_at REAL NOT NULL,
+    seen     INTEGER NOT NULL DEFAULT 0
+);
+
+-- Friends (friends.py). The id is their public key.
+CREATE TABLE IF NOT EXISTS friends (
+    id       TEXT PRIMARY KEY,
+    name     TEXT NOT NULL,
+    state    TEXT NOT NULL,           -- asked (by you) | wants (to be yours) | friend | no
+    inbox    TEXT,                    -- where to ask them, until they say yes
+    feed_key TEXT,                    -- opens what they share with friends
+    feed     TEXT,                    -- the last of it, JSON
+    feed_at  REAL,
+    added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id        TEXT PRIMARY KEY,
+    friend_id TEXT NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+    mine      INTEGER NOT NULL,
+    text      TEXT NOT NULL DEFAULT '',
+    track     TEXT,                   -- JSON Track
+    at        REAL NOT NULL,
+    state     TEXT NOT NULL DEFAULT 'new'  -- mine: sending | sent | delivered | failed. Theirs: new | read
+);
+CREATE INDEX IF NOT EXISTS idx_messages ON messages(friend_id, at);
+-- What friends haven't confirmed yet: sent again until they do.
+CREATE TABLE IF NOT EXISTS outbox (
+    id        TEXT PRIMARY KEY,
+    friend_id TEXT NOT NULL,
+    body      TEXT NOT NULL,
+    first_at  REAL NOT NULL,
+    next_at   REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS history (
     rowid     INTEGER PRIMARY KEY AUTOINCREMENT,
     id        TEXT NOT NULL,
@@ -200,14 +240,24 @@ CREATE TABLE IF NOT EXISTS history (
 """
 
 
+# These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
+SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms")
+
+
 class Database:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, shared: Path | None = None):
+        """shared: another Pulsar database to use for the SHARED tables (a second profile)."""
         self.path = path
+        self.shared: Path | None = None
         self._liked_cache: tuple[set[str], set[str]] | None = None
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
             self._migrate(c)
+            if shared:  # without its own, a table's name means the one in the attached database
+                for table in SHARED:
+                    c.execute(f"DROP TABLE IF EXISTS {table}")
+        self.shared = shared
 
     def _migrate(self, c: sqlite3.Connection) -> None:
         version = c.execute("PRAGMA user_version").fetchone()[0]
@@ -284,8 +334,10 @@ class Database:
     def conn(self) -> Iterator[sqlite3.Connection]:
         c = sqlite3.connect(self.path, timeout=10)
         c.row_factory = sqlite3.Row
-        c.execute("PRAGMA foreign_keys = ON")
         try:
+            c.execute("PRAGMA foreign_keys = ON")
+            if self.shared:
+                c.execute("ATTACH DATABASE ? AS shared", (str(self.shared),))
             yield c
             c.commit()
         finally:
@@ -1046,6 +1098,11 @@ class Database:
             return [(r["id"], r["size"]) for r in c.execute(
                 f"SELECT id, size FROM downloads WHERE by_list = 1 AND id NOT IN (SELECT id FROM {self._WANTED})")]
 
+    def offline_wanted(self) -> set[str]:
+        """Songs this profile's downloaded playlists (and picks) need."""
+        with self.conn() as c:
+            return {r[0] for r in c.execute(f"SELECT id FROM {self._WANTED} UNION SELECT id FROM offline_picks")}
+
     def offline_progress(self) -> dict[str, dict]:
         """Each downloaded playlist: how many different songs it has, and how many are here."""
         out = {}
@@ -1223,6 +1280,42 @@ class Database:
     def mark_releases_seen(self) -> None:
         with self.conn() as c:
             c.execute("UPDATE releases SET seen = 1 WHERE seen = 0")
+
+    # ---- concerts ----------------------------------------------------------------------
+    def save_concerts(self, rows: list[dict], artists: list[str]) -> list[dict]:
+        """What's on now for these artists. Shows that are gone from the list go. Returns the new ones."""
+        new, now = [], time.time()
+        with self.conn() as c:
+            have = {r["id"]: r["artist"] for r in c.execute("SELECT id, artist FROM concerts")}
+            ids = {r["id"] for r in rows}
+            c.executemany("DELETE FROM concerts WHERE id = ?", [(i,) for i, a in have.items() if a in artists and i not in ids])
+            for r in rows:
+                if r["id"] not in have:
+                    new.append(r)
+                c.execute("INSERT INTO concerts (id, artist, day, data, found_at) VALUES (?, ?, ?, ?, ?)"
+                          " ON CONFLICT(id) DO UPDATE SET day = excluded.day, data = excluded.data",
+                          (r["id"], r["artist"], r["day"], json.dumps(r), now))
+        return new
+
+    def concerts(self, artist: str | None = None) -> list[dict]:
+        sql, args = "SELECT data, found_at, seen FROM concerts WHERE day >= ?", [time.strftime("%Y-%m-%d")]
+        if artist:
+            sql, args = sql + " AND artist = ?", [*args, artist]
+        with self.conn() as c:
+            return [{**json.loads(r["data"]), "found_at": r["found_at"], "seen": bool(r["seen"])}
+                    for r in c.execute(sql + " ORDER BY day, id", args)]
+
+    def unseen_concerts(self) -> int:
+        with self.conn() as c:
+            return c.execute("SELECT COUNT(*) FROM concerts WHERE seen = 0 AND day >= ?", (time.strftime("%Y-%m-%d"),)).fetchone()[0]
+
+    def mark_concerts_seen(self) -> None:
+        with self.conn() as c:
+            c.execute("UPDATE concerts SET seen = 1 WHERE seen = 0")
+
+    def clear_concerts(self) -> None:
+        with self.conn() as c:
+            c.execute("DELETE FROM concerts")
 
     # ---- songs and artists kept out of radio ------------------------------------------
     def hide_from_radio(self, kind: str, key: str, label: str) -> None:

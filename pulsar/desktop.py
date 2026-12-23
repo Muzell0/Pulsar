@@ -130,6 +130,7 @@ def main() -> None:
     window.events.shown += lambda: _set_window_icon(window)
 
     tray = _start_tray(window, local, quitting, settings.data_dir)
+    _start_taskbar(window, local, quitting, settings.data_dir, app)
 
     if app is not None:
         def restart():
@@ -244,6 +245,62 @@ def _set_window_icon(window) -> None:
         form.Invoke(Action(lambda: setattr(form, "Icon", Icon(ico))))
     except Exception as e:
         log.debug("Couldn't set the window icon: %s", e)
+
+
+def _start_taskbar(window, local: str, quitting: threading.Event, data_dir: Path, app) -> None:
+    """Previous, play/pause, next and repeat under Pulsar's picture in the taskbar (taskbar.py)."""
+    if os.name != "nt":
+        return
+    from . import taskbar
+
+    store = PeerStore(data_dir)
+
+    def where() -> tuple[str, dict]:
+        """The Pulsar this window shows: the main PC's or this one."""
+        p = store.load()
+        return (p.url, {"x-pulsar-token": p.token}) if p.paired and p.remote else (local, {})
+
+    def read() -> dict:
+        base, headers = where()
+        if base == local and app is not None:
+            p = app.state.player
+            return {"current": p.current, "playing": p.playing, "repeat": p.repeat}
+        return httpx.get(f"{base}/api/player", timeout=3, headers=headers).json()
+
+    def click(button: int) -> None:
+        def run():
+            base, headers = where()
+            try:
+                if button == taskbar.REPEAT:
+                    httpx.post(f"{base}/api/player/repeat", timeout=3, headers=headers, json={"mode": taskbar.NEXT_REPEAT[buttons.state.get("repeat", "off")]})
+                else:
+                    httpx.post(f"{base}/api/player/{('previous', 'toggle', 'next')[button]}", timeout=3, headers=headers)
+            except Exception as e:
+                log.info("Taskbar button: %s", type(e).__name__)
+        threading.Thread(target=run, daemon=True).start()  # never hold up the window
+
+    try:
+        buttons = taskbar.Buttons(click)
+    except Exception as e:
+        log.info("No taskbar buttons: %s", e)
+        return
+
+    def attach(*_):
+        try:
+            from System import Action  # pythonnet, which pywebview uses on Windows
+            form = window.native
+
+            def on_its_thread():
+                try:
+                    buttons.attach(int(form.Handle.ToInt64()))
+                except Exception as e:
+                    log.warning("No taskbar buttons: %s", e)
+            form.Invoke(Action(on_its_thread))
+        except Exception as e:
+            log.warning("No taskbar buttons: %s", e)
+
+    window.events.shown += attach
+    threading.Thread(target=taskbar.follow, args=(read, buttons.update, quitting), name="pulsar-taskbar", daemon=True).start()
 
 
 def _has_tray() -> bool:

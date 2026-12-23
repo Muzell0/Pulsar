@@ -21,6 +21,7 @@ import { SORTS, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab, linkHTML } from "./shell.js";
 import * as account from "./account.js";
 import * as you from "./you.js";
+import * as people from "./people.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
 
@@ -35,6 +36,7 @@ let sidebar;        // the Your Library list on the left
 export function init(context) {
   ctx = context;
   you.init({ ctx, TrackList });
+  people.init(ctx);
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
   store.onChange((what) => {
@@ -327,7 +329,7 @@ export function signinWarning() {
 
 export function setNewDot(n) {
   if (n !== undefined) unseenReleases = Number(n) || 0;
-  $$(".new-dot").forEach((d) => { d.hidden = !unseenReleases; d.textContent = unseenReleases > 9 ? "9+" : String(unseenReleases || ""); });
+  $$(".bell-btn .new-dot").forEach((d) => { d.hidden = !unseenReleases; d.textContent = unseenReleases > 9 ? "9+" : String(unseenReleases || ""); });
   $$(".bell-btn").forEach((b) => b.setAttribute("aria-label", unseenReleases ? `What's new: ${plural(unseenReleases, "new release")}` : "What's new"));
 }
 
@@ -387,6 +389,7 @@ export async function render(route) {
   pageCleanup?.();
   pageCleanup = null;
   main.classList.remove("with-side");
+  main.onclick = main.onchange = main.onsubmit = null;  // people.js listens on the page itself
   const [name, ...rest] = route;
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
@@ -494,6 +497,10 @@ const PAGES = {
 
   // Everything you've played, by day and by the playlist it came from (js/you.js).
   history: (main, arg, alive) => you.recents(main, arg, alive),
+  friends: (main, arg, alive) => people.friendsPage(main, arg, alive),
+  messages: (main, arg, alive) => people.messagesPage(main, arg, alive),
+  concerts: (main, arg, alive) => people.concertsPage(main, arg, alive),
+  profiles: (main, arg, alive) => people.profilesPage(main, arg, alive),
 
   // A mood or genre from the Search page.
   async genre(main, id, alive) {
@@ -812,7 +819,7 @@ const PAGES = {
 
   // What's new (the bell): releases from artists you follow.
   async new(main, _, alive) {
-    const data = await api("/api/releases");
+    const [data, shows] = await Promise.all([api("/api/releases"), api("/api/concerts").then((r) => r.concerts).catch(() => [])]);
     if (!alive()) return;
     const fresh = data.releases.filter((r) => r.new), older = data.releases.filter((r) => !r.new);
     const lists = [fresh, older, data.artists].filter((l) => l.length);
@@ -821,6 +828,7 @@ const PAGES = {
       ${you.subHead("What's new")}<h1 class="page-title">What's new</h1>
       ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
         <button class="ghost small" id="check-now">Check now</button></p>` : ""}
+      ${shows.length ? `<h2 class="shelf-title">Concerts near you <a href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
       ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty" style="padding-left:0">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
       ${older.length ? gridHTML(`Earlier this year`, older) : ""}
       ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
@@ -861,6 +869,8 @@ const PAGES = {
       },
     });
     wireCards(main, [a.albums, a.singles, a.related].filter((l) => l.length));
+    const tour = await api(`/api/concerts?artist=${encodeURIComponent(a.name)}`).catch(() => null);
+    if (alive() && tour?.concerts.length) $(".page", main).insertAdjacentHTML("afterbegin", `<h2 class="shelf-title">Near you</h2><div class="shows">${tour.concerts.slice(0, 5).map((c) => people.showHTML(c, false)).join("")}</div>`);
   },
 
   async import(main, _, alive) {
@@ -990,6 +1000,11 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="spotify-block">
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
+    </section>
+    <section class="block" id="people-block">
+      <h2>Profiles, friends and concerts</h2>
+      <p>Everyone who shares this Pulsar can have their own profile, and kid profiles come with limits.</p>
+      <div class="settings-row"><a class="pill" href="#/profiles">Profiles</a><a class="ghost" href="#/profiles/parental">Parental controls</a><a class="ghost" href="#/friends">Friends</a><a class="ghost" href="#/concerts">Concerts</a></div>
     </section>
     <section class="block" id="folders-block">
       <h2>Music folders</h2>

@@ -38,6 +38,9 @@ const L = {
   liked: { href: "#/liked", tab: "liked", icon: "i-heart", text: "Liked Songs" },
   downloads: { href: "#/downloads", tab: "downloads", icon: "i-down", text: "Downloaded" },
   local: { href: "#/local", tab: "local", icon: "i-folder", text: "Local files" },
+  friends: { href: "#/friends", tab: "friends", icon: "i-people", text: "Friends" },
+  messages: { href: "#/messages", tab: "messages", icon: "i-chat", text: "Messages" },
+  concerts: { href: "#/concerts", tab: "concerts", icon: "i-ticket", text: "Concerts" },
   import: { href: "#/import", tab: "import", icon: "i-import", text: "Import music" },
 };
 const named = (link, text) => ({ ...link, text });
@@ -47,13 +50,14 @@ const STANDARD = {
   words: { library: "Your Library", search: "What do you want to play?" },
 };
 const LIB = named(L.library, "Library");
-const ACCOUNT = { style: "sheet", links: [[L.fresh, named(L.history, "History"), L.stats], [L.downloads, L.import], ["design", L.settings]] };
+const ACCOUNT = { style: "sheet", links: [[L.fresh, named(L.history, "History"), L.stats, L.concerts], [L.downloads, L.import], ["design", L.settings]] };
+STANDARD.account = ACCOUNT;
 export const SHELLS = {
   spotify: {
     tabs: [L.home, L.search, L.library, L.create],
     words: { library: "Your Library", search: "What do you want to play?" },
     chips: [named(L.home, "All"), named(L.fresh, "New releases"), named(L.history, "Recents"), named(L.stats, "Your stats")],
-    account: { style: "drawer", links: [[named(L.stats, "Listening stats"), L.history, named(L.fresh, "Your Updates"), L.downloads, "design", named(L.settings, "Settings and privacy")]] },
+    account: { style: "drawer", links: [[named(L.stats, "Listening stats"), L.history, named(L.fresh, "Your Updates"), L.concerts, L.downloads, "design", named(L.settings, "Settings and privacy")]] },
   },
   ytmusic: {
     side: [L.home, L.explore, LIB], tabs: [L.home, L.explore, LIB],
