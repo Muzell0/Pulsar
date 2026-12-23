@@ -1,5 +1,6 @@
 """0.15.0: designs with their own menus and player (js/shell.js), and real waveforms."""
 import re
+import shutil
 import subprocess
 from array import array
 from pathlib import Path
@@ -101,3 +102,11 @@ def test_every_icon_exists():
     for js in ("shell", "nowpage", "views"):
         for icon in re.findall(r"""["#](i-[a-z-]+)["']""", (WEB / f"js/{js}.js").read_text()):
             assert f'id="{icon}"' in index, icon
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_every_script_is_a_working_module():
+    """One typo or a name used twice in any file and the whole page stays empty."""
+    for f in sorted((WEB / "js").glob("*.js")):
+        r = subprocess.run(["node", "--input-type=module", "--check"], input=f.read_text("utf-8"), capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, f"{f.name}: {r.stderr}"

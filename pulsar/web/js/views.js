@@ -20,6 +20,7 @@ import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLa
 import { SORTS, view as listView, isPlain } from "./listview.js";
 import { shell, hasTab } from "./shell.js";
 import * as wave from "./wave.js";
+import * as offline from "./offline.js";
 
 let ctx;            // { play, trackMenu, enqueue, currentId, go }
 let mounted = [];   // track lists on the current page, so likes/current-song can refresh in place
@@ -232,18 +233,19 @@ function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = fal
   </header>`;
 }
 
-function actionsHTML({ save = false, saved = false, download = true, more = false, tools = false } = {}) {
+function actionsHTML({ save = false, saved = false, download = true, keep = "", more = false, tools = false } = {}) {
   return `<div class="actions">
     <button class="big-play" data-act="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
     <button class="icon-btn" data-act="shuffle" aria-label="Shuffle play" title="Shuffle play"><svg><use href="#i-shuffle"/></svg></button>
     ${save ? `<button class="icon-btn${saved ? " on" : ""}" data-act="save" aria-label="Save to Your Library" title="Save to Your Library"><svg><use href="#i-plus"/></svg></button>` : ""}
-    ${download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
+    ${keep ? offline.buttonHTML(keep) : download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
     ${more ? `<button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>` : ""}
     ${tools ? listToolsHTML() : ""}
   </div>`;
 }
 
 function wireActions(root, getTracks, handlers = {}) {
+  offline.paint(root);
   root.querySelector(".actions")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -640,10 +642,10 @@ const PAGES = {
     store.absorb(tracks);
     lib.touch("liked");
     main.innerHTML = heroHTML({ kind: "Playlist", title: "Liked Songs", coverHtml: coverHTML(null, { kind: "liked" }), meta: `${plural(tracks.length, "song")}${totalTime(tracks) ? `, ${totalTime(tracks)}` : ""}`, tint: "#5b3cc4" })
-      + actionsHTML({ more: true, tools: true }) + `<div id="list"></div>`;
+      + actionsHTML({ more: true, tools: true, keep: "liked" }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
     wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Recently added" });
-    wireActions(main, () => list.tracks, { "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => x.text !== "Play")) });
+    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text))) });
   },
 
   async stats(main, arg, alive) {
@@ -681,7 +683,7 @@ const PAGES = {
     const { tracks } = await api("/api/downloads");
     if (!alive()) return;
     store.absorb(tracks);
-    main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}. These play without internet.`, tint: "#1d6f7d" })
+    main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}${store.summary.offline?.used ? `, ${offline.sizeWords(store.summary.offline.used)}` : ""}. These play without internet.`, tint: "#1d6f7d" })
       + actionsHTML({ download: false, tools: true }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Download songs, albums or playlists with the download button and they'll play offline." });
     wireListTools(main, list, "downloads", { customName: "Recently downloaded" });
@@ -726,7 +728,7 @@ const PAGES = {
       kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
       meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", "),
-    }) + actionsHTML({ more: true, tools: !waiting }) + `<div id="list"></div>`;
+    }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + `<div id="list"></div>`;
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
@@ -780,6 +782,7 @@ const PAGES = {
     const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
     const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
     wireActions(main, () => list?.tracks ?? p.tracks, {
+      offline: () => offline.toggle(`playlist:${id}`, p.name),
       "page-more": (b) => ctx.menu(b, synced ? [
         ...organise(),
         { sep: true },
@@ -798,7 +801,7 @@ const PAGES = {
         queueAll,
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
-          if (!await confirmBox(`Delete ${p.name}?`, "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
+          if (!await confirmBox(`Delete ${p.name}?`, offline.isOn(`playlist:${id}`) ? "This removes the playlist from Pulsar, and the songs it kept downloaded on this PC." : "This removes the playlist from Pulsar. Downloaded songs stay downloaded.")) return;
           await attempt(() => api(`/api/playlists/${id}`, { method: "DELETE" }));
           await store.refreshLibrary();
           location.hash = "#/library";
@@ -1024,6 +1027,7 @@ PAGES.settings = async function settings(main, arg, alive) {
         <button class="chip" data-q="best" aria-pressed="${st.audio_quality === "best"}"${lock}>Best quality</button>
       </div>
     </section>
+    ${offline.settingsHTML()}
     <section class="block">
       <h2>YouTube sign-in</h2>
       <p>If songs won't play and YouTube says to "confirm you're not a bot", Pulsar can use a YouTube sign-in. It's optional, it stays on this PC, and it's only ever sent to YouTube.</p>
@@ -1098,6 +1102,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     toast(r.restart_needed ? "Saved. Restart Pulsar to apply." : r.message || msg);
     ctx.go();
   };
+  offline.wireSettings(main);
   $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
   $$("[data-cookies]", main).forEach((b) => b.addEventListener("click", async () => {

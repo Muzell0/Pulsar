@@ -10,6 +10,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from ..cache import DownloadError
+from ..offline import KEY, LIMITS
 from ..importers import ImportError_, fetch_spotify_embed, parse_export, parse_spotify_url
 from ..models import Track
 from ..sources.soundcloud import SoundCloudError
@@ -96,6 +97,7 @@ def summary(request: Request):
         "meta": db.library_meta(),
         "liked": len(db.liked_ids()),
         "downloads": len(db.downloaded_ids()),
+        "offline": _st(request).offline.status(),
         "local": db.local_count(),
         "artists": db.followed_artists(),
     }
@@ -292,28 +294,70 @@ def list_downloads(request: Request):
 
 @router.post("/downloads")
 async def download(body: TracksIn, request: Request):
-    """Save songs for offline listening. Runs in the background."""
+    """Save songs for offline listening. Runs in the background, and carries on after a restart."""
     st = _st(request)
+    have = st.db.downloaded_ids()
     queued = [t for t in body.tracks if t.source != "local"]
-
-    async def run():
-        sem = asyncio.Semaphore(2)
-
-        async def one(t: Track):
-            async with sem:
-                try:
-                    await st.downloads.ensure(t, pin=True)
-                except DownloadError:
-                    pass
-        await asyncio.gather(*(one(t) for t in queued))
-
-    asyncio.create_task(run())
+    for t in queued:
+        if t.id in have:  # here for a playlist: now it's yours too, and stays when the playlist's go
+            await st.downloads.ensure(t, pin=True)
+    st.db.offline_pick([t for t in queued if t.id not in have])
+    st.offline.wake()
     return {"queued": len(queued)}
 
 
 @router.delete("/downloads/{track_id}")
 def remove_download(track_id: str, request: Request):
-    return {"ok": _st(request).downloads.remove(track_id)}
+    """A song a downloaded playlist has stays for as long as that does: `kept_by` says which."""
+    st = _st(request)
+    st.db.offline_unpick(track_id)
+    if names := st.db.offline_lists_with(track_id):
+        st.db.leave_download_to_lists(track_id)
+        return {"ok": True, "kept_by": names}
+    return {"ok": st.downloads.remove(track_id), "kept_by": []}
+
+
+# ---- playlists kept downloaded (offline.py) ------------------------------------------
+class OfflinePrefs(BaseModel):
+    limit_gb: int | None = None
+    small: bool | None = None
+
+
+def _offline_key(request: Request, key: str) -> str:
+    if not KEY.match(key) or (key != "liked" and not _st(request).db.playlist(key.split(":", 1)[1])):
+        raise HTTPException(404, "Playlist not found")
+    return key
+
+
+@router.get("/offline")
+def offline_status(request: Request, since: int | None = None):
+    """How the downloads are going. since: also which songs finished after that `count`."""
+    return _st(request).offline.status(since)
+
+
+@router.patch("/offline")
+async def offline_prefs(body: OfflinePrefs, request: Request):
+    if body.limit_gb is not None and body.limit_gb not in LIMITS:
+        raise HTTPException(400, "Pick one of the limits")
+    return _st(request).offline.set_prefs(body.model_dump(exclude_none=True))
+
+
+@router.delete("/offline")
+async def offline_remove_all(request: Request):
+    """Delete every download and stop keeping playlists downloaded."""
+    return await _st(request).offline.remove_all()
+
+
+@router.put("/offline/{key}")
+async def offline_on(key: str, request: Request):
+    return _st(request).offline.turn_on(_offline_key(request, key))
+
+
+@router.delete("/offline/{key}")
+async def offline_off(key: str, request: Request):
+    if not KEY.match(key):
+        raise HTTPException(404, "Playlist not found")
+    return await _st(request).offline.turn_off(key)
 
 
 # ---- browse ------------------------------------------------------------------------

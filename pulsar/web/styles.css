@@ -936,6 +936,18 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .warn-x.ready:hover { background: color-mix(in srgb, var(--star) 12%, transparent); }
 
 /* ============ designs that change the layout, not just colors (Customize > Theme) ============ */
+/* the download button on a playlist: an arrow, a ring that fills, a filled mark (js/offline.js) */
+.dl-btn { position: relative; }
+.dl-btn[data-state="done"], .dl-btn[data-state="busy"] { color: var(--beam); }
+.dl-ring { display: none; position: absolute; inset: 4px; width: auto !important; height: auto !important; rotate: -90deg; }
+.dl-ring circle { fill: none; stroke: color-mix(in srgb, var(--haze) 35%, transparent); stroke-width: 2.5; }
+.dl-ring circle + circle { stroke: var(--beam); stroke-linecap: round; stroke-dasharray: var(--done, 0) 100; transition: stroke-dasharray .5s; }
+.dl-btn[data-state="busy"] .dl-ring { display: block; }
+.dl-btn[data-state="busy"] .dl-icon { scale: .62; }
+#downloads-block h3 { font-size: 14px; margin: 18px 0 8px; }
+#downloads-block .setting-sub { margin-top: 10px; }
+.dl-used { font-weight: 600; color: var(--star); }
+
 /* YouTube Music and SoundCloud have their own files: designs/ytmusic.css and designs/soundcloud.css. */
 
 /* Parts only designs with their own menus or player use (js/shell.js turns them on). */

@@ -416,7 +416,7 @@ async def seek(body: ValueBody, request: Request):
 
 @router.post("/player/volume")
 async def volume(body: ValueBody, request: Request):
-    _state(request).player.set_volume(body.value)
+    _state(request).player.set_volume(body.value, remember=True)
     return _ack(request)
 
 

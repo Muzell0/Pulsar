@@ -9,8 +9,11 @@ export const saved = new Set();
 export let summary = { playlists: [], folders: [], meta: {}, liked: 0, downloads: 0, local: 0 };
 
 const listeners = new Set();
-export const onChange = (fn) => listeners.add(fn);
+/** Hear about changes. Returns a function that stops it. */
+export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = (what) => listeners.forEach((fn) => fn(what));
+export const changed = emit;
+export function setOffline(s) { summary.offline = s; emit("offline"); emit("downloads"); }
 
 // Every API list of tracks carries liked/downloaded flags; fold them in.
 export function absorb(tracks) {
@@ -56,29 +59,13 @@ export async function download(tracks) {
   const r = await attempt(() => post("/api/downloads", { tracks: list }));
   if (!r) return;
   toast(`Downloading ${plural(r.queued, "song")}. They'll play offline when done.`);
-  watchDownloads(list.map((t) => t.id));
-}
-
-let watching = null;
-function watchDownloads(ids) {
-  const pending = new Set(ids);
-  clearInterval(watching);
-  watching = setInterval(async () => {
-    const d = await api("/api/downloads").catch(() => null);
-    if (!d) return;
-    absorb(d.tracks);
-    for (const t of d.tracks) pending.delete(t.id);
-    emit("downloads");
-    if (!Object.keys(d.active).length) {
-      clearInterval(watching);
-      refreshLibrary();
-      if (pending.size) toast(`${plural(pending.size, "song")} couldn't be downloaded.`);
-    }
-  }, 1500);
+  refreshLibrary();  // offline.js follows along from here
 }
 
 export async function removeDownload(t) {
-  await attempt(() => api(`/api/downloads/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
+  const r = await attempt(() => api(`/api/downloads/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
+  if (!r) return;
+  if (r.kept_by.length) return toast(`Still downloaded as part of ${r.kept_by[0]}${r.kept_by.length > 1 ? ` and ${r.kept_by.length - 1} more` : ""}`);
   saved.delete(t.id);
   emit("downloads");
   refreshLibrary();
@@ -137,4 +124,3 @@ export async function likeAll(tracks) {
   return n;
 }
 
-export const changed = emit;
