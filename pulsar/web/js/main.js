@@ -3,7 +3,7 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, toast, undoToast, attempt, openMenu, ask } from "./ui.js";
+import { $, $$, esc, artists, art, clock, toast, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
@@ -18,6 +18,8 @@ import * as stage from "./stage.js";
 import "./designs.js";
 import { shell, markTab } from "./shell.js";
 import * as nowpage from "./nowpage.js";
+import * as account from "./account.js";
+import * as you from "./you.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
 if (look().theme.startsWith("mine:")) api("/api/themes").then((r) => rememberThemes(r.themes)).catch(() => {});
@@ -36,8 +38,16 @@ const isOutput = () => state?.output?.id === clientId;
 // start: which song first; null = from the top (a random song when shuffle is on).
 // opts.shuffle: true/false also turns shuffle on or off (the Shuffle play button).
 // When this replaced a queue you'd built up, a message offers to bring it back (message: what to say).
+// What the page on screen is, so Recents can say which playlist or album songs were played from.
+const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder"];
+function pageSource() {
+  const title = PLAYED_FROM.includes(shownPage?.split("/")[0]) && $("#main .hero h1")?.textContent.trim();
+  return title ? { href: `#/${shownPage}`, title, kind: $("#main .hero-kind")?.textContent.trim() ?? "" } : null;
+}
+
 async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
+  opts = { source: pageSource(), ...opts };
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
   else if (r && message) toast(message);
@@ -48,7 +58,7 @@ async function radio(t) {
   if (t.source !== "youtube") return toast("Radio works for YouTube songs");
   const data = await attempt(() => api(`/api/radio/${encodeURIComponent(t.id)}`));
   if (!data) return;
-  await play([t, ...store.absorb(data.tracks)], 0, {}, `Radio started from ${t.title}`);
+  await play([t, ...store.absorb(data.tracks)], 0, { source: null }, `Radio started from ${t.title}`);
 }
 
 // Keep a song, or everything by an artist, out of radio (Settings lists them to take back).
@@ -94,7 +104,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       ] }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
-    ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => navigator.clipboard?.writeText(t.url).then(() => toast("Link copied")) }] : []),
+    ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
   openMenu(anchor, items, at);
@@ -113,10 +123,14 @@ views.init({
   autoplay: () => state?.autoplay ?? true,
   normalize: () => state?.normalize ?? "normal",
   go: () => route(),
+  isPrivate: () => !!state?.private,
+  sleepMenu: (el) => sleepMenu(el),
+  sleepWords: () => (state?.sleep ? sleepWords() : ""),
 });
+account.init({ state: () => state, clientId, playOn: (id) => playOn(id) });
 motion.init();
 nowpage.init({
-  play, enqueue,
+  play: (tracks, start, opts) => play(tracks, start, { source: null, ...opts }), enqueue,
   position: () => currentPosition(),
   seek: (seconds) => attempt(() => post("/api/player/seek", { value: seconds })),
 });
@@ -130,8 +144,11 @@ function route() {
   app.classList.toggle("now-open", parts[0] === "now");
   opened?.();
   if (parts[0] === "now" && state) { followLyrics(); nowpage.follow(state.current); }
-  if (parts[0] === "now") return;
-  const tab = ["home", "search", "library", "settings", "explore", "feed"].includes(parts[0]) ? parts[0] : "page";
+  if (parts[0] === "now") {
+    if (!shownPage) { shownPage = "home"; views.render(["home"]); }  // opened straight on the player: Home goes under it
+    return;
+  }
+  const tab = ["home", "search", "library", "settings", "explore", "feed", "new", "history", "stats", "liked", "downloads", "local"].includes(parts[0]) ? parts[0] : "page";
   app.dataset.tab = tab;
   markTab(tab);
   parts[0] === "lyrics" ? $("#btn-lyrics").setAttribute("aria-current", "page") : $("#btn-lyrics").removeAttribute("aria-current");
@@ -151,6 +168,12 @@ let cameFromNow = false;   // the last thing on screen was Now playing
 window.addEventListener("hashchange", route);
 // A design with another layout was picked: draw the page again (not Settings, where you pick them).
 window.addEventListener("pulsar:shell", () => { if (state && app.dataset.tab !== "settings") { shownPage = null; route(); } });
+
+// Create in the tabs opens the same menu as the button beside Your Library.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest('a[href="#/create"]');
+  if (a) { e.preventDefault(); createMenu(a); }
+});
 
 $("#nav-back").addEventListener("click", () => history.back());
 $("#nav-fwd").addEventListener("click", () => history.forward());
@@ -188,12 +211,19 @@ const syncNpButton = () => {
 };
 new MutationObserver(syncNpButton).observe(app, { attributes: true, attributeFilter: ["class", "data-player"] });
 syncNpButton();
+// The queue (or lyrics) beside the page. Its button again closes it.
+function sidePanel(tab) {
+  const same = app.classList.contains("queue-open") && nowpage.current() === tab;
+  app.classList.toggle("queue-open", !same);
+  if (same) return;
+  nowpage.show(tab);
+  nowpage.follow(state?.current);
+}
 const openPlayer = () => { app.classList.remove("queue-open"); location.hash = "#/now"; };
 $("#btn-np").addEventListener("click", () => {
   if (shell().queue === "popup") {
     if (nowpage.isOpen()) return nowpage.show("queue");
-    app.classList.toggle("queue-open");
-    return nowpage.show("queue");
+    return sidePanel("queue");
   }
   if (nowpage.isPage()) return nowpage.isOpen() ? closeNow() : openPlayer();
   setNp(!app.classList.contains("np-off"));
@@ -260,6 +290,22 @@ $("#np-close").addEventListener("click", () => {
   };
   orb.addEventListener("touchend", letGo);
   orb.addEventListener("touchcancel", letGo);
+
+  // The same on the small player at the bottom.
+  const mini = $(".bar-open");
+  let start = null, by = 0;
+  mini.addEventListener("touchstart", (e) => { start = e.touches.length === 1 && state?.current && matchMedia("(max-width: 720px)").matches ? e.touches[0].clientX : null; by = 0; }, { passive: true });
+  mini.addEventListener("touchmove", (e) => {
+    if (start === null) return;
+    by = e.touches[0].clientX - start;
+    if (Math.abs(by) > 8) mini.style.transform = `translateX(${by * 0.6}px)`;
+  }, { passive: true });
+  for (const ev of ["touchend", "touchcancel"]) mini.addEventListener(ev, () => {
+    if (start === null) return;
+    start = null;
+    mini.style.transform = "";
+    if (ev === "touchend" && Math.abs(by) > 60) by < 0 ? controls.next() : post("/api/player/previous").catch(() => {});
+  });
 
   const end = () => {
     if (startY === null) return;
@@ -359,6 +405,7 @@ $("#btn-stage").addEventListener("click", () => stage.toggle(() => stage.draw(st
 $("#btn-lyrics").addEventListener("click", (e) => {
   if (nowpage.isPage()) {  // lyrics are a tab in the player there
     e.preventDefault();
+    if (app.dataset.full && shell().queue === "popup" && !nowpage.isOpen()) return sidePanel("lyrics");
     if (nowpage.isOpen() && $(".np").dataset.tab === "lyrics") return closeNow();
     nowpage.show("lyrics");
     return openPlayer();
@@ -391,6 +438,15 @@ for (const [input, label] of seekers) {
 }
 
 const vol = $("#volume");
+// The volume slider in the phone player (the designs that have one). iPhones don't let a web
+// app change their own volume, so there it only shows while another device is playing.
+const phoneVol = $("#m-volume");
+const canSetVolume = (() => { const a = new Audio(); a.volume = 0.5; return a.volume === 0.5; })();
+phoneVol.addEventListener("input", () => { setFill(phoneVol); vol.value = phoneVol.value; vol.dispatchEvent(new Event("input")); });
+function showPhoneVolume() {
+  phoneVol.parentElement.hidden = isOutput() && !canSetVolume;
+  if (document.activeElement !== phoneVol) { phoneVol.value = vol.value; setFill(phoneVol); }
+}
 let volTimer;
 vol.addEventListener("input", () => {
   setFill(vol);
@@ -404,12 +460,13 @@ function setFill(input) {
   input.style.setProperty("--fill", `${(Number(input.value) / max) * 100}%`);
 }
 
+const playOn = (id) => attempt(() => post("/api/player/output", { client: id }));
 function deviceMenu(el) {
   const clients = state?.clients ?? [];
   openMenu(el, [{ label: "Play on" }, ...clients.map((c) => ({
     text: c.id === clientId ? `${c.name} (this device)` : c.name,
     checked: state?.output?.id === c.id,
-    run: () => attempt(() => post("/api/player/output", { client: c.id })),
+    run: () => playOn(c.id),
   }))]);
 }
 
@@ -583,6 +640,8 @@ function render(prev) {
   drawShuffle();
   drawSleep();
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
+  showPhoneVolume();
+  you.drawTiles();
 
   const out = s.output;
   const here = out?.id === clientId;

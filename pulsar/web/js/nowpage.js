@@ -20,6 +20,8 @@ let heldUntil = 0;   // you scrolled the lyrics yourself: don't pull them back f
 
 export const isPage = () => app.dataset.player === "page";
 export const isOpen = () => isPage() && app.classList.contains("now-open");
+/** On screen: the full page, or the panel some designs open from the player bar. */
+const showing = () => isPage() && (isOpen() || app.classList.contains("queue-open"));
 
 export function init(context) {
   ctx = context;
@@ -48,13 +50,13 @@ export function init(context) {
   for (const ev of ["wheel", "touchmove"]) box.addEventListener(ev, () => { heldUntil = performance.now() + 3500; }, { passive: true });
   nowlyrics.onLoad(() => { if (tab === "lyrics") draw(true); });
   window.addEventListener("resize", () => drawWave());
-  window.addEventListener("pulsar:shell", () => { drawnFor = ""; show(tab); });
-  show(tab);
+  window.addEventListener("pulsar:shell", () => { drawnFor = ""; show(); });
+  show();
 }
 
 export function show(name) {
-  const ok = shell().npTabs.some(([id]) => id === name);
-  tab = ok ? name : "queue";
+  const tabsHere = shell().npTabs.map(([id]) => id);
+  tab = tabsHere.includes(name) ? name : tabsHere[0] ?? "queue";
   np.dataset.tab = tab;
   $$("[data-np-tab]", tabs).forEach((b) => {
     b.setAttribute("aria-selected", String(b.dataset.npTab === tab));
@@ -62,6 +64,8 @@ export function show(name) {
   });
   draw();
 }
+
+export const current = () => tab;
 
 /** The song changed, or the page was opened. */
 export function follow(t) {
@@ -89,7 +93,7 @@ const note = (text) => `<p class="empty">${text}</p>`;
 function drawLyrics() {
   if (!song) { box.innerHTML = note("Play something and its lyrics show up here."); return; }
   const d = nowlyrics.current(song.id);
-  if (!d) { box.innerHTML = note("Finding lyrics…"); if (isOpen()) nowlyrics.load(song); return; }
+  if (!d) { box.innerHTML = note("Finding lyrics…"); if (showing()) nowlyrics.load(song); return; }
   if (d.status === "synced") {
     box.innerHTML = `<div class="np-words">${d.lines.map((l) => `<p class="lyric${l.text ? "" : " gap"}" data-t="${l.t}">${esc(l.text)}</p>`).join("")}</div>`;
     tick(ctx.position());
@@ -126,7 +130,7 @@ function drawWave() {
 
 /** Every quarter second, and while you drag along the waveform. */
 export function tick(pos, dur = song?.duration ?? 0) {
-  if (!isOpen()) return;
+  if (!showing()) return;
   done = dur ? Math.min(1, pos / dur) : 0;
   drawWave();
   if (tab !== "lyrics" || !song) return;

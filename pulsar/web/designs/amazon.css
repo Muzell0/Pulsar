@@ -1,0 +1,34 @@
+/* Amazon Music: Home, Find and Library along the top, big covers, the progress line over the player, and lyrics on a full page. */
+:root[data-theme="amazon"] { --bar-h: 84px; --top-h: 68px; }
+:root[data-theme="amazon"] .app .card .cover { border-radius: calc(8px * var(--round)); }
+:root[data-theme="amazon"] .pill { background: var(--beam); color: var(--on-beam); }
+:root[data-theme="amazon"] .app .hero { background: linear-gradient(90deg, color-mix(in srgb, var(--tint, var(--hero-tint)) 55%, var(--night)), var(--night) 85%); }
+:root[data-theme="amazon"] .app .actions { background: none; }
+@media (min-width: 721px) {
+  :root[data-theme="amazon"] .app .top { background: var(--void); }
+  :root[data-theme="amazon"] .top-nav a { font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  :root[data-theme="amazon"] .top-nav a[aria-current="page"] { color: var(--beam); }
+  :root[data-theme="amazon"] .app .top-search { border-radius: 999px; }
+  :root[data-theme="amazon"] .page { padding: 28px clamp(24px, 5cqi, 80px) 48px; }
+  :root[data-theme="amazon"] .shelf { grid-auto-columns: minmax(200px, 246px); }
+  :root[data-theme="amazon"] .grid-cards { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  :root[data-theme="amazon"] h2.shelf-title { font-size: 26px; margin-top: 36px; }
+  :root[data-theme="amazon"] .app .hero { padding: 40px clamp(24px, 5cqi, 80px); }
+  :root[data-theme="amazon"] .hero .cover { width: clamp(180px, calc(20vw / var(--zoom)), 280px); }
+  :root[data-theme="amazon"] .actions { padding-left: clamp(24px, 5cqi, 80px); }
+  :root[data-theme="amazon"] .bar { background: #11171d; padding: 0 24px; }
+  :root[data-theme="amazon"] .bar .seek { position: absolute; left: 0; right: 0; top: -8px; z-index: 6; gap: 0; }
+  :root[data-theme="amazon"] .bar .seek span { display: none; }
+  :root[data-theme="amazon"] .bar .play-btn { width: 50px; height: 50px; }
+  :root[data-theme="amazon"] .bar .play-btn svg { width: 24px; height: 24px; }
+  :root[data-theme="amazon"] #seek { --star: var(--beam); margin: 0; }
+}
+@media (max-width: 720px) {
+  :root[data-theme="amazon"] .tabs a[aria-current="page"] { color: var(--beam); }
+  :root[data-theme="amazon"] .tabs a { text-transform: uppercase; font-weight: 700; letter-spacing: .04em; }
+  :root[data-theme="amazon"] .shelf:not(.songs) { grid-auto-columns: 46%; }
+  :root[data-theme="amazon"] .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :root[data-theme="amazon"] .tile { display: block; background: none; min-height: 0; padding: 0; }
+  :root[data-theme="amazon"] .tile .cover { width: 100%; border-radius: 8px; margin-bottom: 6px; }
+  :root[data-theme="amazon"] .np .buttons.big .play-btn { background: var(--beam); color: var(--on-beam); }
+}

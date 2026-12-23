@@ -18,7 +18,9 @@ import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { BANDS, RANGE, PRESETS, loadEq, saveEq, presetGains, matchPreset, bandLabel } from "./eq.js";
 import { SORTS, view as listView, isPlain } from "./listview.js";
-import { shell, hasTab } from "./shell.js";
+import { shell, hasTab, linkHTML } from "./shell.js";
+import * as account from "./account.js";
+import * as you from "./you.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
 
@@ -32,6 +34,7 @@ let sidebar;        // the Your Library list on the left
 
 export function init(context) {
   ctx = context;
+  you.init({ ctx, TrackList });
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
   store.onChange((what) => {
@@ -235,8 +238,8 @@ function heroHTML({ kind, title, coverHtml, meta = "", desc = "", editable = fal
 
 function actionsHTML({ save = false, saved = false, download = true, keep = "", more = false, tools = false } = {}) {
   return `<div class="actions">
-    <button class="big-play" data-act="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
-    <button class="icon-btn" data-act="shuffle" aria-label="Shuffle play" title="Shuffle play"><svg><use href="#i-shuffle"/></svg></button>
+    <button class="big-play" data-act="play" aria-label="Play"><svg><use href="#i-play"/></svg><span class="act-word">Play</span></button>
+    <button class="icon-btn" data-act="shuffle" aria-label="Shuffle play" title="Shuffle play"><svg><use href="#i-shuffle"/></svg><span class="act-word">Shuffle</span></button>
     ${save ? `<button class="icon-btn${saved ? " on" : ""}" data-act="save" aria-label="Save to Your Library" title="Save to Your Library"><svg><use href="#i-plus"/></svg></button>` : ""}
     ${keep ? offline.buttonHTML(keep) : download ? `<button class="icon-btn" data-act="download" aria-label="Download all" title="Download all"><svg><use href="#i-down"/></svg></button>` : ""}
     ${more ? `<button class="icon-btn" data-act="page-more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>` : ""}
@@ -356,7 +359,8 @@ async function playCollection(c) {
   const data = await attempt(() => api(url));
   if (c.type === "mine" && data?.spotify_loaded === false) { location.hash = `#/playlist/${c.id}`; return; } // loads on open
   if (c.type === "mine") lib.touch(`playlist:${c.id}`);
-  if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), null);
+  if (data?.tracks?.length) ctx.play(store.absorb(data.tracks), null, { source: c.type === "mix" ? { href: `#/mix/${c.id}`, title: c.title, kind: "Mix" }
+    : { href: `#/${{ album: "album", playlist: "ytplaylist", mine: "playlist" }[c.type]}/${c.id}`, title: c.title, kind: c.type === "album" ? "Album" : "Playlist" } });
 }
 
 // Playlist, album and artist pages take the color of their cover. Pages with a drawn cover
@@ -422,11 +426,13 @@ const PAGES = {
 
     main.innerHTML = `<div class="page">
       ${shell().side.length ? `<nav class="moods" aria-label="Moods"></nav>` : ""}
-      <div class="greeting-row"><h1 class="greeting">${greeting()}</h1>
+      <div class="greeting-row">${shell().account ? account.buttonHTML() : ""}<h1 class="greeting">${greeting()}</h1>
+        ${shell().chips ? `<nav class="home-chips only-phone" aria-label="Home">${shell().chips.map((l, i) => `<a class="chip" href="${l.href}"${i ? "" : ' aria-current="page"'}>${esc(l.text)}</a>`).join("")}</nav>` : ""}
         ${hasTab("search") ? "" : `<a class="round-btn only-phone" href="#/search" aria-label="Search"><svg><use href="#i-search"/></svg></a>`}
         <button class="round-btn only-phone" data-designs aria-label="Change the design" aria-haspopup="menu"><svg><use href="#i-paint"/></svg></button>
         <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a>
-        ${hasTab("settings") ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
+        ${hasTab("settings") || shell().account ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
+      ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
       <div class="tiles">${tiles.map((t) => `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
@@ -438,6 +444,7 @@ const PAGES = {
     wireCards(main, cardLists);
     drawMoods(main, alive);
     if (shell().waves) homeSide(main, data.recent, alive);
+    if (shell().flow) flow(main, alive);
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => {
       const box = $("#made-for-you", main);
@@ -485,45 +492,8 @@ const PAGES = {
     wireActions(main, () => m.tracks, { save: () => saveCopy(`${m.name}, ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, m.tracks) });
   },
 
-  // Everything you've played, by day.
-  async history(main, _, alive) {
-    let page = await api("/api/history");
-    if (!alive()) return;
-    main.innerHTML = `<div class="page" style="padding-bottom:0"><h1 class="page-title">Recently played</h1></div><div id="days"></div>
-      <div class="page"><button class="ghost" id="older" hidden>Show older</button></div>`;
-    const dayName = (at) => {
-      const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
-      return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}) });
-    };
-    const box = $("#days");
-    let day = null;  // the last day drawn: the next page may have more of it
-    const draw = () => {
-      store.absorb(page.tracks);
-      const byDay = [];
-      for (const t of page.tracks) {
-        const name = dayName(t.played_at);
-        if (byDay.at(-1)?.name !== name) byDay.push({ name, tracks: [] });
-        byDay.at(-1).tracks.push(t);
-      }
-      for (const d of byDay) {
-        if (day?.name === d.name) { day.list.all.push(...d.tracks); day.list.setView({ q: "", sort: "custom", desc: false }); continue; }
-        const sec = document.createElement("section");
-        sec.className = "day";
-        sec.innerHTML = `<h2 class="shelf-title">${esc(d.name)}</h2><div></div>`;
-        box.append(sec);
-        day = { name: d.name, list: new TrackList(sec.lastElementChild, d.tracks) };
-      }
-      if (!day) box.innerHTML = `<p class="empty">Songs you play show up here.</p>`;
-      $("#older").hidden = !page.next;
-    };
-    $("#older").addEventListener("click", async (e) => {
-      e.target.disabled = true;
-      const r = await attempt(() => api(`/api/history?before=${page.next}`));
-      e.target.disabled = false;
-      if (r && alive()) { page = r; draw(); }
-    });
-    draw();
-  },
+  // Everything you've played, by day and by the playlist it came from (js/you.js).
+  history: (main, arg, alive) => you.recents(main, arg, alive),
 
   // A mood or genre from the Search page.
   async genre(main, id, alive) {
@@ -563,12 +533,14 @@ const PAGES = {
 
   async library(main) {
     main.innerHTML = `<div class="page lib-page">
-      <div class="lib-page-head">
+      <div class="lib-page-head">${shell().account ? account.buttonHTML() : ""}
         <h1 class="page-title">${esc(shell().words.library)}</h1>
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/import">Import</a>
       </div>
+      ${shell().rows ? `<nav class="lib-rows only-phone" aria-label="${esc(shell().words.library)}">${shell().rows.map((r) => (r.chip
+        ? `<button data-go-chip="${r.chip}"><svg aria-hidden="true"><use href="#${r.icon}"/></svg><span>${esc(r.text)}</span></button>` : linkHTML(r))).join("")}</nav>` : ""}
       <div class="lib-chips" data-chips></div>
       <div class="lib-tools">
         <input class="lib-filter" data-filter type="search" placeholder="Search in Your Library" aria-label="Search in Your Library">
@@ -579,6 +551,13 @@ const PAGES = {
     </div>`;
     const view = new lib.LibraryView($(".lib-page", main));
     pageCleanup = () => view.destroy();
+    $(".lib-rows", main)?.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-go-chip]");
+      if (!b) return;
+      Object.assign(view, { chip: b.dataset.goChip, subChip: "" });
+      view.render();
+      $(".lib-page [data-chips]", main).scrollIntoView({ block: "start", behavior: "smooth" });
+    });
     $("#lib-page-new").addEventListener("click", (e) => lib.createMenu(e.currentTarget, view.folder));
   },
 
@@ -649,11 +628,11 @@ const PAGES = {
   },
 
   async stats(main, arg, alive) {
-    const range = ["month", "half", "all"].includes(arg) ? arg : "month";
+    if (!["month", "half", "all"].includes(arg)) return you.week(main, arg, alive);
+    const range = arg;
     const data = await api(`/api/stats?range=${range}`);
     if (!alive()) return;
     store.absorb(data.top_tracks);
-    const RANGES = [["month", "Last 4 weeks"], ["half", "Last 6 months"], ["all", "All time"]];
     const hours = data.minutes >= 120 ? `about ${Math.round(data.minutes / 60).toLocaleString()} hours` : `about ${plural(data.minutes, "minute")}`;
     const meta = data.plays
       ? `${plural(data.plays, "play")}, ${plural(data.songs, "song")} and ${plural(data.artists, "artist")}, ${hours}`
@@ -665,9 +644,8 @@ const PAGES = {
       const html = cardHTML(c, i);
       return c.id ? html : html.replace(/ data-href="[^"]*"/, ""); // no artist page to open
     }).join("");
-    main.innerHTML = heroHTML({ kind: "Your listening", title: "Your stats", coverHtml: coverHTML(data.top_tracks.slice(0, 4).map((t) => t.cover)), meta: esc(meta) })
-      + `<div class="chips stats-chips" role="group" aria-label="Time range">${RANGES.map(([k, label]) =>
-        `<a class="chip" href="#/stats/${k}" aria-pressed="${k === range}">${label}</a>`).join("")}</div>`
+    main.innerHTML = you.subHead("Listening stats") + heroHTML({ kind: "Your listening", title: "Your stats", coverHtml: coverHTML(data.top_tracks.slice(0, 4).map((t) => t.cover)), meta: esc(meta) })
+      + you.rangeChips(range)
       + (data.plays ? actionsHTML({ download: false }) : "")
       + `<div class="page stats-page">
           ${artistCards.length ? `<h2 class="shelf-title">Top artists</h2><div class="grid-cards">${cardsHtml}</div>` : ""}
@@ -792,7 +770,7 @@ const PAGES = {
         } },
         queueAll,
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
-        ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => navigator.clipboard?.writeText(p.origin_url).then(() => toast("Link copied")) }] : []),
+        ...(p.origin_url ? [{ text: "Copy Spotify link", icon: "i-link", run: () => copyText(p.origin_url, "Link copied") }] : []),
       ] : [
         ...organise(),
         { sep: true },
@@ -839,8 +817,8 @@ const PAGES = {
     const fresh = data.releases.filter((r) => r.new), older = data.releases.filter((r) => !r.new);
     const lists = [fresh, older, data.artists].filter((l) => l.length);
     const when = data.last_check ? `Last checked ${new Date(data.last_check * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}. ` : "";
-    main.innerHTML = `<div class="page">
-      <h1 class="page-title">What's new</h1>
+    main.innerHTML = `<div class="page updates-page">
+      ${you.subHead("What's new")}<h1 class="page-title">What's new</h1>
       ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
         <button class="ghost small" id="check-now">Check now</button></p>` : ""}
       ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty" style="padding-left:0">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
@@ -1013,13 +991,13 @@ PAGES.settings = async function settings(main, arg, alive) {
       <h2>Spotify</h2>
       <div id="spotify-body"><p>Loading…</p></div>
     </section>
-    <section class="block">
+    <section class="block" id="folders-block">
       <h2>Music folders</h2>
       <p>Pulsar plays every song in these folders and their subfolders. One folder per line.</p>
       <textarea id="set-dirs" spellcheck="false"${lock}>${esc(st.music_dirs.join("\n"))}</textarea>
       <div class="settings-row"><button class="pill" id="save-dirs"${lock}>Save and rescan</button></div>
     </section>
-    <section class="block">
+    <section class="block" id="quality-block">
       <h2>Sound quality</h2>
       <p>Compatible plays on every device, iPhone included. Best quality picks the highest bitrate YouTube offers, which some iPhones can't play.</p>
       <div class="chips" style="padding:0">
@@ -1028,7 +1006,7 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>
     </section>
     ${offline.settingsHTML()}
-    <section class="block">
+    <section class="block" id="youtube-block">
       <h2>YouTube sign-in</h2>
       <p>If songs won't play and YouTube says to "confirm you're not a bot", Pulsar can use a YouTube sign-in. It's optional, it stays on this PC, and it's only ever sent to YouTube.</p>
       <div class="settings-row">
@@ -1044,7 +1022,7 @@ PAGES.settings = async function settings(main, arg, alive) {
           `<button class="chip" data-cookies="${v}" aria-pressed="${(st.youtube_cookies || "") === v}"${lock}>${n}</button>`).join("")}
       </div>
     </section>
-    <section class="block">
+    <section class="block" id="share-block">
       <h2>Your phone and other devices</h2>
       <p>Let your phone, laptop or Stella reach this Pulsar over your Wi-Fi or Tailscale. They share one queue, and you can move the music between them.</p>
       <label class="switch"><input type="checkbox" id="set-share" ${st.share ? "checked" : ""}${lock}>Use Pulsar on other devices</label>
@@ -1064,7 +1042,7 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>` : ""}
     </section>
     ${syncui.sectionHTML()}
-    <section class="block">
+    <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
       <p>When no lyrics site has a song, Whisper can listen to it on this PC and write timed lyrics. Bigger models hear singing better but take longer. Your graphics card is used if it can be, otherwise the processor.</p>
       ${st.whisper_installed ? `<div class="chips" style="padding:0">
@@ -1088,7 +1066,7 @@ PAGES.settings = async function settings(main, arg, alive) {
           .map(([k, what]) => `<div><dt>${k.split(" ").map((w) => (/^(\+|\/|or)$/.test(w) ? w : `<kbd>${w}</kbd>`)).join(" ")}</dt><dd>${what}</dd></div>`).join("")}
       </dl>
     </section>
-    <section class="block">
+    <section class="block" id="helpers-block">
       <h2>Helpers</h2>
       ${status(st.tools.deno, "YouTube unlocker (Deno) is ready", "YouTube unlocker (Deno) is missing. Reinstall Pulsar, or run: winget install DenoLand.Deno")}
       ${status(st.tools.ffmpeg, "SoundCloud converter (ffmpeg) is ready", "SoundCloud converter (ffmpeg) is missing. SoundCloud songs won't play.")}
@@ -1102,6 +1080,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     toast(r.restart_needed ? "Saved. Restart Pulsar to apply." : r.message || msg);
     ctx.go();
   };
+  you.settingsList(main, arg);
   offline.wireSettings(main);
   $("#save-dirs")?.addEventListener("click", () => save({ music_dirs: $("#set-dirs").value.split("\n") }, "Saved. Scanning your folders now."));
   $$("[data-q]", main).forEach((b) => b.addEventListener("click", () => save({ audio_quality: b.dataset.q }, "Sound quality saved")));
@@ -1194,6 +1173,8 @@ function playbackHTML(cf, normalize = "normal", autoplay = true) {
       <h2>Playback</h2>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Autoplay.</b> When your queue runs out, keep going with similar songs. Songs you keep out of radio stay out of this too.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Private session.</b> While it's on, what you play isn't added to Recents or your stats. It turns off when Pulsar restarts.</p>
+      <label class="switch" style="margin-bottom:22px"><input type="checkbox" data-private ${ctx.isPrivate() ? "checked" : ""}>Private session</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Even out volume.</b> YouTube, SoundCloud and your own files are all mixed at different volumes. Pulsar measures each song once and turns it up or down to match the rest. One setting for every device; it works on whichever one plays, except iPhones and iPads.</p>
       <div class="chips" style="padding:0">
         ${Object.entries(LEVEL_NAMES).map(([k, label]) => `<button class="chip" data-normalize="${k}" aria-pressed="${normalize === k}">${label}</button>`).join("")}
@@ -1209,6 +1190,7 @@ function playbackHTML(cf, normalize = "normal", autoplay = true) {
 }
 
 function wirePlayback(main) {
+  $("[data-private]", main)?.addEventListener("change", (e) => you.setPrivate(e.target.checked));
   $("#set-autoplay", main)?.addEventListener("change", async (e) => {
     const on = e.target.checked;
     if (await attempt(() => post("/api/player/autoplay", { on }))) toast(on ? "Autoplay on" : "Autoplay off. The music stops when the queue ends.");
@@ -1776,6 +1758,21 @@ async function drawMoods(main, alive) {
   const r = box && await api("/api/browse").catch(() => null);
   if (!r?.sections[0] || !alive()) return;
   box.innerHTML = r.sections[0].items.slice(0, 14).map((g) => `<a class="chip" href="#/genre/${encodeURIComponent(g.id)}">${esc(g.title)}</a>`).join("");
+}
+
+// Deezer's Flow: one button for a mix made for right now (autoplay carries it on), and the
+// other mixes beside it as colored circles.
+async function flow(main, alive) {
+  const box = $(".flow", main);
+  const { mixes } = await api("/api/mixes").catch(() => ({ mixes: [] }));
+  if (!alive()) return;
+  const daily = mixes.find((m) => m.id.startsWith("daily")) ?? mixes[0];
+  $(".flow-main", box).addEventListener("click", () => (daily ? playCollection({ ...daily, type: "mix" }) : toast("Play some music first. Flow learns from what you play.")));
+  $(".flow-moods", box).innerHTML = mixes.filter((m) => m !== daily).slice(0, 8).map((m, i) => `<button data-i="${i}" style="--hue:${(i * 47 + 300) % 360}"><i></i><span>${esc(m.title)}</span></button>`).join("");
+  $(".flow-moods", box).addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) playCollection({ ...mixes.filter((m) => m !== daily)[Number(b.dataset.i)], type: "mix" });
+  });
 }
 
 // SoundCloud: your likes and what you played, down the right side of Home.

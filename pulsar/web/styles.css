@@ -485,7 +485,7 @@ h2.shelf-title:first-child { margin-top: 4px; }
 @media (hover: none) { .shelf-arrow { display: none; } }  /* touch screens swipe the shelf */
 .card-play svg { width: 22px; height: 22px; }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-bottom: 26px; }
 .tile {
   display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 12px;
   background: color-mix(in srgb, var(--star) 9%, transparent); border-radius: calc(4px * var(--round)); overflow: hidden; padding-right: 10px;
@@ -986,85 +986,168 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .dislike, .as-thumb { display: none; }
 :root:is([data-theme="ytmusic"], [data-theme="pandora"]) :is(.as-thumb, .dislike) { display: grid; }
 :root:is([data-theme="ytmusic"], [data-theme="pandora"]) .as-heart { display: none; }
-:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) { --gap: 0px; }
-:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .app { padding: 0; }
-:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .panel { border-radius: 0; }
-:root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) :is(.card:hover) { background: transparent; }
-
 /* Light designs: gray buttons, not the darkened white the dark ones use */
 :root[data-light] .round-btn { background: var(--deep); }
 :root[data-light] .top-search input::-webkit-search-cancel-button { filter: none; }
 
-/* Pandora: covers and stations big, thumbs up and down */
-:root[data-theme="pandora"] .card .cover { box-shadow: none; }
+/* ============ designs with their own frame (js/shell.js: full, nav, account, flow, acts) ============ */
+.app[data-full] { --gap: 0px; padding: 0; }
+.app[data-full] .panel { border-radius: 0; }
+.app[data-full] .card:hover { background: transparent; }
+.app[data-full] .card .cover { box-shadow: none; }
+.app[data-full] .card { padding: 0; }
+.app[data-full] :is(.shelf, .grid-cards) { gap: 18px; margin: 0; padding: 0 0 8px; }
+.app[data-full] .np-tabs { display: flex; gap: 22px; }
+.app[data-full] .np-tabs button { padding: 10px 0; font-weight: 600; color: var(--haze); border-bottom: 2px solid transparent; white-space: nowrap; }
+.app[data-full] .np-tabs button[aria-selected="true"] { color: var(--star); border-color: currentColor; }
+.app[data-full] .np-lyrics { display: none; }
+.app[data-full] section.np-card { background: none; padding: 8px 0 0; margin: 0; }
+.app[data-full] .np:not([data-tab="queue"]) section.np-card { display: none; }
+.app[data-full] .np:not([data-tab="queue"]) .np-full { display: block; }
+.app[data-full] .queue { max-height: none; }
+/* the player sits on the cover: its colors, blurred, with light text whatever the design */
+.app[data-full].now-open .np, .app[data-full] .np.dragging-down {
+  --star: #fff; --beam: #fff; --on-beam: #111; --haze: rgba(255, 255, 255, .72); --night: #101012; --deep: rgba(255, 255, 255, .12); --rise: rgba(255, 255, 255, .2); --void: #000; --line: rgba(255, 255, 255, .16);
+  color: #fff; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--song-tint, #3a3a40) 62%, #17171a), color-mix(in srgb, var(--song-tint, #26262a) 26%, #0b0b0d)) !important;
+}
+.app[data-full] .orb { isolation: auto; }
+.app[data-full] .orb-halo { position: absolute; z-index: -1; }
+.app[data-full] .np-play { display: none; }
+.act-word { display: none; }
 
-/* Apple Music */
-:root[data-theme="applemusic"] .lib { background: var(--void); }
-:root[data-theme="applemusic"] .card .cover { box-shadow: 0 2px 10px rgba(0, 0, 0, .12); }
-:root[data-theme="applemusic"] .pill { background: var(--beam); color: var(--on-beam); }
-:root[data-theme="applemusic"] :is(.orb-art, .orb-blank, .hero .cover) { box-shadow: 0 8px 28px rgba(0, 0, 0, .18); }
-:root[data-theme="applemusic"] .shelf-more { color: var(--beam); }
+.top-nav a { white-space: nowrap; }
+.lib-rows a, .lib-rows button { display: flex; align-items: center; gap: 16px; width: 100%; padding: 13px 2px; font-size: 18px; text-align: left; border-bottom: 1px solid var(--line); }
+.lib-rows :is(a, button)::after { content: ""; width: 8px; height: 8px; margin-left: auto; margin-right: 6px; border: solid var(--haze); border-width: 2px 2px 0 0; rotate: 45deg; }
+.lib-rows svg { width: 24px; height: 24px; color: var(--beam); }
+.lib-rows { margin-bottom: 18px; }
 
-/* TIDAL */
-:root[data-theme="tidal"] .card .cover { box-shadow: none; }
-:root[data-theme="tidal"] .chip { border-radius: 2px; }
-:root[data-theme="tidal"] :is(.seg, .lib-title span) { letter-spacing: .01em; }
+/* Flow (Deezer): one button that keeps playing, and the mixes as circles */
+.flow { display: flex; align-items: center; gap: 28px; margin: 6px 0 30px; }
+.flow-main { display: grid; grid-template-columns: auto auto; column-gap: 18px; align-items: center; text-align: left; flex: none; }
+.flow-main b { font: var(--display-weight) 34px/1 var(--display); align-self: end; }
+.flow-main > span:last-child { color: var(--haze); align-self: start; margin-top: 6px; }
+.flow-art { grid-row: 1 / 3; display: grid; place-items: center; width: 116px; height: 116px; border-radius: 50%; color: #fff; background: conic-gradient(from 210deg, #a238ff, #ff4f9a, #ff8a3c, #ffd35c, #ff4f9a, #a238ff); box-shadow: 0 10px 40px -10px #a238ff; transition: scale var(--t3) var(--spring); }
+.flow-art svg { width: 40px; height: 40px; }
+.flow-main:hover .flow-art { scale: 1.05; }
+.flow-moods { display: flex; gap: 18px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px; }
+.flow-moods button { flex: none; width: 88px; display: grid; justify-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.flow-moods span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-moods i { width: 72px; height: 72px; border-radius: 50%; background: radial-gradient(circle at 30% 25%, hsl(var(--hue) 95% 72%), hsl(calc(var(--hue) + 40) 80% 45%)); transition: scale var(--t3) var(--spring); }
+.flow-moods button:hover i { scale: 1.07; }
 
-/* Amazon Music */
-:root[data-theme="amazon"] .card .cover { box-shadow: none; }
-:root[data-theme="amazon"] .pill { background: var(--beam); color: var(--on-beam); }
-
-/* Deezer */
-:root[data-theme="deezer"] .pill { background: var(--beam); color: var(--on-beam); }
-:root[data-theme="deezer"] .card .cover { box-shadow: none; }
+/* your picture on a phone, and the panel behind it */
+.face { place-items: center; width: 34px; height: 34px; flex: none; border-radius: 50%; background: var(--beam); color: var(--on-beam); font-weight: 800; font-size: 15px; }
+.face { position: relative; } .face-in { display: grid; place-items: center; }
+.face svg { width: 18px; height: 18px; }
+.account { position: fixed; color: var(--star); background: var(--deep); padding: 0; border: 0; margin: 0; max-width: none; max-height: none; overflow-y: auto; }
+.account[data-style="drawer"] { inset: 0 auto 0 0; width: min(86vw, 360px); height: 100%; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.account[data-style="sheet"] { inset: auto 0 0; width: 100%; max-height: 86%; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.account:not([open]) { opacity: 1; }
+.account[data-style="drawer"]:not([open]) { transform: translateX(-100%); }
+.account[data-style="sheet"]:not([open]) { transform: translateY(100%); }
+@starting-style {
+  .account[data-style="drawer"][open] { opacity: 1; transform: translateX(-100%); }
+  .account[data-style="sheet"][open] { opacity: 1; transform: translateY(100%); }
+}
+.account-head { display: flex; align-items: center; gap: 14px; padding: 18px 16px; border-bottom: 1px solid var(--line); }
+.account-head .face { display: grid; width: 48px; height: 48px; font-size: 20px; }
+.account-head .face svg { width: 26px; height: 26px; }
+.account-head a { flex: 1; min-width: 0; display: grid; }
+.account-head b { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-head a span { color: var(--haze); font-size: 13px; }
+.account nav > div { padding: 8px 0; }
+.account nav > div + div { border-top: 1px solid var(--line); }
+.account nav :is(a, button) { display: flex; align-items: center; gap: 18px; width: 100%; padding: 14px 18px; font-size: 16px; text-align: left; }
+.account nav :is(a, button):active { background: color-mix(in srgb, var(--star) 10%, transparent); }
+.account nav svg { width: 24px; height: 24px; }
 
 @media (min-width: 721px) {
-  :root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .lib { border-right: 1px solid var(--line); }
-  :root:is([data-theme="tidal"], [data-theme="amazon"], [data-theme="deezer"], [data-theme="applemusic"]) .np { border-left: 1px solid var(--line); }
-  :root:is([data-theme="tidal"], [data-theme="deezer"]) .bar { border-top: 1px solid var(--line); padding: 0 16px; background: var(--night); }
+  .app[data-acts="words"] .actions :is(.big-play, [data-act="shuffle"]) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 128px; height: 40px; padding: 0 20px; border-radius: calc(8px * var(--round)); font-weight: 600; box-shadow: none; }
+  .app[data-acts="words"] .actions :is(.big-play, [data-act="shuffle"]) svg { width: 18px; height: 18px; }
+  .app[data-acts="words"] .act-word { display: inline; }
 
-  /* Amazon Music: progress along the top edge of the player, the song left and the buttons in the middle */
-  :root[data-theme="amazon"] .bar { background: var(--night); padding: 0 16px; }
-  :root[data-theme="amazon"] .bar .seek { position: absolute; left: 0; right: 0; top: -8px; z-index: 6; width: auto; gap: 0; }
-  :root[data-theme="amazon"] .bar .seek span { position: absolute; top: 18px; width: auto; }
-  :root[data-theme="amazon"] .bar .seek span:first-child { left: 16px; }
-  :root[data-theme="amazon"] .bar .seek span:last-child { right: 16px; }
-  :root[data-theme="amazon"] .bar { --bar-gutter: 48px; padding: 0 calc(16px + var(--bar-gutter)); }
-  :root[data-theme="amazon"] #seek { --star: var(--beam); }
+  .app[data-full], .app[data-full].np-off { grid-template-columns: var(--lib-w, var(--lib-d)) minmax(0, 1fr); grid-template-areas: "top top" "lib main" "bar bar"; }
+  .app[data-full][data-nav="top"], .app[data-full][data-nav="top"].np-off { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main" "bar"; }
+  .app[data-nav="top"] :is(.lib, .home-btn), .app[data-nav="top"] .resizer, .app[data-full] .resizer-np { display: none; }
+  .app[data-nav="top"] .top { grid-template-columns: auto minmax(0, 1fr) auto; padding: 0 24px; gap: 24px; }
+  .app[data-nav="top"] .top-nav { display: flex; gap: 6px; margin-left: 10px; }
+  .app[data-nav="top"] .top-nav a { padding: 10px 14px; font-weight: 600; color: var(--haze); }
+  .app[data-nav="top"] .top-nav a:is(:hover, [aria-current="page"]) { color: var(--star); }
+  .app[data-nav="top"] .top-nav svg { display: none; }
+  .app[data-nav="top"] .top-center { justify-content: flex-end; }
+  .app[data-nav="top"] .top-search { flex: 0 1 340px; height: 40px; }
+  /* with no list at the side, the library page is where your playlists live: as covers */
+  .app[data-nav="top"] .lib-list.big { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 22px 18px; }
+  .app[data-nav="top"] .lib-list.big .lib-item { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0; background: none; }
+  .app[data-nav="top"] .lib-list.big .cover { width: 100%; display: grid; }
+  .app[data-nav="top"] .lib-list.big .empty { grid-column: 1 / -1; }
 
-  /* Amazon and Pandora: bigger covers on the shelves */
-  :root:is([data-theme="amazon"], [data-theme="pandora"]) .shelf { grid-auto-columns: minmax(190px, 230px); }
-  :root:is([data-theme="amazon"], [data-theme="pandora"]) .grid-cards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  /* the menu at the side */
+  .app[data-full] .side-nav { display: grid; gap: 2px; padding: 10px 10px 14px; }
+  .app[data-full] .side-nav a { gap: 14px; padding: 9px 12px; border-radius: calc(6px * var(--round)); font-weight: 600; }
+  .app[data-full] .side-nav a:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
+  .app[data-full] .side-nav svg { width: 22px; height: 22px; }
+  .app[data-full] .home-btn { display: none; }
+  .app[data-full].lib-mini .side-nav a { justify-content: center; padding: 12px 0; }
+  .app[data-full].lib-mini .side-nav span { display: none; }
 
-  /* Apple Music: Your Library the full height of the window, the player across the top */
-  :root[data-theme="applemusic"] .app {
-    grid-template-rows: var(--bar-h) var(--top-h) minmax(0, 1fr);
-    grid-template-areas: "lib bar bar" "lib top top" "lib main np";
+  /* the full page: cover, song and heart on the left; queue, lyrics and more on the right */
+  .app[data-full] .np { display: none; }
+  .app[data-full].now-open .main { display: block; grid-area: main; }
+  .app[data-full].now-open .np { display: flex; grid-area: 1 / 1 / 3 / -1; z-index: 14; animation: stage-up calc(.36s * var(--speed)) var(--out); }
+  .app[data-full].now-open .bar { z-index: 15; }
+  .app[data-full].now-open .np-head { position: absolute; top: 18px; right: 20px; padding: 0; z-index: 3; }
+  .app[data-full].now-open .np-head b { display: none; }
+  .app[data-full].now-open .np-scroll {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 42%); grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+    column-gap: clamp(28px, 5vw, 96px); padding: 56px clamp(28px, 6vw, 110px) 24px; overflow: hidden;
   }
-  :root[data-theme="applemusic"] .app.np-off { grid-template-areas: "lib bar bar" "lib top top" "lib main main"; }
-  :root[data-theme="applemusic"] .bar { background: var(--void); border-bottom: 1px solid var(--line); grid-template-columns: auto minmax(0, 1fr) auto; padding: 0 16px; }
-  :root[data-theme="applemusic"] .transport { display: contents; }
-  :root[data-theme="applemusic"] .transport .buttons { order: -1; }
-  :root[data-theme="applemusic"] .bar-track { background: var(--night); border: 1px solid var(--line); border-radius: 6px; padding: 0 10px 0 0; height: 56px; width: 100%; max-width: 620px; justify-self: center; overflow: hidden; }
-  :root[data-theme="applemusic"] .bar-open { flex: 1; }
-  :root[data-theme="applemusic"] .bar-open img { border-radius: 0; }
-  :root[data-theme="applemusic"] .bar .seek { position: absolute; bottom: -8px; left: 0; right: 0; width: auto; z-index: 6; gap: 0; }
-  :root[data-theme="applemusic"] .bar .seek span { display: none; }
-  :root[data-theme="applemusic"] #seek { --star: var(--beam); }
-  :root[data-theme="applemusic"] .play-btn { background: none; color: var(--star); }
-  :root[data-theme="applemusic"] .play-btn svg { width: 26px; height: 26px; }
-  :root[data-theme="applemusic"] .resizer { grid-row: 3; }
-  :root[data-theme="applemusic"] .device-strip { bottom: 0; }
-  :root[data-theme="applemusic"] .toast { bottom: 24px; }
-  :root[data-theme="applemusic"] .pick-bar { bottom: 24px; }
+  .app[data-full].now-open .orb { grid-area: 2 / 1; justify-self: center; width: min(100%, calc(100dvh / var(--zoom) - 330px)); margin: 0 0 22px; position: static; aspect-ratio: 1; }
+  .app[data-full].now-open .orb-art, .app[data-full].now-open .orb-blank { position: relative; z-index: 1; }
+  .app[data-full].now-open .orb-video { inset: auto; }
+  .app[data-full].now-open .np-meta { grid-area: 3 / 1; justify-self: center; width: min(100%, calc(100dvh / var(--zoom) - 330px)); min-width: min(100%, 300px); }
+  .app[data-full].now-open .np-tabs { grid-area: 1 / 2 / -1 / 3; align-self: start; }
+  .app[data-full].now-open :is(section.np-card, .np-full) { grid-area: 1 / 2 / -1 / 3; margin-top: 60px; overflow-y: auto; position: relative; min-height: 0; padding-right: 10px; }
+  .app[data-full].now-open .np-words .lyric { font-size: clamp(24px, calc(2.4vw / var(--zoom) * var(--words)), 44px); font-weight: 800; }
 }
-@media (min-width: 721px) { :root[data-theme="pandora"] .bar { background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--deep) 60%, transparent)); } }
-@media (min-width: 1281px) { :root[data-theme="pandora"] .app { --np-d: 430px; } }
+@keyframes stage-up { from { transform: translateY(60px); opacity: 0; } }
+:root:is([data-motion="none"], [data-motion="calm"]) .app[data-full].now-open .np { animation: none; }
+/* the cover's picture, blown up and blurred, behind the whole player */
+.app[data-full].now-open .orb-halo { inset: -12%; width: 124%; height: 124%; border-radius: 0; transform: none; z-index: 0; filter: blur(70px) saturate(1.5) brightness(.55); opacity: calc(.35 + var(--glow) * .5); }
+.app[data-full].now-open .np-scroll > :not(.orb) { position: relative; z-index: 1; }
+
 @media (min-width: 721px) and (max-width: 1060px) {
-  :root[data-theme="applemusic"] .app, :root[data-theme="applemusic"] .app.np-off { grid-template-areas: "lib bar bar" "lib top top" "lib main main"; }
-  :root[data-theme="applemusic"] .app.now-open { grid-template-areas: "lib bar bar" "lib top top" "lib np np"; }
-  :root[data-theme="amazon"] .bar { --bar-gutter: 0px; }
-  :root[data-theme="amazon"] .bar .seek span { display: none; }
+  .app[data-full], .app[data-full].np-off { grid-template-columns: 76px minmax(0, 1fr); }
+  .app[data-full] .side-nav a { justify-content: center; padding: 12px 0; }
+  .app[data-full] .side-nav span { display: none; }
+  .app[data-full].now-open .np-scroll { padding: 48px 24px 16px; column-gap: 24px; }
+  .app[data-nav="top"] .top { padding: 0 14px; gap: 10px; }
+  .app[data-nav="top"] .top-nav a { padding: 10px 8px; }
+  .app[data-nav="top"] :is(#nav-back, #nav-fwd) { display: none; }
+}
+@media (max-width: 720px) {
+  .face.only-phone, .bar-device.only-phone { display: grid !important; }
+  .list-find { min-width: 0; }
+  .lib-page-head:has(.face) .ghost.small { display: none; }  /* in the panel behind your picture */
+  .flow { flex-direction: column; align-items: stretch; gap: 18px; margin-bottom: 22px; }
+  .flow-main { justify-content: center; justify-items: center; grid-template-columns: 1fr; gap: 4px; text-align: center; }
+  .flow-art { grid-row: auto; width: 150px; height: 150px; margin-bottom: 10px; }
+  .np-vol { display: none; }
+  .np-vol:not([hidden]) { align-items: center; gap: 12px; margin-top: 16px; color: var(--haze); }
+  .app[data-full] .np-tabs { margin-top: 24px; justify-content: space-between; gap: 10px; }
+  .app[data-full] .np-tabs button { flex: 1; font-size: 14px; }
+  .app[data-full] .orb { position: static; }
+  .app[data-full] .orb-art { position: relative; z-index: 1; }
+  .app[data-full] .np-scroll { position: static; }
+  .app[data-full] .np-full { min-height: 60vh; }
+  .greeting-row { gap: 10px; }
+  .lib-page:has(.lib-rows) .lib-chips:not(:has([aria-pressed="true"])) { display: none; }
+  .list-tools { order: 20; }
+  .home-chips { display: flex !important; gap: 8px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; }
+  .home-chips .chip { flex: none; }
+  .home-chips .chip[aria-current] { background: var(--beam); color: var(--on-beam); }
+  .greeting-row:has(.home-chips) .greeting { display: none; }
 }
 @media (max-width: 720px) { #bar-dislike { display: none !important; } }
 
@@ -1132,3 +1215,113 @@ dialog input:focus { border-color: var(--star); outline: none; }
 #search-results :is(#recent-searches, #genres) .shelf-title { padding: 0; }
 .greeting-row .greeting { margin-right: auto; }
 @media (max-width: 720px) { .greeting-row .round-btn.only-phone { display: grid !important; flex: none; width: 38px; height: 38px; } }
+
+/* ============ Listening stats, Recents and Settings on a phone (js/you.js) ============ */
+.sub-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-list, .settings-tiles, .settings-find { display: none; }
+.bar-device { display: none; }
+.stats-page, .week-page, .recents-page { max-width: 980px; }
+.week-page .chips { position: static; padding: 0 0 20px; background: none; }
+.week-head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.week-head > div { flex: 1; }
+.week-head h2 { font: var(--display-weight) 24px/1.2 var(--display); letter-spacing: -.02em; margin: 0; }
+.week-head p { margin: 3px 0 0; }
+.round-btn[aria-disabled="true"] { opacity: .35; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.stat-grid > div { display: grid; gap: 12px; }
+.stat-card { display: grid; gap: 10px; padding: 16px; border-radius: calc(10px * var(--round)); background: var(--deep); min-width: 0; transition: background var(--t2, .2s), scale var(--t2, .2s); }
+.stat-card:hover { background: var(--rise); }
+.stat-card:active { scale: .98; }
+.stat-name { display: flex; justify-content: space-between; align-items: center; color: var(--haze); font-weight: 500; }
+.stat-name svg { width: 16px; height: 16px; }
+.stat-card strong { font: var(--display-weight) 24px/1.15 var(--display); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.stat-card .stat-big { font-size: clamp(44px, 9cqi, 72px); line-height: 1; font-variant-numeric: tabular-nums; }
+.stat-card small { color: var(--haze); font-size: 14px; }
+.stat-card small b { color: var(--star); }
+.stat-card > .cover { width: 100%; display: grid; }
+.stat-fan { display: grid; grid-template-columns: 1fr 1.5fr 1fr; align-items: center; padding: 8px 6%; }
+.stat-fan .cover { width: 100%; grid-row: 1; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.stat-fan .cover:nth-child(1) { grid-column: 2; z-index: 2; }
+.stat-fan .cover:nth-child(2) { grid-column: 1; rotate: -8deg; translate: 26%; }
+.stat-fan .cover:nth-child(3) { grid-column: 3; rotate: 8deg; translate: -26%; }
+.week-when { color: var(--haze); margin: 0 0 12px; }
+.week-line { font: var(--display-weight) clamp(30px, 5cqi, 48px)/1.15 var(--display); letter-spacing: -.03em; margin: 0 0 28px; padding-bottom: 28px; border-bottom: 1px solid var(--line); text-wrap: balance; }
+.week-line em { font-style: normal; color: var(--beam); }
+.big-rows { list-style: none; margin: 0; padding: 0; }
+.big-rows li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.big-n { width: 26px; text-align: center; flex: none; font-variant-numeric: tabular-nums; }
+.big-rows li > :is(a, div, button[data-play]) { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; }
+.big-rows .cover { width: 80px; flex: none; }
+.big-rows li > * > span { display: grid; gap: 3px; min-width: 0; }
+.big-rows b { font-size: 17px; font-weight: 500; overflow-wrap: anywhere; }
+.big-rows small { font-size: 14px; color: var(--haze); }
+.big-rows small + small { color: var(--star); }
+.big-rows a:hover b { text-decoration: underline; }
+.week-bars { display: grid; gap: 4px; }
+.week-bars a { display: grid; grid-template-columns: 116px 1fr 84px; align-items: center; gap: 14px; padding: 11px 0; color: var(--haze); }
+.week-bars a[aria-current], .week-bars a:hover { color: var(--star); }
+.week-bars i { height: 10px; border-radius: 5px; background: linear-gradient(90deg, currentColor, currentColor) no-repeat 0 / calc(var(--part) * 100%) 100%, color-mix(in srgb, var(--star) 8%, transparent); }
+.week-bars a[aria-current] i { color: var(--beam); }
+.week-bars b { text-align: right; font-variant-numeric: tabular-nums; }
+
+.recents-page .day { margin-bottom: 26px; }
+.recents-page .day h2 { font: var(--display-weight) 24px/1.2 var(--display); letter-spacing: -.02em; margin: 0 0 8px; }
+.recent-row { display: flex; align-items: center; gap: 8px; }
+.recent-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 7px 0; text-align: left; }
+.recent-main > .cover { width: 68px; flex: none; }
+.recent-main > span:last-child { display: grid; gap: 4px; min-width: 0; }
+.recent-main b { font-size: 17px; font-weight: 500; }
+.recent-main :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-main small { color: var(--haze); font-size: 14px; }
+.stack { width: 68px; flex: none; position: relative; }
+.stack .cover { width: 100%; }
+.stack.many .cover { width: 58px; box-shadow: 5px 0 0 -2px var(--rise), 10px 0 0 -5px var(--deep); }
+.stats-cover { display: grid; place-items: center; color: #1c1c1c; background: radial-gradient(circle at 40% 45%, #ec9fd6, #dfe98a 75%); }
+.stats-cover svg { width: 30px; height: 30px; }
+.recent-open, .recent-go { width: 40px; height: 40px; flex: none; display: grid; place-items: center; color: var(--haze); }
+.recent-open svg { width: 22px; height: 22px; padding: 4px; border: 1.5px solid currentColor; border-radius: 50%; rotate: 90deg; transition: rotate var(--t3, .3s); }
+.recent-open[aria-expanded="true"] svg { rotate: -90deg; }
+.recent-open:hover { color: var(--star); }
+.recent-go svg { width: 18px; height: 18px; }
+
+.account-devices { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 16px 12px 22px; }
+.account-devices button { flex: 0 0 92px; display: grid; justify-items: center; gap: 2px; text-align: center; }
+.account-devices .dev { position: relative; width: 60px; height: 60px; margin-bottom: 8px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--star) 12%, transparent); }
+.account-devices [aria-current] .dev { box-shadow: 0 0 0 2px var(--deep), 0 0 0 4px var(--haze); }
+.account-devices .dev svg { width: 26px; height: 26px; }
+.account-devices .dev img { position: absolute; right: -8px; bottom: -4px; width: 32px; height: 32px; object-fit: cover; border-radius: 5px; border: 3px solid var(--deep); box-sizing: content-box; }
+.account-devices :is(b, small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.account-devices small { color: var(--haze); }
+
+@media (max-width: 720px) {
+  .sub-head.only-phone { display: grid !important; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; position: sticky; top: 0; z-index: 5; margin: -16px -14px 14px; padding: 12px 14px 10px; text-align: center; font-size: 16px; background: color-mix(in srgb, var(--night) 88%, transparent); backdrop-filter: blur(14px); }
+  .main > .sub-head.only-phone { margin: 0; }
+  .sub-head .round-btn { width: 44px; height: 44px; background: color-mix(in srgb, var(--star) 11%, transparent); color: var(--star); }
+  .sub-head ~ .page-title { display: none; }
+  .stat-grid { gap: 8px; } .stat-grid > div { gap: 8px; }
+  .stat-card { padding: 12px 10px; } .stat-card strong { font-size: 21px; }
+  .week-bars a { grid-template-columns: 104px 1fr 66px; gap: 10px; font-size: 14px; }
+  .recents-page .recent-songs { margin: 0 -10px; }
+  .settings-page > .seg { display: none; }
+  .settings-page .block { display: none; }
+  .settings-page[data-part=""] .block:not([data-part], .only-desktop) { display: block; }
+  .settings-page .block.in-part { display: block; background: none; padding: 0 2px 22px; margin-bottom: 22px; border-bottom: 1px solid var(--line); border-radius: 0; }
+  .settings-page .block.in-part:last-of-type { border: 0; }
+  #playback-block h2 { display: none; }  /* the page is called Playback already */
+  .settings-page .block .chip:not([aria-pressed="true"]) { background: var(--deep); }
+  .settings-tiles.only-phone { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .settings-tiles button { display: grid; justify-items: center; gap: 3px; padding: 14px 8px; border-radius: calc(10px * var(--round)); background: var(--deep); font-size: 14px; }
+  .settings-tiles svg { width: 24px; height: 24px; margin-bottom: 4px; }
+  .settings-tiles b { font-weight: 500; }
+  .settings-tiles span { color: var(--haze); max-width: 100%; }
+  .settings-tiles .on, .settings-tiles .on span { color: var(--beam); }
+  .settings-find.only-phone:not([hidden]) { display: block !important; width: 100%; height: 44px; padding: 0 14px; margin-bottom: 14px; border: 0; border-radius: calc(8px * var(--round)); background: var(--deep); font-size: 16px; }
+  .settings-find[hidden] { display: none !important; }
+  .settings-list.only-phone { display: block !important; }
+  .settings-list a:not([hidden]) { display: flex; align-items: center; gap: 16px; padding: 12px 2px; }
+  .settings-list svg { width: 26px; height: 26px; flex: none; }
+  .settings-list span { flex: 1; min-width: 0; display: grid; gap: 3px; }
+  .settings-list b { font-size: 17px; font-weight: 500; }
+  .settings-list small { color: var(--haze); font-size: 14px; }
+  .settings-list .go { width: 18px; height: 18px; color: var(--haze); }
+}
