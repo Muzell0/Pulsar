@@ -221,6 +221,9 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Songs saved on your phone**: a playlist's menu has Save on this phone. When your PC is off or out of reach, Pulsar opens on those songs. What you play there still counts in your stats later.
 - **Notifications on your phone** for messages, new music, concerts and podcast episodes, each with its own switch. The note is encrypted for your phone; Apple or Google only carry it.
 - **What song is this?** On the Search page: hold the phone near the music. The phone sends a fingerprint of the sound, never the sound. It uses Shazam's service, which has no official way in, so it can stop working.
+- **DJ** on Home: a few songs at a time from your own history (on repeat, a season you left behind, forgotten likes, this time of day, new songs near your favorites), and a voice that says why. It's worked out on your PC, and the voice is the device's own.
+- **Let Claude control it** (Settings > Apps and devices > Claude): any Claude chat can search, play, make playlists and read your stats. Off until you turn it on. Claude Code on the same PC works right away; Claude on the web or phone needs one secret address opened through Tailscale Funnel, and only that address. It can't delete anything.
+- **A panel for other apps**: `panel.html` shows what's playing with the buttons, at any size, for Mission Control, a dashboard or OBS. On the same PC: `http://127.0.0.1:8765/panel.html?bg=101018&accent=8fd3ff`.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.

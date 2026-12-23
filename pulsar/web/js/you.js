@@ -203,7 +203,7 @@ export const PARTS = [
   ["display", "i-note", "Content and display", "Design • Colors • Folders", ["#appearance-block"]],
   ["playback", "i-volume", "Playback", "Autoplay • Crossfade • Alarm • Shortcuts", ["#playback-block", "#touch-block", "#alarm-block", "#tuner-block", "#radio-block", "#calls-block", "#hotkeys-block"]],
   ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#sound-block", "#quality-block", "#whisper-block"]],
-  ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • TV • Lights • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#secure-block", "#phone-block", "#tv-block", "#lights-block", "#siri-block", "#scrobble-block", "#discord-block", "#sync-block"]],
+  ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • TV • Lights • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#secure-block", "#phone-block", "#claude-block", "#panel-block", "#tv-block", "#lights-block", "#siri-block", "#scrobble-block", "#discord-block", "#sync-block"]],
   ["offline", "i-down", "Downloads and files", "Downloads • Music folders", ["#downloads-block", "#folders-block"]],
   ["about", "i-info", "Updates and help", "Version • Backups • Troubleshooting", ["#updates-block", "#backup-block", "#trouble-block", "#helpers-block"]],
 ];

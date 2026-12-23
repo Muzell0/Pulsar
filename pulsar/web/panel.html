@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulsar</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="js/mini.js"></script>
+</head>
+<body class="panel">
+  <main>
+    <img class="mini-art" alt="" hidden>
+    <div class="side">
+      <div class="song"><b id="title">Nothing playing</b><span id="artist"></span><p id="line"></p></div>
+      <div class="where"><input id="seek" type="range" min="0" max="1" step="0.5" value="0" aria-label="Where in the song"></div>
+      <div class="buttons">
+        <button data-do="like" aria-label="Like this song"><svg viewBox="0 0 24 24"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7-7.1l.8.8.8-.8a5 5 0 0 1 7 7.1z"/></svg></button>
+        <button data-do="previous" aria-label="Previous"><svg viewBox="0 0 24 24" class="fill"><path d="M19 5v14L8.5 12zM5 5h2.5v14H5z"/></svg></button>
+        <button data-do="toggle" class="big" aria-label="Play"><svg viewBox="0 0 24 24" class="fill"><path class="is-play" d="M8 5v14l11-7z"/><path class="is-pause" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button>
+        <button data-do="next" aria-label="Next"><svg viewBox="0 0 24 24" class="fill"><path d="M5 5v14l10.5-7zM16.5 5H19v14h-2.5z"/></svg></button>
+        <label class="vol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg><input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume"></label>
+      </div>
+    </div>
+    <ol id="next" aria-label="Up next"></ol>
+  </main>
+  <p id="gone" role="status" hidden>Pulsar isn't running</p>
+</body>
+</html>

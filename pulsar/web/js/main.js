@@ -37,6 +37,7 @@ import * as connect from "./connect.js";
 import "./window.js";
 import * as around from "./around.js";
 import * as phone from "./phone.js";
+import * as assist from "./assist.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
@@ -578,6 +579,7 @@ tune.init({ state: () => state, position: () => currentPosition(), setSleep: (bo
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
+assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.22 : 1)); } });
 touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.12 : 1)); } });
 touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
 
@@ -926,6 +928,7 @@ function onEvent(msg) {
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
     access.songChanged(state.current, state.playing);
+    assist.onState(state);
     video.follow(state);
   } else if (msg.type === "incoming") {
     platforms.onIncoming(msg);

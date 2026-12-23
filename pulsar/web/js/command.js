@@ -5,7 +5,7 @@ import { post } from "./api.js";
 import { $, $$, esc, openDialog, toast, coverHTML } from "./ui.js";
 import * as store from "./store.js";
 
-const DO = [["surprise me", "Something you used to love"], ["sleep 30", "Stop the music in 30 minutes"], ["focus 25", "Music without words, then a break song"],
+const DO = [["surprise me", "Something you used to love"], ["start the dj", "A few songs at a time, and why"], ["sleep 30", "Stop the music in 30 minutes"], ["focus 25", "Music without words, then a break song"],
   ["like this", "Add the song to Liked Songs"], ["volume 40", "Set the volume"], ["speed 1.25", "Play faster or slower"], ["shuffle on", "Mix up the queue"],
   ["repeat this song", "Play it over and over"], ["pause", "Stop for now"], ["next", "Skip this song"], ["previous", "Go back a song"], ["what's playing", "Name this song"]];
 const GO = [["Home", "#/home"], ["Search", "#/search"], ["Liked Songs", "#/liked"], ["Lyrics", "#/lyrics"], ["Settings", "#/settings"], ["Customize", "#/settings/customize"], ["Your stats", "#/stats"],

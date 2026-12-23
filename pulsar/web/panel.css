@@ -1,0 +1,36 @@
+/* What's playing, for inside another app (panel.html). It fits a strip, a card or a whole tab. */
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html { container-type: size; height: 100%; }
+body { height: 100%; font: 14px/1.35 Figtree, "Segoe UI", system-ui, sans-serif; background: var(--void, #121212); color: var(--star, #fff); overflow: hidden; }
+main { height: 100%; padding: 12px; display: flex; gap: 14px; align-items: center; }
+.mini-art { height: 100%; max-height: 160px; aspect-ratio: 1; object-fit: cover; border-radius: 10px; max-width: 40%; }
+.side { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 620px; }
+.song > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song b { font-size: 16px; } .song span { opacity: .75; } .song p { margin-top: 4px; color: var(--beam, #1ed760); } .song p:empty { display: none; }
+input { width: 100%; height: 20px; accent-color: var(--beam, #1ed760); }
+.buttons { display: flex; align-items: center; gap: 6px; }
+button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; transition: transform .15s; }
+button:hover { background: rgb(128 128 128 / .22); } button:active { transform: scale(.92); }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg.fill { fill: currentColor; stroke: none; }
+.big, .big:hover { background: var(--star, #fff); color: var(--void, #000); }
+.is-pause, .playing .is-play { display: none; } .playing .is-pause { display: block; }
+[data-do="like"].on svg { fill: var(--beam, #1ed760); stroke: var(--beam, #1ed760); }
+.vol { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 1 130px; min-width: 0; } .vol input { min-width: 0; }
+#next { display: none; list-style: none; padding: 0; }
+#next li { display: flex; gap: 10px; align-items: center; padding: 6px 0; min-width: 0; }
+#next img { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
+#next span { min-width: 0; } #next :is(b, small) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #next small { opacity: .7; }
+#gone { position: fixed; inset: 0; display: grid; place-items: center; background: var(--void, #121212); }
+@container (max-width: 380px) { .vol { display: none; } .buttons { justify-content: space-between; } }
+@container (max-height: 110px) { .where, .song p { display: none; } .side { display: flex; align-items: center; gap: 16px; max-width: none; } .song { flex: 1; min-width: 0; } }
+@container (max-height: 110px) and (max-width: 420px) { [data-do="like"], [data-do="previous"] { display: none; } }
+/* tall: the cover on top, and what's next */
+@container (min-height: 330px) {
+  main { flex-direction: column; align-items: stretch; max-width: 520px; margin: 0 auto; padding: 18px; }
+  .mini-art { height: auto; max-height: min(44cqh, 380px); max-width: 100%; align-self: center; width: auto; flex: 0 1 auto; min-height: 0; }
+  .side { flex: none; max-width: none; } .song b { font-size: 20px; } .buttons { justify-content: space-between; } .vol { margin: 0; }
+}
+@container (min-height: 560px) { #next { display: block; flex: 1 1 0; min-height: 0; overflow: auto; } }

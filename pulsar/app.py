@@ -33,6 +33,8 @@ from .incoming import Incoming
 from .lights import Lights
 from .helpers import Helpers
 from .gigs import Gigs
+from .claude import Claude
+from .dj import DJ
 from .push import Push
 from .securelink import FrontDoor, SecureLink
 from .speakers import Speakers
@@ -53,7 +55,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -159,6 +161,13 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
 
     def autoplay(gen):
         # Similar to the last few songs, not repeating anything already in the queue.
+        if app.state.dj.on:
+            async def more():
+                player.extend_auto(await app.state.dj.make(2), gen)
+            task = asyncio.get_running_loop().create_task(more())
+            finding.add(task)
+            task.add_done_callback(finding.discard)
+            return
         recent = player.queue[-3:]
         find_similar(lambda found: player.extend_auto(found[:20], gen), recent, 40, 2)
 
@@ -232,6 +241,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         player._broadcast, {"type": "incoming", "count": len(tracks), "title": tracks[0].title, "artist": tracks[0].artist_line, "album": tracks[0].album}))
     app.state.speakers = Speakers(app.state)
     app.state.secure = SecureLink(lambda: settings.port)
+    app.state.app = app
+    app.state.claude = Claude(app.state, app.state.secure)
+    app.state.dj = DJ(app.state)
     app.state.push = Push(settings.data_dir, lambda: app.state.http, lambda: getattr(app.state, "loop", None))
     app.state.lights = Lights(app.state)
     app.state.books = Books(lambda: app.state.db)
@@ -322,6 +334,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(spoken_routes.router)
     app.include_router(around_routes.router)
     app.include_router(phone_routes.router)
+    app.include_router(helper_routes.router)
     app.include_router(platforms_routes.router)
     app.include_router(discover.router)
     app.include_router(settings_routes.router)

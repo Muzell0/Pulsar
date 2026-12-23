@@ -48,6 +48,7 @@ import * as words from "./words.js";
 import * as creditsUI from "./credits.js";
 import * as around from "./around.js";
 import * as phone from "./phone.js";
+import * as assist from "./assist.js";
 import * as platforms from "./platforms.js";
 import * as wave from "./wave.js";
 import * as offline from "./offline.js";
@@ -481,6 +482,7 @@ const PAGES = {
         ${hasTab("settings") || shell().account ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
       <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      ${recentCards.length ? assist.cardHTML() : ""}
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
@@ -505,6 +507,8 @@ const PAGES = {
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => drop("#made-for-you", "Made for you", mixes)).catch(() => {});
   },
+
+  dj: assist.page,
 
   // YouTube Music's Explore: new releases, moods and genres.
   async explore(main, _, alive) {
@@ -1192,6 +1196,7 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>` : ""}
     </section>
     ${phone.settingsHTML()}
+    ${assist.settingsHTML()}
     ${around.settingsHTML(st)}
     <section class="block" id="siri-block"><h2>Siri</h2><div id="siri-body"></div></section>
     <section class="block" id="scrobble-block"><h2>Last.fm and ListenBrainz</h2><div id="scrobble-body"></div></section>
@@ -1312,6 +1317,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   renderAlarm(alive);
   around.wireSettings(main, st, alive);
   phone.wireSettings(alive);
+  assist.wireSettings(alive);
   pc.wireTrouble();
   pc.drawBackups();
   pc.drawPc();
