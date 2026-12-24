@@ -46,12 +46,12 @@ function slideHTML(key, label) {
 
 const JUMPS = [["finish", "Finishes"], ["apps", "Designs"], ["colors", "Colors"], ["back", "Background"], ["motion", "Motion"], ["text", "Text and shapes"], ["layout", "Layout"], ["auto", "By itself"], ["extras", "Extras"], ["words", "Lyrics"], ["send", "Send a look"], ["more", "More themes"]];
 
-export async function page(main, alive, tabsHTML) {
+export async function page(main, alive, tabsHTML, head = "") {
   const mine = await api("/api/themes").then((r) => r.themes).catch(() => savedThemes());
   if (!alive()) return;
   rememberThemes(mine);
   const l = look();
-  main.innerHTML = `<div class="page customize">
+  main.innerHTML = `<div class="page customize">${head}
     <h1 class="page-title">Settings</h1>
     ${tabsHTML}
     <nav class="jump" aria-label="Customize">${JUMPS.map(([id, name]) => `<button data-jump="${id}">${name}</button>`).join("")}</nav>
@@ -225,7 +225,7 @@ function wire(main, alive) {
   const redraw = async () => {
     const at = main.scrollTop;
     closeEditor(main);
-    await page(main, alive, $(".seg", main)?.outerHTML ?? "");
+    await page(main, alive, $(".seg", main)?.outerHTML ?? "", $(".sub-head", main)?.outerHTML ?? "");
     main.scrollTop = at;
   };
   const whole = (change, say) => {

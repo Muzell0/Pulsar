@@ -7,6 +7,7 @@
   :root[data-theme="pandora"] .top-nav a { font-size: 16px; border-bottom: 3px solid transparent; }
   :root[data-theme="pandora"] .top-nav a[aria-current="page"] { border-color: var(--beam); }
   :root[data-theme="pandora"] .app .top-search { border-radius: 999px; }
+  :root[data-theme="pandora"] { --page-x: clamp(24px, 7cqi, 120px); }
   :root[data-theme="pandora"] .page { padding: 28px clamp(24px, 7cqi, 120px) 48px; }
   :root[data-theme="pandora"] .shelf { grid-auto-columns: minmax(180px, 218px); }
   :root[data-theme="pandora"] .grid-cards { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }

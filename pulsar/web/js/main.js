@@ -144,8 +144,8 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
         { text: `This song: ${t.title}`, run: () => hideFromRadio("song", t.id, `${t.title} (${artists(t)})`) },
         ...(t.artists ?? []).slice(0, 3).map((a) => ({ text: `Everything by ${a}`, run: () => hideFromRadio("artist", a, a) })),
       ] }] : []),
-    ...(t.artist_id ? [{ text: "Go to artist", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
-    ...(t.album_id ? [{ text: "Go to album", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
+    ...(t.artist_id ? [{ text: "Go to artist", icon: "i-person", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
+    ...(t.album_id ? [{ text: "Go to album", icon: "i-disc", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
     ...(t.spoken ? spoken.trackRows(t) : [{ text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
       { text: "Credits", icon: "i-people", run: () => credits(t) },
@@ -160,7 +160,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
-  openMenu(anchor, items, at);
+  openMenu(anchor, items, at, t);
 }
 
 views.init({

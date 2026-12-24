@@ -202,3 +202,26 @@ def test_stella_new_releases_and_alarm(client, monkeypatch):
     assert stella_music.set_alarm("06:15") == "Alarm set for 06:15."
     assert stella_music.set_alarm("6:15").startswith("I couldn't")
     assert stella_music.set_alarm(on=False) == "Alarm off."
+
+
+# ---------- the deep polish pass ----------
+def main_css():
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[1] / "pulsar" / "web"
+    files = [web / f"{n}.css" for n in ("styles", "polish", "extras", "gadgets")] + sorted((web / "designs").glob("*.css"))
+    return {f.name: f.read_text(encoding="utf-8") for f in files}
+
+
+def test_no_animation_name_is_used_twice():
+    """Two @keyframes with one name: the later one wins everywhere, which once shrank the album light to a small square."""
+    import collections
+    import re
+    names = collections.Counter(n for css in main_css().values() for n in re.findall(r"@keyframes ([\w-]+)", css))
+    assert [n for n, times in names.items() if times > 1] == []
+
+
+def test_every_design_reads_its_selected_chip():
+    """TIDAL painted a selected chip dark on dark, SoundCloud and YouTube Music lost the current page's chip."""
+    css = main_css()
+    assert 'aria-current="page"' in css["soundcloud.css"] and 'aria-current="page"' in css["ytmusic.css"]
+    assert ".menu.sheet" in css["polish.css"]

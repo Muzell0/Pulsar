@@ -442,7 +442,7 @@ export async function render(route) {
   try {
     await page(main, arg, () => token === pageToken);
   } catch (e) {
-    if (token === pageToken) main.innerHTML = `<p class="empty" style="padding-top:28px">${esc(e.message || "Something went wrong loading this page.")}</p>`;
+    if (token === pageToken) main.innerHTML = `<div class="page lost"><h1 class="page-title">${e.message === "Not Found" ? "Nothing here" : "This page didn't open"}</h1><p class="empty">${e.message === "Not Found" ? "This link doesn't lead anywhere anymore." : esc(e.message || "Something went wrong loading it.")}</p><a class="pill" href="#/">Go home</a></div>`;
   }
   if (token === pageToken) {
     tintPage(main, () => token === pageToken);
@@ -490,8 +490,8 @@ const PAGES = {
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
       <section id="unfinished"></section>
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
-      ${data.error ? `<p class="empty" style="padding-left:0">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
-      ${!recentCards.length && !sections.length && !data.error ? `<p class="empty" style="padding-left:0">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
+      ${data.error ? `<p class="empty">${esc(data.error)} Your downloads and local files still work.</p>` : ""}
+      ${!recentCards.length && !sections.length && !data.error ? `<p class="empty">Search for something to play, or <a href="#/import"><b>import your Spotify library</b></a>.</p>` : ""}
     </div>`;
     wireCards(main, cardLists);
     drawMoods(main, alive);
@@ -519,7 +519,7 @@ const PAGES = {
     if (!alive()) return;
     main.innerHTML = `<div class="page explore"><h1 class="page-title">Explore</h1>
       <div class="explore-links"><a href="#/new"><svg><use href="#i-bell"/></svg>New releases</a><a href="#/stats"><svg><use href="#i-list"/></svg>Your top songs</a><a href="#/history"><svg><use href="#i-update"/></svg>History</a></div>
-      ${shelfHTML("New albums & singles", releases)}<div id="genres"><p class="empty" style="padding-left:0">Finding moods and genres…</p></div></div>`;
+      ${shelfHTML("New albums & singles", releases)}<div id="genres"><p class="empty">Finding moods and genres…</p></div></div>`;
     if (releases.length) wireCards(main, [releases]);
     drawGenres(alive).then(() => { if (alive()) $("#genres > .empty")?.replaceChildren("Moods and genres didn't load. Are you online?"); });
   },
@@ -535,7 +535,7 @@ const PAGES = {
     for (let i = 0; i < 20; i += 1) { add(mix?.tracks[i], `From ${pick?.title}`); add(recent[i], "You played this"); }
     store.absorb(tracks);
     main.innerHTML = `<div class="page feed"><h1 class="page-title">Your feed: new finds and what you've been playing</h1><div id="feed"></div></div>`;
-    if (!tracks.length) { $("#feed").innerHTML = `<p class="empty" style="padding-left:0">Play some music and your feed fills up.</p>`; return; }
+    if (!tracks.length) { $("#feed").innerHTML = `<p class="empty">Play some music and your feed fills up.</p>`; return; }
     drawFeed($("#feed"), tracks, why, alive);
   },
 
@@ -566,7 +566,7 @@ const PAGES = {
     if (!alive()) return;
     const name = sections.flatMap((s) => s.items).find((g) => g.id === id)?.title ?? "Playlists";
     main.innerHTML = `<div class="page"><h1 class="page-title">${esc(name)}</h1>
-      ${playlists.length ? `<div class="grid-cards">${playlists.map(cardHTML).join("")}</div>` : `<p class="empty" style="padding-left:0">Nothing here right now.</p>`}</div>`;
+      ${playlists.length ? `<div class="grid-cards">${playlists.map(cardHTML).join("")}</div>` : `<p class="empty">Nothing here right now.</p>`}</div>`;
     wireCards(main, [playlists]);
   },
 
@@ -597,7 +597,7 @@ const PAGES = {
     if ((searchState.tracks.length || searchState.lib.length) && searchState.q) showResults();
     else if (asked) runSearch();
     else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
-      <p class="empty" style="padding-left:0">${matchMedia("(hover: none)").matches
+      <p class="empty">${matchMedia("(hover: none)").matches
         ? "Search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have show first. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
         : "Type in the search bar at the top to search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have (liked, downloaded, your files and playlists) show first. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p>
       <p><button class="ghost" id="what-song"><svg aria-hidden="true"><use href="#i-mic"/></svg>What song is this?</button></p><div id="recent-searches"></div><div id="genres"></div></div>`;
@@ -611,11 +611,11 @@ const PAGES = {
       <div class="lib-page-head">${shell().account ? account.buttonHTML() : ""}
         <h1 class="page-title">${esc(shell().words.library)}</h1>
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
-        <a class="ghost small" href="#/stats">Your stats</a>
+        <nav class="lib-links" aria-label="More of your library"><a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/timeline">Timeline</a>
         <a class="ghost small" href="#/shelf">Record shelf</a>
         <a class="ghost small" href="#/tidy">Tidy up</a>
-        <a class="ghost small" href="#/import">Import</a>
+        <a class="ghost small" href="#/import">Import</a></nav>
       </div>
       ${shell().rows ? `<nav class="lib-rows only-phone" aria-label="${esc(shell().words.library)}">${shell().rows.map((r) => (r.chip
         ? `<button data-go-chip="${r.chip}"><svg aria-hidden="true"><use href="#${r.icon}"/></svg><span>${esc(r.text)}</span></button>` : linkHTML(r))).join("")}</nav>` : ""}
@@ -667,10 +667,10 @@ const PAGES = {
             return `<section class="sub-section">
               <button class="sub-head" data-sub="${esc(f.id)}" aria-expanded="${open}"><svg class="li-chev${open ? " open" : ""}"><use href="#i-chev-right"/></svg>
                 <span>${esc(f.name)}</span><small>${esc(f.sub)}</small></button>
-              ${open ? (cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>` : `<div class="grid-cards" hidden></div><p class="empty" style="padding-left:0">Empty folder.</p>`) : `<div class="grid-cards" hidden></div>`}
+              ${open ? (cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>` : `<div class="grid-cards" hidden></div><p class="empty">Empty folder.</p>`) : `<div class="grid-cards" hidden></div>`}
             </section>`;
           }).join("")}
-          ${!loose.length && !sections.length ? `<p class="empty" style="padding-left:0">This folder is empty. Drag playlists onto it in Your Library, or use <b>Move to folder</b> on any playlist.</p>` : ""}
+          ${!loose.length && !sections.length ? `<p class="empty">This folder is empty. Drag playlists onto it in Your Library, or use <b>Move to folder</b> on any playlist.</p>` : ""}
         </div>`;
       $("[data-act=page-more]", main).addEventListener("click", (e) => ctx.menu(e.currentTarget, lib.itemMenu(lib.findItem(`folder:${id}`))));
       $$("[data-sub]", main).forEach((b) => b.addEventListener("click", () => { lib.toggleOpen(b.dataset.sub); const y = main.scrollTop; draw(); main.scrollTop = y; }));
@@ -689,7 +689,7 @@ const PAGES = {
       kind: "Group", title: "Saved playlists", coverHtml: `<div class="cover group"><svg><use href="#i-library"/></svg></div>`,
       meta: `${plural(list.length, "playlist")} you saved on Spotify from other people. Songs load the first time you open one.`, tint: "#4a3b6b",
     }) + `<div class="page" style="padding-top:8px">${cards.length ? `<div class="grid-cards">${cards.map(cardHTML).join("")}</div>`
-      : `<p class="empty" style="padding-left:0">Playlists you save on Spotify from other people show up here.</p>`}</div>`;
+      : `<p class="empty">Playlists you save on Spotify from other people show up here.</p>`}</div>`;
     wireCards(main, [cards]);
   },
 
@@ -742,8 +742,9 @@ const PAGES = {
     if (!alive()) return;
     store.absorb(tracks);
     main.innerHTML = heroHTML({ kind: "Saved on this computer", title: "Downloads", coverHtml: coverHTML(null, { kind: "saved" }), meta: `${plural(tracks.length, "song")}${store.summary.offline?.used ? `, ${offline.sizeWords(store.summary.offline.used)}` : ""}. These play without internet.`, tint: "#1d6f7d" })
-      + actionsHTML({ download: false, tools: true }) + `<div id="list"></div>`;
+      + (tracks.length ? actionsHTML({ download: false, tools: true }) : "") + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Download songs, albums or playlists with the download button and they'll play offline." });
+    if (!tracks.length) return;
     wireListTools(main, list, "downloads", { customName: "Recently downloaded" });
     wireActions(main, () => list.tracks);
   },
@@ -754,7 +755,7 @@ const PAGES = {
     store.absorb(tracks);
     main.innerHTML = heroHTML({ kind: "Your files", title: "Local files", coverHtml: coverHTML(null, { kind: "local" }), meta: plural(total, "song") })
       + actionsHTML({ download: false, more: true, tools: true }) + `<div id="list"></div>`;
-    const list = new TrackList($("#list"), tracks, { empty: "Add your music folders to <b>music_dirs</b> in pulsar.toml, then choose Rescan folders from the menu." });
+    const list = new TrackList($("#list"), tracks, { empty: "Add your music folders in <a href=\"#/settings\"><b>Settings</b></a>, and every song in them shows up here." });
     wireListTools(main, list, "local", { sorts: ["custom", "title", "artist", "album", "duration"], customName: "Folder order" });
     wireActions(main, () => list.tracks, {
       "page-more": (b) => ctx.menu(b, [{ text: "Rescan folders", icon: "i-folder", run: async () => {
@@ -920,12 +921,12 @@ const PAGES = {
       ${you.subHead("What's new")}<h1 class="page-title">What's new</h1>
       ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
         <button class="ghost small" id="check-now">Check now</button></p>` : ""}
-      ${shows.length ? `<h2 class="shelf-title">Concerts near you <a href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
-      ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty" style="padding-left:0">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
+      ${shows.length ? `<h2 class="shelf-title">Concerts near you <a class="shelf-more" href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
+      ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
       ${older.length ? gridHTML(`Earlier this year`, older) : ""}
       <p class="page-sub"><a href="#/labels"><b>Follow record labels</b></a> to see what they put out too.</p>
       ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
-        : `<p class="empty" style="padding-left:0">Follow artists to hear about their new music. Open an artist's page and press <b>Follow</b>.</p>`}
+        : `<p class="empty">Follow artists to hear about their new music. Open an artist's page and press <b>Follow</b>.</p>`}
     </div>`;
     wireCards(main, lists);
     $("#check-now", main)?.addEventListener("click", async (e) => {
@@ -946,9 +947,9 @@ const PAGES = {
     store.absorb(a.songs);
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
-      + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio")
-        .replace(/<\/div>\s*$/, `${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></div>`)
-      + `<h2 class="shelf-title" style="margin:4px 26px 12px">Popular</h2><div id="list"></div>
+      + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
+        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+      + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
     new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
@@ -1096,19 +1097,19 @@ async function renderHistory(main, alive) {
     const g = groups[groups.length - 1];
     if (g && g.version === e.version) g.entries.push(e); else groups.push({ version: e.version, date: e.date, entries: [e] });
   }
-  main.innerHTML = `<div class="page history">
+  main.innerHTML = `<div class="page history">${you.subHead("Version history", "", "#/settings")}
     <h1 class="page-title">Settings</h1>
     ${settingsTabs("history")}
     ${groups.length ? groups.map((g, i) => `<section class="block">
       <h2>${g.version ? `Version ${esc(g.version)}` : "Early builds"}${i === 0 && g.version === h.version ? '<span class="badge">Installed</span>' : ""}<small>${esc(day(g.date))}</small></h2>
       ${g.entries.map((e) => `<p class="h-subject">${esc(e.subject)}</p>${e.notes.length ? `<ul>${e.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}`).join("")}
-    </section>`).join("") : `<p class="empty" style="padding-left:0">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with Pulsar-Setup.exe or install.bat.</p>`}
+    </section>`).join("") : `<p class="empty">You're on version ${esc(h.version)}. The list of past updates shows up on copies installed with Pulsar-Setup.exe or install.bat.</p>`}
   </div>`;
 }
 
 PAGES.settings = async function settings(main, arg, alive) {
   if (arg === "history") return renderHistory(main, alive);
-  if (arg === "customize") return customize.page(main, alive, settingsTabs("customize"));
+  if (arg === "customize") return customize.page(main, alive, settingsTabs("customize"), you.subHead("Customize", "", "#/settings"));
   const st = await api("/api/settings");
   if (!alive()) return;
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
@@ -1118,7 +1119,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     <h1 class="page-title">Settings</h1>
     ${settingsTabs("settings")}
     ${syncui.backHTML()}
-    ${st.editable ? "" : `<p class="empty" style="padding-left:0">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
+    ${st.editable ? "" : `<p class="empty">You're on another device. Settings can only be changed on the computer running Pulsar.</p>`}
     <section class="block" id="updates-block">
       <h2>Updates</h2>
       <div id="update-body"><p>Checking…</p></div>
@@ -1578,7 +1579,7 @@ async function renderSpotify(editable, alive) {
         <li>Name it Pulsar, add this Redirect URI exactly: <code>${esc(s.redirect_uri)}</code>, tick <b>Web API</b>, and save.</li>
         <li>Open the app's Settings, copy the <b>Client ID</b> (not the secret), and paste it here.</li>
       </ol>
-      <form class="inline-form" id="client-form"><input id="client-id" placeholder="Client ID" autocomplete="off" spellcheck="false"${lock}><button class="pill"${lock}>Save</button></form>`;
+      <form class="inline-form" id="client-form"><input id="client-id" aria-label="Spotify Client ID" placeholder="Client ID" autocomplete="off" spellcheck="false"${lock}><button class="pill"${lock}>Save</button></form>`;
     $("#client-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const r = await attempt(() => api("/api/spotify/client", { method: "PUT", body: { client_id: $("#client-id").value.trim() } }));

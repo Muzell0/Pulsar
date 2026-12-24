@@ -176,7 +176,7 @@ export async function timeline(main, alive, { play }) {
       ${y.gigs.length ? `<h3>Concerts</h3><div class="gigs">${y.gigs.map(gigHTML).join("")}</div>` : ""}
       ${y.notes.length ? `<h3>Your notes</h3><ul class="year-notes">${y.notes.map((t, j) => `<li><button data-note="${i}.${j}" aria-label="Play ${esc(t.title)}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(t.note)}</small></span></button></li>`).join("")}</ul>` : ""}
       ${y.playlists.length ? `<h3>Playlists</h3><div class="finds">${y.playlists.map((p) => `<a href="#/playlist/${esc(p.id)}">${coverHTML(p.image ? [p.image] : p.covers)}<b>${esc(p.name)}</b><small>${esc(nameOf(p.platform))}</small><small>${esc(madeWords({ since: p.at, since_kind: p.kind }))}</small></a>`).join("")}</div>` : ""}
-    </section>`).join("")}` : `<p class="empty" style="padding-left:0">Like some songs or <a href="#/import">bring in another app</a>, and your years in music show up here.</p>`}
+    </section>`).join("")}` : `<p class="empty">Like some songs or <a href="#/import">bring in another app</a>, and your years in music show up here.</p>`}
   </div>`;
   main.onclick = (e) => {
     const y = e.target.closest("[data-year]"), f = e.target.closest("[data-find]"), n = e.target.closest("[data-note]");

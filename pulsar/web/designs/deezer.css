@@ -15,6 +15,7 @@
   :root[data-theme="deezer"] .round-btn { background: none; }
   :root[data-theme="deezer"] .side-nav a { font-size: 16px; font-weight: 700; }
   :root[data-theme="deezer"] .side-nav a[aria-current="page"] { color: var(--beam); background: none; }
+  :root[data-theme="deezer"] { --page-x: clamp(24px, 4cqi, 60px); }
   :root[data-theme="deezer"] .page { padding: 24px clamp(24px, 4cqi, 60px) 48px; }
   :root[data-theme="deezer"] .greeting, :root[data-theme="deezer"] .tiles { display: none; }
   :root[data-theme="deezer"] .bar { border-top: 1px solid var(--line); padding: 0 20px; background: var(--night); grid-template-columns: auto minmax(0, 1fr) auto; gap: 28px; }
@@ -29,8 +30,8 @@
   :root[data-theme="deezer"] #seek { --star: var(--beam); }
   :root[data-theme="deezer"] .bar-side { grid-area: 1 / 3; }
   :root[data-theme="deezer"] .actions .big-play { background: var(--beam); color: #fff; }
-  :root[data-theme="deezer"] .actions [data-act="shuffle"] { background: var(--deep); color: var(--star); }
-  :root[data-theme="deezer"] .actions :is(.big-play, [data-act="shuffle"]) { border-radius: 999px; }
+  :root[data-theme="deezer"] .actions :is([data-act="shuffle"], [data-act="radio"]) { background: var(--deep); color: var(--star); }
+  :root[data-theme="deezer"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) { border-radius: 999px; }
 }
 @media (min-width: 1061px) {
   :root[data-theme="deezer"] .app:not(.lib-mini) .lib :is(.lib-chips, .lib-tools) { display: none; }

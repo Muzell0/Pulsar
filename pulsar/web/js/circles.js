@@ -79,7 +79,7 @@ export function daysHTML() {
   const card = (p) => `<button class="day-pick" data-day-song${p.song.id ? "" : " disabled"} data-id="${esc(p.song.id ?? "")}" aria-label="Play ${esc(p.song.title)}, ${esc(p.name)}'s pick">${coverHTML(p.song.cover)}<small>${esc(p.name)}</small><b>${esc(p.song.title)}</b><span>${esc(p.note ? `“${p.note}”` : artists(p.song))}</span></button>`;
   const mine = now?.picks.some((p) => !p.who);
   return `<section class="day-songs"><div class="shelf-head"><h2 class="shelf-title">Song of the day</h2><button class="ghost small" id="pick-day">${mine ? "Change yours" : "Pick yours"}</button></div>
-    ${now ? `<div class="day-row">${now.picks.map(card).join("")}</div>` : `<p class="empty" style="padding-left:0">Nobody picked one today yet. Everyone gets one song a day.</p>`}
+    ${now ? `<div class="day-row">${now.picks.map(card).join("")}</div>` : `<p class="empty">Nobody picked one today yet. Everyone gets one song a day.</p>`}
     ${days.share ? "" : `<p class="fine">You don't share what you're listening to, so friends don't see your pick.</p>`}
     ${before.length ? `<details><summary>Days before</summary>${before.map((d) => `<h3>${esc(dayName(d.day))}</h3><div class="day-row">${d.picks.map(card).join("")}</div>`).join("")}</details>` : ""}</section>`;
 }

@@ -62,7 +62,7 @@ export async function page(main, alive) {
   if (!alive()) return;
   const left = d.songs - d.heard;
   main.innerHTML = `<div class="page mood-page"><h1 class="page-title">Pick a mood</h1>
-    ${d.dots.length < 5 ? `<p class="empty" style="padding-left:0">Pulsar has to listen to your songs first, to know which ones are calm and which ones are happy. It takes a few seconds a song and it's done once.</p>`
+    ${d.dots.length < 5 ? `<p class="empty">Pulsar has to listen to your songs first, to know which ones are calm and which ones are happy. It takes a few seconds a song and it's done once.</p>`
       : `<p>Point at how you feel. These are your own songs.</p>`}
     ${d.can && left > 0 ? `<div class="settings-row mood-listen"><button class="${d.dots.length < 5 ? "pill" : "ghost small"}" data-listen>${d.job?.running ? "Stop listening" : `Listen to ${d.heard ? "the other " : ""}${plural(left, "song")}`}</button><span data-how></span></div>`
       : !d.can ? `<p class="setting-sub">Listening needs ffmpeg, which isn't on this PC. <a href="#/settings">Settings</a> says how to get it.</p>` : ""}

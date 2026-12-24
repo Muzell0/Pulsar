@@ -83,7 +83,7 @@ export async function gigsSection(el) {
   const { gigs } = await api("/api/gigs").catch(() => ({ gigs: [] }));
   if (!el.isConnected) return;
   el.innerHTML = `<div class="shelf-head"><h2 class="shelf-title">Been to</h2><button class="ghost small" data-new-gig>Add one</button></div>
-    ${gigs.length ? `<div class="gigs">${gigs.map(gigHTML).join("")}</div>` : `<p class="empty" style="padding-left:0">Concerts you've been to, with the date and your photos. They show on your <a href="#/timeline"><b>timeline</b></a> too.</p>`}`;
+    ${gigs.length ? `<div class="gigs">${gigs.map(gigHTML).join("")}</div>` : `<p class="empty">Concerts you've been to, with the date and your photos. They show on your <a href="#/timeline"><b>timeline</b></a> too.</p>`}`;
   el.onclick = (e) => {
     if (e.target.closest("[data-new-gig]")) return editGig({});
     const g = gigs.find((x) => x.id === e.target.closest("[data-gig]")?.dataset.gig);
