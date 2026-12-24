@@ -234,7 +234,7 @@ export async function trash(main, alive, go) {
     <p class="lede">Deleted playlists wait here for ${r.days} days.</p>
     ${r.playlists.length ? `<section class="block"><ul class="trash-list">${r.playlists.map((p) => `<li><div><b>${esc(p.name)}</b><small>${plural(p.count, "song")}. Gone for good in ${plural(p.days_left, "day")}</small></div>
       <button class="pill" data-back="${esc(p.id)}">Put back</button><button class="ghost" data-gone="${esc(p.id)}" data-name="${esc(p.name)}">Delete now</button></li>`).join("")}</ul></section>
-      <button class="ghost" data-empty>Empty the trash</button>` : `<p class="empty" style="padding-left:0">The trash is empty.</p>`}</div>`;
+      <button class="ghost" data-empty>Empty the trash</button>` : `<p class="empty">The trash is empty.</p>`}</div>`;
   main.onclick = async (e) => {
     const back = e.target.closest("[data-back]"), gone = e.target.closest("[data-gone]");
     if (back) {

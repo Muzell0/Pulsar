@@ -64,7 +64,7 @@ export async function week(main, arg, alive) {
         ${fresh.length ? card(at("new"), "New to you", `${fan(fresh.map((t) => t.cover))}<strong>${plural(fresh.length, "song")}</strong><small>First time you played ${fresh.length === 1 ? "it" : "them"}</small>`) : ""}
         ${artist ? card(at("artists"), "Top artist", `<strong>${esc(artist.name)}</strong>${coverHTML(artist.cover, { round: true })}`) : ""}
       </div></div>`
-    : `<p class="empty" style="padding-left:0">Nothing played ${when}${back ? "" : " yet"}. Songs you play on any of your devices count here.</p>`}
+    : `<p class="empty">Nothing played ${when}${back ? "" : " yet"}. Songs you play on any of your devices count here.</p>`}
   </div>`;
   const picture = () => past.picture({ title: `My week, ${name}`, big: d.minutes.toLocaleString(), unit: "minutes of music", songs: d.top_tracks, names: d.top_artists.map((a) => a.name) });
   $$("[data-share]", main).forEach((b) => b.addEventListener("click", () => openMenu(b, [{ text: "As a picture", icon: "i-image", run: picture }, { text: "As text", icon: "i-link", run: () => share([
@@ -171,7 +171,7 @@ export async function recents(main, _, alive) {
       ${d.week ? `<div class="recent"><a class="recent-row" href="#/stats/week/${d.week.back}"><span class="recent-main"><span class="cover stats-cover"><svg><use href="#i-chart"/></svg></span><span><b>Listening stats</b><small>${weekName(d.week.start, d.week.end)}</small></span></span>
         <span class="recent-go"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></span></a></div>` : ""}
       ${d.groups.map((g) => { const key = `${d.name}|${g.from?.href ?? ""}`; groups[key] = g; return groupHTML(g, key, opened.has(key)); }).join("")}</section>`).join("")
-      || `<p class="empty" style="padding-left:0">Songs you play show up here.</p>`;
+      || `<p class="empty">Songs you play show up here.</p>`;
     $$(".recent[data-key]", box).forEach((el) => opened.has(el.dataset.key) && fill(el));
     $("#older").hidden = !page.next;
   };

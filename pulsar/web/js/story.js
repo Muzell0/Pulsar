@@ -35,7 +35,7 @@ export async function when(main, arg, alive) {
       <div data-hour></div>
       <h2 class="shelf-title">The sound of your day</h2>
       <table class="day-parts"><thead><tr><td></td><th scope="col">Weekdays</th><th scope="col">Weekends</th></tr></thead><tbody>${PARTS.map(([k, w]) => `<tr><th scope="row">${w}</th><td>${part(`week-${k}`)}</td><td>${part(`weekend-${k}`)}</td></tr>`).join("")}</tbody></table>`
-    : `<p class="empty" style="padding-left:0">No music on record for that stretch.</p>`}</div>`;
+    : `<p class="empty">No music on record for that stretch.</p>`}</div>`;
   $(".clock-grid", main)?.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-cell]");
     if (!b) return;
@@ -54,7 +54,7 @@ export async function when(main, arg, alive) {
 const monthYear = (s) => new Date(s * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 const span = (e) => { const a = monthYear(e.start), b = monthYear(e.end); return a === b ? a : `${a} to ${b}`; };
 /** A name for a phase: who it was about. */
-export const eraName = (e) => (e.one ? `The ${e.artists[0][0]} era` : e.artists.length > 1 ? `${e.artists[0][0]} and ${e.artists[1][0]}` : `Mostly ${e.artists[0][0]}`);
+export const eraName = (e) => (e.one ? `The ${e.artists[0][0].replace(/^the /i, "")} era` : e.artists.length > 1 ? `${e.artists[0][0]} and ${e.artists[1][0]}` : `Mostly ${e.artists[0][0]}`);
 
 export async function eras(main, _, alive) {
   const { eras: list } = await api("/api/past/eras");
@@ -66,7 +66,7 @@ export async function eras(main, _, alive) {
         <div class="era-bar" aria-hidden="true">${e.artists.map(([, s]) => `<i style="flex:${s}"></i>`).join("")}<i class="rest" style="flex:${Math.max(0.02, 1 - e.artists.reduce((s, x) => s + x[1], 0))}"></i></div>
         <p>${e.artists.map(([a, s]) => `<b>${esc(a)}</b> ${Math.round(s * 100)}%`).join(", ")}. ${plural(e.plays, "play")}, about ${plural(Math.max(1, Math.round(e.minutes / 60)), "hour")}.</p>
         <div class="marks-act"><button class="pill small" data-play="${i}">Play it</button><button class="ghost small" data-keep="${i}">Save as a playlist</button></div></div></li>`).join("")}</ol>`
-    : `<p class="empty" style="padding-left:0">Not enough months of music yet. Bring your older plays with <a href="#/import"><b>your Spotify history</b></a> and your eras show up here.</p>`}</div>`;
+    : `<p class="empty">Not enough months of music yet. Bring your older plays with <a href="#/import"><b>your Spotify history</b></a> and your eras show up here.</p>`}</div>`;
   list.forEach((e) => store.absorb(e.tracks));
   $(".eras", main)?.addEventListener("click", (e) => {
     const p = e.target.closest("[data-play]"), k = e.target.closest("[data-keep]");

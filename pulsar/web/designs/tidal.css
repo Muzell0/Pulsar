@@ -1,6 +1,7 @@
 /* TIDAL: black, square and quiet. A menu of names on the left, wide white Play and Shuffle buttons, and a full page with the queue, suggested tracks and lyrics. */
 :root[data-theme="tidal"] { --bar-h: 80px; --top-h: 60px; }
-:root[data-theme="tidal"] .app .chip { border-radius: 999px; background: var(--deep); }
+:root[data-theme="tidal"] .app .chip { border-radius: 999px; }
+:root[data-theme="tidal"] .app .chip:not([aria-pressed="true"], [aria-current="page"], .on) { background: var(--deep); }
 :root[data-theme="tidal"] .pill { background: var(--star); color: var(--void); }
 :root[data-theme="tidal"] .now-open .np-tabs button { text-transform: none; }
 :root[data-theme="tidal"] .tile { background: var(--deep); }
@@ -20,15 +21,16 @@
   :root[data-theme="tidal"] .bar { border-top: 1px solid var(--line); padding: 0 20px; background: var(--night); }
   :root[data-theme="tidal"] .bar .play-btn { background: none; color: var(--star); width: 40px; height: 40px; }
   :root[data-theme="tidal"] .bar .play-btn svg { width: 30px; height: 30px; }
+  :root[data-theme="tidal"] { --page-x: 28px; }
   :root[data-theme="tidal"] .page { padding: 18px 28px 48px; }
   :root[data-theme="tidal"] .greeting { font-size: 26px; }
   :root[data-theme="tidal"] h2.shelf-title { font-size: 21px; }
   :root[data-theme="tidal"] .app .hero { padding: 26px 28px; }
   :root[data-theme="tidal"] .hero h1 { font-size: clamp(28px, calc(3vw / var(--zoom)), 46px); }
   :root[data-theme="tidal"] .actions { padding-left: 28px; }
-  :root[data-theme="tidal"] .actions :is(.big-play, [data-act="shuffle"]) { min-width: 150px; border-radius: 4px; }
+  :root[data-theme="tidal"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) { min-width: 150px; border-radius: 4px; }
   :root[data-theme="tidal"] .actions .big-play { background: var(--star); color: var(--void); }
-  :root[data-theme="tidal"] .actions [data-act="shuffle"] { background: var(--rise); color: var(--star); }
+  :root[data-theme="tidal"] .actions :is([data-act="shuffle"], [data-act="radio"]) { background: var(--rise); color: var(--star); }
 }
 @media (min-width: 1061px) {
   :root[data-theme="tidal"] .app:not(.lib-mini) .lib :is(.lib-chips, .lib-tools) { display: none; }
@@ -50,11 +52,11 @@
   :root[data-theme="tidal"] .greeting-row .face { background: var(--rise); color: var(--star); }
   :root[data-theme="tidal"] .tabs { background: var(--void); }
   :root[data-theme="tidal"] .app .bar { margin: 0; border-radius: 0; background: var(--deep); }
-  :root[data-theme="tidal"] .actions :is(.big-play, [data-act="shuffle"]) { order: -1; flex: 1 1 40%; height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 6px; font-weight: 700; box-shadow: none; }
+  :root[data-theme="tidal"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) { order: -1; flex: 1 1 40%; height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 6px; font-weight: 700; box-shadow: none; }
   :root[data-theme="tidal"] .actions { flex-wrap: wrap; }
   :root[data-theme="tidal"] .actions .big-play { background: var(--star); color: var(--void); }
-  :root[data-theme="tidal"] .actions [data-act="shuffle"] { background: var(--rise); color: var(--star); }
-  :root[data-theme="tidal"] .actions :is(.big-play, [data-act="shuffle"]) svg { width: 18px; height: 18px; }
+  :root[data-theme="tidal"] .actions :is([data-act="shuffle"], [data-act="radio"]) { background: var(--rise); color: var(--star); }
+  :root[data-theme="tidal"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) svg { width: 18px; height: 18px; }
   :root[data-theme="tidal"] .actions .act-word { display: inline; }
   :root[data-theme="tidal"] .hero { text-align: center; align-items: center; }
 }

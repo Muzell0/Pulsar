@@ -23,7 +23,7 @@ export async function page(main, id, alive) {
     const m = await import(`/plugin/${id}/page.js?v=${encodeURIComponent(p.version)}`);
     if (alive()) await m.default(box, { ask: async (name, body = {}) => (await post(`/api/plugins/${id}/ask/${encodeURIComponent(name)}`, body)).answer, play: (songs) => kit.play(store.absorb(songs)), toast, esc, alive });
   } catch (e) {
-    if (alive()) box.innerHTML = `<p class="empty" style="padding-left:0">This plugin's page didn't open: ${esc(e.message)}</p>`;
+    if (alive()) box.innerHTML = `<p class="empty">This plugin's page didn't open: ${esc(e.message)}</p>`;
   }
 }
 

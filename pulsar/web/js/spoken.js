@@ -92,7 +92,7 @@ export async function podcasts(main, alive) {
     <form class="find-row" role="search"><input type="search" name="q" placeholder="Search podcasts, or paste an RSS link" aria-label="Search podcasts, or paste an RSS link" autocomplete="off" maxlength="1000"><button class="pill">Search</button><button type="button" class="icon-btn" data-more aria-label="More options" aria-haspopup="menu">${icon("i-more")}</button></form>
     <div data-found></div><div data-mine>
     ${d.going.length ? `<h2 class="shelf-title">Keep listening</h2><ol class="eps" data-going>${d.going.map((e, i) => episodeHTML(e, i, true)).join("")}</ol>` : ""}
-    ${d.shows.length ? `<h2 class="shelf-title">Your shows</h2><div class="grid-cards">${d.shows.map((s) => tileHTML(`#/podcast/${s.id}`, s.cover, s.title, s.error ? "Its feed isn't answering" : s.last ? `Newest: ${dayWords(s.last)}` : s.author)).join("")}</div>` : `<p class="empty" style="padding-left:0">Search for a show and follow it. New episodes land here by themselves, and nothing needs an account. Coming from another app? Export your shows there as an OPML file, then choose Bring shows from another app in the ••• menu.</p>`}
+    ${d.shows.length ? `<h2 class="shelf-title">Your shows</h2><div class="grid-cards">${d.shows.map((s) => tileHTML(`#/podcast/${s.id}`, s.cover, s.title, s.error ? "Its feed isn't answering" : s.last ? `Newest: ${dayWords(s.last)}` : s.author)).join("")}</div>` : `<p class="empty">Search for a show and follow it. New episodes land here by themselves, and nothing needs an account. Coming from another app? Export your shows there as an OPML file, then choose Bring shows from another app in the ••• menu.</p>`}
     ${d.new.length ? `<h2 class="shelf-title">New episodes</h2><ol class="eps" data-new>${d.new.map((e, i) => episodeHTML(e, i, true)).join("")}</ol>` : ""}</div></div>`;
   for (const k of ["going", "new"]) if (d[k].length) wireEpisodes($(`[data-${k}]`, main), d[k]);
   const form = $("form", main), found = $("[data-found]", main), mine = $("[data-mine]", main);
@@ -106,7 +106,7 @@ export async function podcasts(main, alive) {
       const r = await attempt(() => api(`/api/podcasts/search?q=${encodeURIComponent(q)}`));
       if (!r || !alive()) return;
       mine.hidden = true;
-      found.innerHTML = `<h2 class="shelf-title">Shows</h2>${r.shows.length ? `<div class="grid-cards">${r.shows.map((s, i) => `<button class="card spoken-card" data-show="${i}">${coverHTML(s.cover)}<b>${esc(s.title)}</b><small>${esc(s.followed ? "You follow this" : s.author)}</small></button>`).join("")}</div>` : `<p class="empty" style="padding-left:0">No shows called that. A show's RSS link works too.</p>`}`;
+      found.innerHTML = `<h2 class="shelf-title">Shows</h2>${r.shows.length ? `<div class="grid-cards">${r.shows.map((s, i) => `<button class="card spoken-card" data-show="${i}">${coverHTML(s.cover)}<b>${esc(s.title)}</b><small>${esc(s.followed ? "You follow this" : s.author)}</small></button>`).join("")}</div>` : `<p class="empty">No shows called that. A show's RSS link works too.</p>`}`;
       $$("[data-show]", found).forEach((x) => x.addEventListener("click", async () => { x.classList.add("busy"); await open(r.shows[x.dataset.show].url); x.classList.remove("busy"); }));
     } finally { b.disabled = false; }
   });
@@ -143,7 +143,7 @@ export async function podcast(main, id, alive) {
   const draw = () => {
     const q = filter.value.trim().toLowerCase();
     const list = s.episodes.map((e, i) => [e, i]).filter(([e]) => (!only.checked || !e.heard) && (!q || `${e.track.title} ${e.about}`.toLowerCase().includes(q)));
-    ol.innerHTML = list.slice(0, most).map(([e, i]) => episodeHTML(e, i, false)).join("") || `<p class="empty" style="padding-left:0">No episodes like that.</p>`;
+    ol.innerHTML = list.slice(0, most).map(([e, i]) => episodeHTML(e, i, false)).join("") || `<p class="empty">No episodes like that.</p>`;
     rest.hidden = list.length <= most;
   };
   wireEpisodes(ol, s.episodes, { along: true, href: `#/podcast/${s.id}`, title: s.title });
@@ -165,7 +165,7 @@ export async function books(main, alive) {
   const { books: list } = await api("/api/books");
   if (!alive()) return;
   main.innerHTML = `<div class="page spoken">${tabs("books")}<h1 class="page-title">Audiobooks</h1>${list.length ? `<div class="grid-cards">${list.map((b) => tileHTML(`#/book/${b.id}`, b.cover, b.title, b.authors.join(", "), `<small>${b.done ? "Finished" : b.on ? `${lengthWords(b.duration - b.heard)} left` : lengthWords(b.duration)}</small>${b.heard && !b.done ? bar(b.heard / b.duration) : ""}`)).join("")}</div>`
-    : `<p class="empty" style="padding-left:0">Your own audiobook files show up here: every .m4b file, and everything in a folder called Audiobooks inside your music folders. For any other file, open its ••• menu and choose This is an audiobook.</p>`}</div>`;
+    : `<p class="empty">Your own audiobook files show up here: every .m4b file, and everything in a folder called Audiobooks inside your music folders. For any other file, open its ••• menu and choose This is an audiobook.</p>`}</div>`;
 }
 export async function book(main, id, alive) {
   const b = await api(`/api/books/${encodeURIComponent(id)}`);

@@ -1,10 +1,10 @@
 /* Apple Music: search and a plain menu down the left, the player across the top, Lyrics and Playing Next beside the page, and a full-page player on the colors of the cover. */
-:root[data-theme="applemusic"] { --bar-h: 60px; }
+:root[data-theme="applemusic"] { --bar-h: 60px; --beam-text: color-mix(in srgb, var(--beam) 80%, #000); }
 :root[data-theme="applemusic"] .lib { background: var(--void); }
 :root[data-theme="applemusic"] .main { background: var(--night); }
 :root[data-theme="applemusic"] .card .cover { border-radius: calc(8px * var(--round)); }
 :root[data-theme="applemusic"] .app .card .cover { box-shadow: 0 1px 6px rgba(0, 0, 0, .14); }
-:root[data-theme="applemusic"] .shelf-more { color: var(--beam); }
+:root[data-theme="applemusic"] .shelf-more { color: var(--beam-text); }
 :root[data-theme="applemusic"] .pill { background: var(--beam); color: var(--on-beam); }
 :root[data-theme="applemusic"] .app .hero, :root[data-theme="applemusic"] .app .actions { background: none; }
 :root[data-theme="applemusic"] .hero .cover { box-shadow: 0 10px 30px rgba(0, 0, 0, .2); border-radius: calc(10px * var(--round)); }
@@ -48,14 +48,17 @@
   :root[data-theme="applemusic"] .bar-open img { width: 46px; height: 46px; border-radius: 0; }
   :root[data-theme="applemusic"] .bar .seek { position: absolute; bottom: -8px; left: 0; right: 0; width: auto; z-index: 6; gap: 0; }
   :root[data-theme="applemusic"] .bar .seek span { display: none; }
+  :root[data-theme="applemusic"] .bar:has(#bar-like:disabled) .seek { visibility: hidden; }  /* no line when nothing plays */
   :root[data-theme="applemusic"] #seek { --star: var(--beam); margin: 0; }
+  :root[data-theme="applemusic"] .bar-open:not(:has(img:not([hidden]))) { padding-left: 14px; }
+  :root[data-theme="applemusic"] { --page-x: clamp(22px, 4cqi, 48px); }
   :root[data-theme="applemusic"] .page { padding: 26px clamp(22px, 4cqi, 48px) 48px; }
   :root[data-theme="applemusic"] .greeting { font-size: 32px; }
   :root[data-theme="applemusic"] h2.shelf-title { font-size: 19px; margin: 28px 0 12px; }
   :root[data-theme="applemusic"] .hero { padding: 34px clamp(22px, 4cqi, 48px) 18px; align-items: center; }
   :root[data-theme="applemusic"] .hero .cover { width: clamp(170px, calc(19vw / var(--zoom)), 260px); }
   :root[data-theme="applemusic"] .actions { padding-left: clamp(22px, 4cqi, 48px); }
-  :root[data-theme="applemusic"] .actions :is(.big-play, [data-act="shuffle"]) { background: color-mix(in srgb, var(--star) 7%, transparent); color: var(--beam); }
+  :root[data-theme="applemusic"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) { background: color-mix(in srgb, var(--star) 7%, transparent); color: var(--beam-text); }
   :root[data-theme="applemusic"] .row:nth-child(odd) { background: color-mix(in srgb, var(--star) 3.5%, transparent); }
   :root[data-theme="applemusic"] .row:hover { background: color-mix(in srgb, var(--star) 9%, transparent); }
   /* the panel beside the page */
@@ -115,8 +118,8 @@
   :root[data-theme="applemusic"] .hero { text-align: center; align-items: center; }
   :root[data-theme="applemusic"] .hero .cover { width: 68%; }
   :root[data-theme="applemusic"] .actions { justify-content: center; flex-wrap: wrap; }
-  :root[data-theme="applemusic"] .actions :is(.big-play, [data-act="shuffle"]) { order: -1; flex: 1 1 40%; width: auto; height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: var(--deep); color: var(--beam); font-weight: 600; font-size: 16px; box-shadow: none; }
-  :root[data-theme="applemusic"] .actions :is(.big-play, [data-act="shuffle"]) svg { width: 18px; height: 18px; }
+  :root[data-theme="applemusic"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) { order: -1; flex: 1 1 40%; width: auto; height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 12px; background: var(--deep); color: var(--beam); font-weight: 600; font-size: 16px; box-shadow: none; }
+  :root[data-theme="applemusic"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) svg { width: 18px; height: 18px; }
   :root[data-theme="applemusic"] .actions .act-word { display: inline; }
   :root[data-theme="applemusic"] .np-controls .buttons.big { order: 0; }
   :root[data-theme="applemusic"] .np .buttons.big .play-btn svg { width: 46px; height: 46px; }
