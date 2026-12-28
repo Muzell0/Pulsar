@@ -31,6 +31,8 @@ import * as looks from "./looks.js";
 import * as coverflow from "./coverflow.js";
 import * as cards from "./cards.js";
 import * as run from "./run.js";
+import * as ears from "./ears.js";
+import * as blind from "./blind.js";
 import * as pad from "./pad.js";
 import * as sharein from "./sharein.js";
 import * as gifts from "./gifts.js";
@@ -1048,6 +1050,9 @@ const PAGES = {
   cards: (main, _, alive) => cards.page(main, alive),
   run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
   intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
+  ears: (main, _, alive) => ears.page(main, alive, (fn) => { pageCleanup = fn; }),
+  blind: (main, _, alive) => blind.blind(main, alive, (fn) => { pageCleanup = fn; }),
+  match: (main, _, alive) => blind.match(main, alive),
   pad: (main, _, alive) => pad.page(main, alive, (fn) => { pageCleanup = fn; }),
   coverflow: (main, _, alive) => coverflow.page(main, alive, (fn) => { pageCleanup = fn; }),
   tapes: (main, _, alive) => gifts.tapes(main, alive, (fn) => { pageCleanup = fn; }),

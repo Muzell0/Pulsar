@@ -18,11 +18,16 @@ export const ROOMS = {
 export const FEEDS = { "": "Off", light: "Light", full: "Like speakers" };
 const FEED = { light: 0.2, full: 0.4 };
 
+export const DEEP = { "": "Off", light: "A little", strong: "A lot" };
+/** What each ear gets extra (ears.js), or null. */
+const earsOf = (e) => { const ok = (l) => Array.isArray(l) && l.length === EAR_HZ.length; return ok(e?.l) && ok(e?.r) ? { l: e.l.map((g) => Math.max(0, Math.min(9, Number(g) || 0))), r: e.r.map((g) => Math.max(0, Math.min(9, Number(g) || 0))) } : null; };
+const EAR_HZ = [500, 1000, 2000, 4000, 8000, 12000];
+
 /** { night, mono, balance, room, feed }: balance is -1 (all left) to 1 (all right). */
 export function loadSound() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch {}
-  return { night: !!s.night, speech: s.speech !== false, mono: !!s.mono, voice: !!s.voice, balance: clamp(s.balance), room: ROOMS[s.room] ? s.room : "", feed: FEED[s.feed] ? s.feed : "" };
+  return { night: !!s.night, speech: s.speech !== false, mono: !!s.mono, voice: !!s.voice, balance: clamp(s.balance), room: ROOMS[s.room] ? s.room : "", feed: FEED[s.feed] ? s.feed : "", deep: DEEP[s.deep] ? s.deep : "", ears: earsOf(s.ears) };
 }
 
 export function saveSound(changes) {
@@ -173,9 +178,49 @@ function makeSpeech(ctx) {
   return { input, output };
 }
 
+/** Deeper bass for small speakers. They can't move enough air for the lowest notes, but an ear that hears a note's
+    overtones hears the note. So the lowest part is bent into overtones the speaker can play, and mixed in. */
+function makeDeep(ctx, much) {
+  const input = ctx.createGain(), output = ctx.createGain(), drive = ctx.createGain(), bend = ctx.createWaveShaper(), level = ctx.createGain();
+  const curve = new Float32Array(2049);
+  for (let i = 0; i < curve.length; i++) { const x = i / 1024 - 1; curve[i] = Math.tanh(2.2 * x) * 0.6 + 0.4 * (2 * Math.abs(x) - 1) * Math.min(1, Math.abs(x) * 6); }
+  bend.curve = curve;
+  bend.oversample = "2x";
+  drive.gain.value = 1.6;
+  level.gain.value = much === "strong" ? 0.75 : 0.38;
+  const step = (from, type, hz, q = 0.71) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q; return from.connect(f); };
+  input.connect(output);
+  const low = step(step(input, "lowpass", 110), "lowpass", 110);
+  low.connect(drive).connect(bend);
+  step(step(step(bend, "highpass", 95), "lowpass", 340), "lowpass", 420).connect(level).connect(output);
+  output.gain.value = much === "strong" ? 0.84 : 0.92;  // room for what's added
+  return { input, output };
+}
+
+/** Each ear its own equalizer, from the test in ears.js. */
+function makeEars(ctx, key) {
+  const { l, r } = JSON.parse(key), input = ctx.createGain(), output = ctx.createGain(), split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2);
+  input.channelCount = 2; input.channelCountMode = "explicit";
+  input.connect(split);
+  [l, r].forEach((gains, side) => {
+    let from = split;
+    gains.forEach((g, i) => {
+      if (!g) return;
+      const f = ctx.createBiquadFilter();
+      f.type = i === gains.length - 1 ? "highshelf" : "peaking"; f.frequency.value = i === gains.length - 1 ? 10500 : EAR_HZ[i]; f.Q.value = 1.1; f.gain.value = g;
+      from === split ? split.connect(f, side) : from.connect(f);
+      from = f;
+    });
+    from === split ? split.connect(merge, side, side) : from.connect(merge, 0, side);
+  });
+  output.gain.value = 10 ** (-Math.max(...l, ...r) / 20);  // so what's turned up can't crackle
+  merge.connect(output);
+  return { input, output };
+}
+
 /** The Web Audio nodes: connect to `input`, and `output` goes on. set(settings) changes them, pitch(semitones) too. */
 export function buildSound(ctx, settings, smooth = 0.12) {
-  const tone = patch(ctx, (k) => makePitch(ctx, Number(k)), smooth), room = patch(ctx, (k) => makeRoom(ctx, k), smooth), voice = patch(ctx, () => makeQuietVoice(ctx), smooth), speech = patch(ctx, () => makeSpeech(ctx), smooth);
+  const tone = patch(ctx, (k) => makePitch(ctx, Number(k)), smooth), room = patch(ctx, (k) => makeRoom(ctx, k), smooth), voice = patch(ctx, () => makeQuietVoice(ctx), smooth), speech = patch(ctx, () => makeSpeech(ctx), smooth), deep = patch(ctx, (k) => makeDeep(ctx, k), smooth), ears = patch(ctx, (k) => makeEars(ctx, k), smooth);
   let talking = false, now_ = settings;
   const night = ctx.createDynamicsCompressor(), mix = ctx.createGain(), stereo = ctx.createGain();
   const split = ctx.createChannelSplitter(2), left = ctx.createGain(), right = ctx.createGain(), merge = ctx.createChannelMerger(2);
@@ -183,7 +228,9 @@ export function buildSound(ctx, settings, smooth = 0.12) {
   speech.output.connect(voice.input);
   voice.output.connect(tone.input);
   tone.output.connect(room.input);
-  room.output.connect(night);
+  room.output.connect(deep.input);
+  deep.output.connect(ears.input);
+  ears.output.connect(night);
   night.connect(mix).connect(stereo).connect(split);
   split.connect(left, 0).connect(merge, 0, 0);
   split.connect(right, 1).connect(merge, 0, 1);
@@ -209,6 +256,8 @@ export function buildSound(ctx, settings, smooth = 0.12) {
     for (const f of feeds) f.gain.setTargetAtTime(feed, now, smooth);
     room.set(s.room || "");
     voice.set(s.voice ? "on" : "");
+    deep.set(s.deep || "");
+    ears.set(s.ears ? JSON.stringify(s.ears) : "");
   };
   set(settings);
   return { input: speech.input, output: merge, set, talk: (on) => { if (on !== talking) { talking = on; speech.set(on && now_.speech ? "on" : ""); } }, pitch: (n) => tone.set(n ? String(n) : "") };

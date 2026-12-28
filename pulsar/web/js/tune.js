@@ -3,7 +3,7 @@
 
 import { api, post } from "./api.js";
 import { $, $$, esc, clock, toast, notice, attempt, openMenu, openDialog, zoom } from "./ui.js";
-import { loadSound, saveSound, balanceWords, ROOMS, FEEDS } from "./sound.js";
+import { loadSound, saveSound, balanceWords, ROOMS, FEEDS, DEEP } from "./sound.js";
 import * as store from "./store.js";
 import * as spoken from "./spoken.js";
 import * as wave from "./wave.js";
@@ -207,6 +207,10 @@ export function soundHTML(apple) {
     <p class="setting-sub">Brings the loud parts down so you can hear the quiet ones without waking anyone.</p>
     <label class="switch"><input type="checkbox" data-sound="mono" ${s.mono ? "checked" : ""}>Mono sound</label>
     <p class="setting-sub">The same in both ears, for one earbud or one speaker.</p>
+    <h3 class="setting-h">Deeper bass</h3>
+    <div class="chips flat">${Object.entries(DEEP).map(([k, n]) => `<button class="chip" data-deep="${k}" aria-pressed="${s.deep === k}">${n}</button>`).join("")}</div>
+    <p class="setting-sub">For laptops, phones and small speakers. Brings back the low notes they skip.</p>
+    <div class="settings-row"><a class="ghost small" href="#/ears">Tune it to your ears</a><a class="ghost small" href="#/match">Make it sound like a song</a><a class="ghost small" href="#/blind">Test your hearing of quality</a></div>
     <h3 class="setting-h">Room</h3>
     <div class="chips flat">${Object.entries(ROOMS).map(([k, r]) => `<button class="chip" data-room="${k}" aria-pressed="${s.room === k}">${r.name}</button>`).join("")}</div>
     <h3 class="setting-h">Crossfeed</h3>
@@ -217,7 +221,7 @@ export function soundHTML(apple) {
 }
 export function wireSound(main) {
   $$("[data-sound]", main).forEach((b) => b.addEventListener("change", () => { saveSound({ [b.dataset.sound]: b.checked }); }));
-  for (const k of ["room", "feed"]) $$(`[data-${k}]`, main).forEach((b) => b.addEventListener("click", () => {
+  for (const k of ["room", "feed", "deep"]) $$(`[data-${k}]`, main).forEach((b) => b.addEventListener("click", () => {
     saveSound({ [k]: b.dataset[k] });
     $$(`[data-${k}]`, main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   }));

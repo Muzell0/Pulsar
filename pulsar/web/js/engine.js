@@ -306,6 +306,12 @@ export class Engine {
     this.applyVolume();
   }
 
+  /** Never louder than this on this device, whatever the volume says. */
+  setCap(c) {
+    this.cap = c;
+    this.applyVolume();
+  }
+
   /** Which speaker this device plays on: an id from the browser, or "" for its own choice. */
   async useSpeaker(id) {
     this.speaker = id;
@@ -313,7 +319,8 @@ export class Engine {
   }
 
   applyVolume() {
-    const v = Math.max(0, Math.min(1, Number(this.volume) || 0)) * (this.quiet ?? 1) * this.gate;
+    let v = Math.max(0, Math.min(1, Number(this.volume) || 0)) * (this.quiet ?? 1) * this.gate;
+    if (v > (this.cap ?? 1)) v = this.cap;  // "never louder than" (ears.js)
     this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
     if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
   }

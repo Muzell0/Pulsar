@@ -69,6 +69,8 @@ import * as watch from "./watch.js";
 import * as desk from "./desk.js";
 import * as gamepad from "./gamepad.js";
 import * as run from "./run.js";
+import * as ears from "./ears.js";
+import * as blind from "./blind.js";
 import * as sharein from "./sharein.js";
 import { menu as designMenu } from "./designs.js";
 
@@ -584,6 +586,10 @@ flow.init({ play, state: () => state, current: () => state?.current, position: (
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ play, openLink: views.openLink });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.15 : 1)); } });
+const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
+ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
+  playing: () => (isOutput() && state?.playing && !state.external ? { volume: Math.min(state.volume, engine.cap ?? 1), lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (engine.audio.pulsarDb || 0) } : null) });
+blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source });
 let loudWas = null;  // what the volume was before a workout turned it down
 run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
 gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
