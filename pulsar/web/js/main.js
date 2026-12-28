@@ -58,6 +58,7 @@ import * as debug from "./debug.js";
 import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as calm from "./calm.js";
+import * as flow from "./flow.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import { menu as designMenu } from "./designs.js";
@@ -153,6 +154,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
         { text: `This song: ${t.title}`, run: () => hideFromRadio("song", t.id, `${t.title} (${artists(t)})`) },
         ...(t.artists ?? []).slice(0, 3).map((a) => ({ text: `Everything by ${a}`, run: () => hideFromRadio("artist", a, a) })),
       ] }] : []),
+    ...(!t.spoken && !t.lookup ? [{ text: "Path to another song", icon: "i-link", run: () => flow.pathFrom(t) }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", icon: "i-person", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", icon: "i-disc", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
     ...(t.spoken ? spoken.trackRows(t) : [{ text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
@@ -563,7 +565,9 @@ connect.init({
 
 mood.init({ play });
 command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", () => ambient.open()], ["sleep sounds", "They fade away while you fall asleep", () => ambient.open({ sleep: true })],
+  ["fit my drive", "Music that ends when you arrive", flow.drive], ["scenes", "Bring back a whole moment", flow.scenes], ["songs in this mix", "And your flags", () => state?.current && flow.mixDialog()], ["path between songs", "From this song to that one", () => flow.pathFrom(state?.current)],
   ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
+flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ play, openLink: views.openLink });
 stage.init(() => {
@@ -592,6 +596,7 @@ addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[da
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
 tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
+  flow,
   calm: { ambient: ambient.row, countdown: () => calm.countdownDialog(), nightstand: calm.nightstand },
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
@@ -647,6 +652,7 @@ function sleepMenu(el) {
     { sep: true },
     pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
     { text: "Kitchen timer", icon: "i-clock", run: sift.timer },
+    { text: "Fit my drive", icon: "i-car", run: flow.drive },
     { text: "Sleep sounds", icon: "i-volume", run: () => ambient.open({ sleep: true }) },
     { text: "Nightstand clock", icon: "i-moon", run: calm.nightstand },
     { text: "Breathing", icon: "i-heart", run: () => (location.hash = "#/breathe") },
@@ -790,6 +796,7 @@ function render(prev) {
     });
     motion.newSong(!prev);
     spoken.draw(s.external ? null : t);
+    flow.follow(s.external ? null : t);
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $$(".dislike").forEach((b) => (b.disabled = !t));
@@ -868,6 +875,7 @@ setInterval(() => {
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
   nowlyrics.tick(pos);
   spoken.tick();
+  flow.tick();
   nowpage.tick(pos, dur);
   views.tick(pos, dur);
   stage.tick(pos, dur);

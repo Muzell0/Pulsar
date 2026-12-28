@@ -251,6 +251,7 @@ class YouTubeSource:
         # through yt-dlp's downloader (into the cache) instead, for this session.
         self.download_mode = False
         self.health = None  # told how each song went (health.py)
+        self.about: dict[str, dict] = {}  # {track id: the text under the video, its chapters}
 
     # ---- search ----------------------------------------------------------
     @property
@@ -425,6 +426,26 @@ class YouTubeSource:
             url=f"https://www.youtube.com/watch?v={d['videoId']}",
         )
 
+    async def details(self, track_id: str) -> dict:
+        """The text under a video and its chapters. Playing it already brought them along."""
+        if track_id not in self.about:
+            await asyncio.to_thread(self._resolve_blocking, track_id)
+        return self.about.get(track_id) or {"description": "", "chapters": []}
+
+    async def hits(self, year: int) -> list[Track]:
+        """What was big in a year, from YouTube Music's own playlists about it."""
+        def look() -> list[str]:
+            ids = []
+            for kind in ("featured_playlists", "community_playlists"):
+                rows = self.ytm.search(f"{year} hits", filter=kind, limit=10)
+                ids += [(r.get("browseId") or "").removeprefix("VL") for r in rows if str(year) in (r.get("title") or "")]
+                if ids:
+                    break
+            return [i for i in ids if i]
+        ids = await self._call(f"Looking for {year}", look)
+        lists = await asyncio.gather(*(self.playlist(i, limit=100) for i in ids[:3]), return_exceptions=True)
+        return [Track(**t) for x in lists if not isinstance(x, BaseException) for t in x["tracks"]]
+
     # ---- streams ---------------------------------------------------------
     async def resolve(self, track_id: str, force: bool = False, small: str = "") -> ResolvedStream:
         """small: "aac" or "opus" for a smaller stream (data saver)."""
@@ -486,6 +507,10 @@ class YouTubeSource:
         if collect.warnings:
             log.info("yt-dlp warnings for %s: %s", vid, " / ".join(collect.warnings))
 
+        self.about[track_id] = {"description": (info.get("description") or "")[:20_000],
+                                "chapters": [{"start": float(c.get("start_time") or 0), "title": str(c.get("title") or "")[:200]} for c in info.get("chapters") or []]}
+        while len(self.about) > 200:
+            self.about.pop(next(iter(self.about)), None)
         url = info.get("url")
         if not url:
             raise SourceError(f"No playable audio stream found for {vid}")

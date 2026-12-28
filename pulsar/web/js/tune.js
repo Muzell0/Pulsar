@@ -75,7 +75,7 @@ async function loopSection() {
   const t = ctx.state().current, now = ctx.position(), had = ctx.state().loop;
   const r = await pickSection({ title: "Loop a section", text: "Plays only this part, over and over, until you stop it or change songs.", track: t, ok: "Loop it",
     start: had?.start ?? Math.max(0, now - 5), end: had?.end ?? Math.min(t.duration || now + 15, now + 10) });
-  if (r && await loop(r)) toast(`Looping ${clock(r.start)} to ${clock(r.end)}`);
+  if (r && await loop(r)) toast(`Looping ${clock(r.start)} to ${clock(r.end)}`, { action: "Practise it", run: ctx.flow.practise });
 }
 
 /** Your own start and end for a song, wherever it plays. */
@@ -147,11 +147,13 @@ export function menu(el) {
   const flip = (k, name) => ({ text: name, checked: sound[k], run: () => { saveSound({ [k]: !sound[k] }); toast(`${name} ${sound[k] ? "off" : "on"} for this device`); } });
   openMenu(el, [
     ...spoken.menuRows(t),
+    ...ctx.flow.mixRows(t),
     { text: t.spoken ? "Stop when this ends" : "Stop after this song", icon: "i-stop", checked: !!s.sleep?.end_of_song, run: stopAfter },
     ...(s.external ? [] : [
       { text: `Speed: ${speedWords(speed)}`, icon: "i-speed", sub: () => SPEEDS.map((x) => ({ text: x === 1 ? "Normal" : speedWords(x), checked: x === speed, run: () => setSpeed(x) })) },
       ...(!isLong(t) ? [{ text: "Slowed, sped up, pitch", icon: "i-note", run: versions }] : []),
       { text: s.loop ? "Change the looping section" : "Loop a section", icon: "i-loop", run: loopSection },
+      ...(s.loop ? [{ text: "Practise it, slow to fast", icon: "i-speed", run: ctx.flow.practise }] : []),
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },
       { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), flip("speech", "Clear voices in podcasts and books"), { sep: true },
@@ -162,6 +164,7 @@ export function menu(el) {
     { text: s.other_queue ? "Swap to the other queue" : "Put this queue aside", icon: "i-list", run: swapQueues },
     ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
     { text: "Visuals and old players", icon: "i-full", run: ctx.visuals },
+    { text: "Scenes", icon: "i-image", run: ctx.flow.scenes },
     ctx.calm.ambient(),
     ...(t.spoken ? [] : [{ text: "Midnight countdown", icon: "i-clock", run: ctx.calm.countdown }]),
     { text: "Nightstand clock", icon: "i-moon", run: ctx.calm.nightstand },

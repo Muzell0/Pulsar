@@ -26,6 +26,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as waysToPlay from "./flow.js";
 import * as calm from "./calm.js";
 import * as watch from "./watch.js";
 import * as home from "./home.js";
@@ -82,6 +83,7 @@ export function init(context) {
   sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   lore.init({ ctx });
   lines.init({ ctx });
+  waysToPlay.init({ TrackList });
   games.init(ctx);
   story.init({ ctx });
   people.init(ctx);
@@ -528,7 +530,7 @@ const PAGES = {
     lore.drawGoals($("#goals", main), alive);
     lines.drawLine($("#line", main), alive);
     lore.news();
-    $(".page", main).insertAdjacentHTML("beforeend", `<p class="home-arrange"><button class="ghost small" data-arrange><svg aria-hidden="true"><use href="#i-list"/></svg>Arrange Home</button></p>`);
+    $(".page", main).insertAdjacentHTML("beforeend", `<p class="home-arrange"><a class="ghost small" href="#/ways">More ways to play</a> <button class="ghost small" data-arrange><svg aria-hidden="true"><use href="#i-list"/></svg>Arrange Home</button></p>`);
     $("[data-arrange]", main).onclick = () => home.dialog(main);
     home.arrange(main);
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
@@ -1010,6 +1012,9 @@ const PAGES = {
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
   lines: lines.page,
+  ways: (main) => waysToPlay.ways(main),
+  year: (main, y, alive) => waysToPlay.year(main, y, alive),
+  swipe: (main, _, alive) => waysToPlay.swipe(main, _, alive, (fn) => { pageCleanup = fn; }),
   "artist-words": lines.words,
   breathe: (main) => calm.breathe(main),
   trophies: (main, _, alive) => lore.trophies(main, _, alive),
