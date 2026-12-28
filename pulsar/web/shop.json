@@ -1,0 +1,48 @@
+[
+ {
+  "id": "internet-archive",
+  "name": "Internet Archive",
+  "about": "Search live concerts and old recordings on archive.org.",
+  "version": "1.0",
+  "by": "Pulsar",
+  "files": {
+   "plugin.json": "11880a264bbe5f952be9def1d6c75b479aa5632be0a951b91b70deb8f5f770ac",
+   "plugin.py": "0a70979770c27b19e33dee16579f2f6890effcef9f7ff101d47bb2b4de44ed0e"
+  }
+ },
+ {
+  "id": "metronome",
+  "name": "Metronome",
+  "about": "A steady click to practice with. Tap along to a song to get its speed.",
+  "version": "1.0",
+  "by": "Pulsar",
+  "files": {
+   "page.js": "4a29fc6d8bcdc917aa6a49fc08c251bef6fa5ee75194fa90a52d6dd8efd14dea",
+   "plugin.json": "c6ae233d877b2734488bb70416fddbe80cea015a8ff76376e5f8eda3bef82e30"
+  }
+ },
+ {
+  "id": "play-counter",
+  "name": "Play counter",
+  "about": "A page that counts the songs you've started since you turned it on.",
+  "version": "1.0",
+  "by": "Pulsar",
+  "files": {
+   "page.js": "7747f0e0008b66abe223cd3940ca4f4b850c7bc2eaee85f648e235809c088dc8",
+   "plugin.json": "5d2bf6bbcac8e06cef68a9950ee40b9a6bed22baf445084e635d29cf7262a246",
+   "plugin.py": "5e57b6ad339160e20530b6b45aa1ed13732ac473b6bb18975d9e5b95d3c8d993"
+  }
+ },
+ {
+  "id": "song-journal",
+  "name": "Song journal",
+  "about": "Write a line about the song that's playing, and read them all back with the day you wrote them.",
+  "version": "1.0",
+  "by": "Pulsar",
+  "files": {
+   "page.js": "e258343180300c81f96067eba713b5db925211eb347aa108b6f552347e0031fc",
+   "plugin.json": "3429ee7d62049ee7b02fb355083a285ba2b262a48d686b135a91215416d8e985",
+   "plugin.py": "71293afdeb27e4bb488ed914e36555e50abaa609c03e65dd67e25e41adeda4d0"
+  }
+ }
+]

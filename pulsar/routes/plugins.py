@@ -23,6 +23,20 @@ def plugins(request: Request):
     return {"plugins": p.list(), "here": _is_local(request), "folder": str(p.folder) if _is_local(request) else None}
 
 
+@router.get("/api/shop")
+async def shop(request: Request):
+    return {"shop": await request.app.state.shop.shelf(), "here": _is_local(request)}
+
+
+@router.post("/api/shop/{pid}")
+async def shop_add(pid: str, request: Request):
+    p = _here(request)
+    try:
+        return {"added": await request.app.state.shop.add(pid), "plugins": p.list()}
+    except PluginError as e:
+        raise HTTPException(502, str(e))
+
+
 class OnIn(BaseModel):
     on: bool
 

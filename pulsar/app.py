@@ -62,6 +62,7 @@ from .disc import Rip
 from .scout import Coming
 from .shape import Fixes, Sections
 from .shell import Shell
+from .shop import Shop
 from .setlists import Ready, Setlists
 from .smart import Smart
 from .ear import Ear
@@ -289,6 +290,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.claude = Claude(app.state, app.state.secure)
     app.state.dj = DJ(app.state)
     app.state.plugins = Plugins(app.state, settings.data_dir)
+    app.state.shop = Shop(app.state)
     downloads.plugins = lambda: app.state.plugins
     app.state.push = Push(settings.data_dir, lambda: app.state.http, lambda: getattr(app.state, "loop", None))
     app.state.lights = Lights(app.state)

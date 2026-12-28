@@ -30,3 +30,12 @@ Pictures and other files for the page go in a `web` folder: `/plugin/my-plugin/w
 
 - `internet-archive` adds live concerts from archive.org to Search.
 - `play-counter` is the smallest plugin with a page.
+- `metronome` is only a page, with no Python at all.
+- `song-journal` keeps what you write in its own folder.
+
+## Get it in the plugin shop
+
+The shop inside Pulsar lists what's in this folder. Fork Pulsar, put your plugin's folder here, run
+`python -m pulsar.shop` (it writes down what every file should be, in `pulsar/web/shop.json`), and open a pull
+request. Someone reads the whole plugin before it goes in. For a newer version, change `version` in its
+`plugin.json` and do the same.

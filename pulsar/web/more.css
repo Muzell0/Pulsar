@@ -442,3 +442,5 @@ i.bar { display: block; height: 5px; border-radius: 3px; background: linear-grad
 }
 
 .actions .act-more .ghost { white-space: nowrap; } .actions:has(> .act-more) { flex-wrap: wrap; row-gap: 10px; }
+
+.shop-list { list-style: none; padding: 0; margin: 18px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; } .shop-list li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 4px 14px; align-items: start; padding: 16px; border-radius: calc(12px * var(--round, 1)); background: var(--rise); } .shop-list li > i { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 14px; font: 800 24px var(--display); color: #fff; background: linear-gradient(145deg, hsl(var(--h) 60% 48%), hsl(calc(var(--h) + 40) 62% 32%)); } .shop-list p { margin: 4px 0 6px; color: var(--haze); font-size: 14px; } .shop-list small { color: var(--haze); } .shop-acts { grid-column: 2; display: flex; gap: 8px; align-items: center; margin-top: 8px; }

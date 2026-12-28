@@ -567,6 +567,7 @@ const PAGES = {
 
   dj: assist.page,
   plugin: plugins.page,
+  shop: plugins.shop,
 
   // YouTube Music's Explore: new releases, moods and genres.
   async explore(main, _, alive) {
