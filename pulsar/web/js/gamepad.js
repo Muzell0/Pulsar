@@ -60,6 +60,27 @@ function back() {
   if ($(".menu:not([hidden])") || ctx.fullscreen()) return (document.activeElement ?? document.body).dispatchEvent(e);
   if (location.hash && location.hash !== "#/home") history.back();
 }
+/** Your phone is the trackpad for this screen (js/pad.js). */
+export function remote(m) {
+  if (m.do === "ok") return pickIt();
+  if (m.do === "back") return back();
+  if (m.do === "home") { location.hash = "#/home"; return; }
+  if (m.do === "search") return ctx.search();
+  if (m.do === "full") return ctx.full();
+  if (m.do === "scroll") return ($$("dialog[open]").at(-1) ?? $("#main"))?.scrollBy({ top: m.by, behavior: ctx.smooth() ? "smooth" : "auto" });
+  if (m.do === "text" || m.do === "enter") {
+    let el = document.activeElement;
+    if (!el?.matches('input:not([type="range"]):not([type="checkbox"]), textarea')) { ctx.search(); return setTimeout(() => type(document.activeElement, m), 60); }
+    return type(el, m);
+  }
+  move(m.do);
+}
+function type(el, m) {
+  if (!el?.matches("input, textarea")) return;
+  if (m.do === "enter") { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return el.form?.requestSubmit(); }
+  el.value = m.text;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
 const DO = { 0: () => pickIt(), 1: () => back(), 2: () => ctx.toggle(), 3: () => ctx.like(), 4: () => ctx.prev(), 5: () => ctx.next(), 6: () => ctx.seek(-10), 7: () => ctx.seek(10), 8: () => ctx.search(), 9: () => ctx.full() };
 
 function look(now) {

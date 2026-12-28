@@ -14,8 +14,21 @@ const mb = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(n ? 1 : 
 // ---------- songs saved on this phone ----------
 async function tracksOf(key) {
   const [kind, id] = [key.split(":")[0], key.slice(key.indexOf(":") + 1)];
+  if (key === "auto") return store.songsOf(await api(`/api/pocket/picks?mb=${autoSize()}`));
   const path = { liked: "/api/likes", downloads: "/api/downloads", playlist: `/api/playlists/${id}`, smart: `/api/smart/${id}` }[kind];
   return path ? store.songsOf(await api(path)) : [];
+}
+// "Picked for you": Pulsar chooses what you'll likely want, within a size, and swaps it as you listen.
+const AUTO = "pulsar.pocket.auto";
+const autoSize = () => { try { return Number(localStorage.getItem(AUTO)) || 500; } catch { return 500; } };
+async function setAuto(mb) {
+  if (!mb) { await pocket.drop("auto"); return toast("Removed from this phone"); }
+  try { localStorage.setItem(AUTO, mb); } catch {}
+  const tracks = await attempt(() => tracksOf("auto"));
+  if (!tracks) return;
+  if (!tracks.length) return toast("Play a few songs first, so Pulsar knows what you like");
+  toast(`Saving ${plural(tracks.length, "song")} on this phone. Keep Pulsar open until it's done.`);
+  pocket.keep("auto", "Picked for you", tracks);
 }
 /** The row in a playlist's menu. */
 export function saveRow(key, name) {
@@ -137,8 +150,10 @@ function drawSaved() {
   el.innerHTML = !phoneLike() ? "" : !pocket.can() ? `<p>Save playlists on the phone for when your PC is off, and get notifications. Both need the secure link above.</p>`
     : `<p>${lists.length ? `${plural(Object.keys(pocket.book.songs).length, "song")} saved here, ${mb(pocket.size())}. They play even when your PC is off.` : "Open a playlist's menu and pick Save on this phone. Those songs play even when your PC is off."}</p>
       ${s.left ? `<p class="fine" role="status">Saving ${esc(s.now)}… ${plural(s.left, "song")} left. Keep Pulsar open.</p>` : s.problem ? `<p class="fine" role="status">${esc(s.problem)}</p>` : ""}
+      <h3 class="setting-sub">Let Pulsar pick</h3><p>The songs you'll likely want next, swapped as you listen.</p><div class="chips flat">${[[0, "Off"], [250, "250 MB"], [500, "500 MB"], [1000, "1 GB"], [3000, "3 GB"], [8000, "8 GB"]].map(([v, n]) => `<button class="chip" data-auto="${v}" aria-pressed="${v ? pocket.isOn("auto") && autoSize() === v : !pocket.isOn("auto")}">${n}</button>`).join("")}</div>
       ${lists.map(([k, l]) => `<div class="light-row"><span>${esc(l.name)} <small>${pocket.tracksOf(k).length} of ${plural(l.ids.length, "song")}</small></span><button class="ghost small" data-drop="${esc(k)}">Remove</button></div>`).join("")}
       ${lists.length ? `<div class="settings-row"><a class="pill" href="pocket.html">Open the saved songs</a></div>` : ""}`;
+  $$("[data-auto]", el).forEach((b) => b.addEventListener("click", () => setAuto(Number(b.dataset.auto))));
   $$("[data-drop]", el).forEach((b) => b.addEventListener("click", () => { b.disabled = true; pocket.drop(b.dataset.drop); }));
 }
 

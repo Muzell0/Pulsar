@@ -29,6 +29,10 @@ import * as lines from "./lines.js";
 import * as worlds from "./worlds.js";
 import * as looks from "./looks.js";
 import * as coverflow from "./coverflow.js";
+import * as cards from "./cards.js";
+import * as run from "./run.js";
+import * as pad from "./pad.js";
+import * as sharein from "./sharein.js";
 import * as gifts from "./gifts.js";
 import * as charts from "./charts.js";
 import * as records from "./records.js";
@@ -1041,6 +1045,10 @@ const PAGES = {
   yearbook: (main, arg, alive) => charts.yearbook(main, arg, alive),
   ask: (main, arg, alive) => charts.ask(main, arg, alive),
   looks: (main, _, alive) => looks.page(main, alive, (fn) => { pageCleanup = fn; }),
+  cards: (main, _, alive) => cards.page(main, alive),
+  run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
+  intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
+  pad: (main, _, alive) => pad.page(main, alive, (fn) => { pageCleanup = fn; }),
   coverflow: (main, _, alive) => coverflow.page(main, alive, (fn) => { pageCleanup = fn; }),
   tapes: (main, _, alive) => gifts.tapes(main, alive, (fn) => { pageCleanup = fn; }),
   tape: (main, arg, alive) => gifts.tape(main, arg, alive),
@@ -1305,6 +1313,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
     ${watch.settingsHTML()}
     ${desk.settingsHTML()}
+    ${sharein.settingsHTML()}
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1432,6 +1441,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   pc.drawPc();
   scrobbleBlock();
   pc.drawSiri(st);
+  sharein.draw(st);
   $("#tour-open")?.addEventListener("click", () => tour.open());
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);

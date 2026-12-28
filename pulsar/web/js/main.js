@@ -68,6 +68,8 @@ import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import * as desk from "./desk.js";
 import * as gamepad from "./gamepad.js";
+import * as run from "./run.js";
+import * as sharein from "./sharein.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -582,6 +584,8 @@ flow.init({ play, state: () => state, current: () => state?.current, position: (
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ play, openLink: views.openLink });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.15 : 1)); } });
+let loudWas = null;  // what the volume was before a workout turned it down
+run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
 gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
   search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isOpen() });
 stage.init(() => {
@@ -1003,6 +1007,8 @@ function onEvent(msg) {
     store.refreshLibrary();
   } else if (["gaming", "back", "copied"].includes(msg.type)) {
     watch.onEvent(msg);
+  } else if (msg.type === "pad") {
+    gamepad.remote(msg);
   } else if (msg.type === "onair" || msg.type === "game") {
     desk.onEvent(msg);
   } else if (msg.type === "countdown") {
@@ -1139,6 +1145,7 @@ async function start() {
   if (info.update_available) toast(info.can_update ? "A Pulsar update is ready. Click the update button at the top right." : "A Pulsar update is ready. Install it on your PC.");
   api("/api/releases").then((r) => views.setNewDot(r.unseen)).catch(() => {});  // the dot on the bell
   trace.ready();
+  sharein.arrive();  // another app shared something
   connectEvents(onEvent, (up) => {
     if (!up || wasDown) trace.connection(up);
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }

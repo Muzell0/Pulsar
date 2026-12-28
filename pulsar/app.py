@@ -37,6 +37,8 @@ from .incoming import Incoming
 from .lights import Lights
 from .gaming import GameMusic
 from .hey import Hey
+from .cards import Cards
+from .running import Run
 from .keys import Keys
 from .onair import OnAir
 from .helpers import Helpers
@@ -68,7 +70,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, shape as shape_routes, scout as scout_routes, quiz as quiz_routes, charts as charts_routes, gifts as gifts_routes, desk as desk_routes, flow as flow_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, shape as shape_routes, scout as scout_routes, quiz as quiz_routes, charts as charts_routes, gifts as gifts_routes, desk as desk_routes, out as out_routes, flow as flow_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin, trace as tracing
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -114,6 +116,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         if t.spoken:  # podcasts and audiobooks aren't music: not in your history, stats or what friends see
             return
         app.state.party.heard(t)
+        app.state.run.heard(t)
         if not player.private:
             app.state.db.add_history(t, player.played_from(t))
             app.state.places.started()
@@ -287,6 +290,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.lights = Lights(app.state)
     app.state.keys, app.state.games = Keys(app.state), GameMusic(app.state)
     app.state.hey = Hey(app.state)
+    app.state.cards, app.state.run = Cards(app.state), Run(player)
     app.state.books = Books(lambda: app.state.db)
     downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
@@ -376,6 +380,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(quiz_routes.router)
     app.include_router(charts_routes.router)
     app.include_router(gifts_routes.router)
+    app.include_router(out_routes.router)
     app.include_router(sound_routes.router)  # first: api.py ends with a catch-all for /player/…
     app.include_router(api.router)
     app.include_router(library.router)

@@ -25,5 +25,24 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
+  "shortcuts": [
+    {
+      "name": "Trackpad",
+      "url": "./#/pad"
+    },
+    {
+      "name": "Running mode",
+      "url": "./#/run"
+    }
   ]
 }
