@@ -145,6 +145,7 @@ class DJ:
     def __init__(self, st):
         self.st = st
         self.lines: dict[str, str] = {}
+        self.shows: dict[str, dict[str, str]] = {}  # other shows with a voice: {their page: {track id: what to say}}
         self.used: set[str] = set()
         self.recent: list[str] = []  # kinds of sets, so they take turns
         self.rng = random.Random()
@@ -154,6 +155,11 @@ class DJ:
     def on(self) -> bool:
         s = self.st.player._source
         return bool(s and s[0] and s[0].get("href") == HREF)
+
+    def line(self, tid: str) -> str | None:
+        """What to say before this song, by the DJ or by the show that's on."""
+        s = self.st.player._source
+        return self.lines.get(tid) if self.on else (self.shows.get((s and s[0] or {}).get("href")) or {}).get(tid)
 
     async def _new(self) -> Set | None:
         """Songs you've never played, next to one you play a lot."""

@@ -26,6 +26,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as charts from "./charts.js";
 import * as records from "./records.js";
 import * as scout from "./scout.js";
 import * as shape from "./shape.js";
@@ -88,6 +89,7 @@ export function init(context) {
   lines.init({ ctx });
   waysToPlay.init({ TrackList });
   records.init({ play: ctx.play });
+  charts.init({ play: ctx.play });
   scout.init({ TrackList, play: ctx.play });
   shape.init({ TrackList, play: ctx.play, go: () => ctx.go() });
   games.init(ctx);
@@ -1025,6 +1027,11 @@ const PAGES = {
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
   lines: lines.page,
+  chart: (main, arg, alive) => charts.chart(main, arg, alive),
+  versus: (main, arg, alive) => charts.versus(main, arg, alive),
+  river: (main, _, alive) => charts.river(main, _, alive),
+  yearbook: (main, arg, alive) => charts.yearbook(main, arg, alive),
+  ask: (main, arg, alive) => charts.ask(main, arg, alive),
   records: (main, _, alive) => records.page(main, _, alive, (fn) => { pageCleanup = fn; }),
   cd: (main, _, alive) => records.cd(main, _, alive, (fn) => { pageCleanup = fn; }),
   festival: (main, id, alive) => scout.festival(main, id, alive),
