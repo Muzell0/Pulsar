@@ -232,10 +232,10 @@ def main() -> None:
         config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning")
         server = uvicorn.Server(config)
         threading.Thread(target=server.run, name="pulsar-server", daemon=True).start()
-        for _ in range(100):  # wait up to ~10 s for the server
-            if _already_running(local):
+        for _ in range(1000):  # wait up to ~10 s for the server
+            if server.started or server.should_exit:
                 break
-            time.sleep(0.1)
+            time.sleep(0.01)
     elif not _already_running(local):
         webview.create_window("Pulsar", html=f"<body style='background:{BG};color:#eeeaff;font-family:sans-serif;padding:24px'>"
                               f"Port {settings.port} is used by another program. Change <b>port</b> in pulsar.toml.</body>")

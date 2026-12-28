@@ -1127,12 +1127,13 @@ let wasDown = false;
 async function start() {
   let gone = false;
   const slow = setTimeout(() => phone.away(), 9000);  // out of reach can also mean no answer at all
+  const looks = safe.moveIn(), library = Promise.all([store.refreshLibrary(), people.loadProfiles()]);  // all at once: each is a wait
   const info = await api("/api/info").catch((e) => { gone = !(e instanceof ApiError); return null; });
   clearTimeout(slow);
   if (gone && await phone.away()) return;
   if (!info) return; // locked: the token prompt is up
-  if (await safe.moveIn()) return location.reload();  // this window's look, from your old PC
-  await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
+  if (await looks) return location.reload();  // this window's look, from your old PC
+  await library;
   route();
   people.load();
   pc.init();

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -61,6 +61,7 @@ from .scrobble import Scrobbler
 from .disc import Rip
 from .scout import Coming
 from .shape import Fixes, Sections
+from .shell import Shell
 from .setlists import Ready, Setlists
 from .smart import Smart
 from .ear import Ear
@@ -420,5 +421,23 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(diagnostics_routes.router)
     app.include_router(debug_routes.router)
     app.include_router(stream.router)
+    shell, web = Shell(WEB_DIR), WebFiles(directory=WEB_DIR)
+
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+    def front(request: Request):
+        stamp, html = shell.page()
+        headers = {"Cache-Control": "no-cache", "ETag": f'"{stamp}"'}
+        if request.headers.get("if-none-match", "").removeprefix("W/") == headers["ETag"]:
+            return Response(status_code=304, headers=headers)
+        return HTMLResponse(html, headers=headers)
+
+    @app.api_route("/v/{stamp}/{name:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def stamped(stamp: str, name: str, request: Request):
+        res = await web.get_response(name, request.scope)
+        if res.status_code == 200 and stamp == shell.page()[0]:
+            res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return res
+
     app.mount("/", WebFiles(directory=WEB_DIR, html=True), name="web")
     return app

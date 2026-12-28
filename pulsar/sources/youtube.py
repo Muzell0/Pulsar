@@ -393,6 +393,7 @@ class YouTubeSource:
             "artists": [x.get("name") for x in artists if x.get("name")],
             "artist_id": next((x["id"] for x in artists if x.get("id")), None),
             "cover": _big_image(thumbs),
+            "description": a.get("description") or "",
             "tracks": [t.model_dump() for t in tracks],
         }
 

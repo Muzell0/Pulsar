@@ -45,6 +45,21 @@
       } catch (e) {}
     })();
   </script>
+  <script>
+    // What the first page needs, asked for while the scripts load. api.js hands each answer to the first one who asks.
+    (function () {
+      window.early = { at: Date.now() };
+      try {
+        var token = new URLSearchParams(location.search).get("token") || localStorage.getItem("pulsar.token"), id = sessionStorage.getItem("pulsar.client"), headers = {};
+        if (token) headers["X-Pulsar-Token"] = token;
+        if (id) headers["X-Pulsar-Client"] = id;
+        ["/api/info", "/api/library/summary", "/api/profiles"].concat(/^(#\/home)?$/.test(location.hash) ? "/api/home" : []).forEach(function (path) {
+          window.early[path] = fetch(path, { headers: headers });
+          window.early[path].catch(function () {});
+        });
+      } catch (e) {}
+    })();
+  </script>
   <script type="module" src="js/main.js"></script>
 </head>
 <body>

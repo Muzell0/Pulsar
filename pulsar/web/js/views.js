@@ -31,6 +31,7 @@ import * as looks from "./looks.js";
 import * as coverflow from "./coverflow.js";
 import * as cards from "./cards.js";
 import * as run from "./run.js";
+import * as booklet from "./booklet.js";
 import * as meaning from "./meaning.js";
 import * as day from "./day.js";
 import * as ears from "./ears.js";
@@ -101,6 +102,7 @@ export function init(context) {
   lore.init({ ctx });
   lines.init({ ctx });
   meaning.init({ ctx });
+  booklet.init({ ctx });
   waysToPlay.init({ TrackList });
   records.init({ play: ctx.play });
   charts.init({ play: ctx.play });
@@ -960,7 +962,7 @@ const PAGES = {
     store.absorb(a.tracks);
     const by = a.artist_id ? `<a href="#/artist/${esc(a.artist_id)}"><b>${esc(a.artists.join(", "))}</b></a>` : `<b>${esc(a.artists.join(", "))}</b>`;
     main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
-      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button><button class="ghost" data-act="give">Give to a friend</button></div>`) + `<div id="list"></div>`;
+      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<span class="act-more"><a class="ghost" href="#/notes/${esc(id)}">Liner notes</a><button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button><button class="ghost" data-act="give">Give to a friend</button></span></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
     records.mark($("[data-own]", main), a);
     worlds.enter(a, alive);
@@ -1015,7 +1017,7 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/band/${encodeURIComponent(a.name)}">Band family</a><a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
@@ -1055,6 +1057,8 @@ const PAGES = {
   cards: (main, _, alive) => cards.page(main, alive),
   run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
   intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
+  notes: (main, arg, alive) => booklet.notes(main, arg, alive),
+  band: (main, arg, alive) => booklet.band(main, arg, alive),
   words: (main, arg, alive) => meaning.page(main, arg, alive),
   day: (main, arg, alive) => day.page(main, arg, alive),
   ears: (main, _, alive) => ears.page(main, alive, (fn) => { pageCleanup = fn; }),
