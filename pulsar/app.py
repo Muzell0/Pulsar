@@ -25,6 +25,8 @@ from .labels import Labels
 from .musicbrainz import MusicBrainz
 from .backup import Backups
 from .safe import Copies
+from .sift import Capsules, Rest
+from .facts import Facts
 from .discord import Discord
 from .focus import Focus
 from .health import Health
@@ -57,7 +59,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin, trace as tracing
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -245,6 +247,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.songs = Songs(lambda: app.state.db)
     app.state.past = Past(lambda: app.state.db)
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
+    app.state.rest, app.state.capsules = Rest(app.state.past), Capsules(app.state.past)
+    app.state.facts = Facts(app.state.past, app.state.musicbrainz)
+    player.resting = lambda t: app.state.rest.has(t)
     app.state.calls = Calls(player._broadcast)
     app.state.party = Party(player, player._broadcast)
     app.state.calls.set(pc.load(settings.data_dir).get("calls"))
@@ -343,6 +348,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
                 "used": not here or bool(app.state.db.recent(limit=1) or app.state.db.local_count()),  # the first-run tour
                 "can_update": here and up.mode in ("git", "exe")}  # updates install only on this computer
 
+    app.include_router(sift_routes.router)
     app.include_router(sound_routes.router)  # first: api.py ends with a catch-all for /player/…
     app.include_router(api.router)
     app.include_router(library.router)

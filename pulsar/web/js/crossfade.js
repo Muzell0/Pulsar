@@ -44,3 +44,6 @@ export function upNext(state) {
 
 // Words for the setting.
 export const crossfadeWords = (s) => (Number(s) > 0 ? `${Number(s)} second${Number(s) === 1 ? "" : "s"}` : "Off");
+
+/** Fade for half a second when you pause and play (Settings > Playback, this device). */
+export const softPause = () => { try { return localStorage.getItem("pulsar.softpause") !== "off"; } catch { return true; } };

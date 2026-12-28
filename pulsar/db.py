@@ -1438,6 +1438,11 @@ class Database:
 
     def radio_filter(self, tracks: list[Track]) -> list[Track]:
         """Radio without the songs and artists you said not to play there."""
+        with self.conn() as c:
+            r = c.execute("SELECT value FROM keep_kv WHERE key = 'rest'").fetchone()
+        resting = {i for i, x in json.loads(r["value"]).items() if x["until"] > time.time()} if r else ()  # sift.Rest
+        if resting:
+            tracks = [t for t in tracks if t.id not in resting]
         hidden = self.radio_hidden()
         if not hidden:
             return tracks

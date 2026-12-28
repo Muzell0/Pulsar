@@ -55,6 +55,7 @@ import * as car from "./car.js";
 import * as tour from "./tour.js";
 import * as trace from "./trace.js";
 import * as debug from "./debug.js";
+import * as sift from "./sift.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -136,6 +137,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
     { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
     { text: "Add to playlist", icon: "i-library", sub: () => store.playlistMenu([t]) },
+    ...sift.songRows(t, state),
     ...(t.spoken ? [] : [{ text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) }]),
     ...(t.source !== "local" ? [isSaved
       ? { text: "Remove download", icon: "i-down-done", run: () => store.removeDownload(t) }
@@ -634,6 +636,7 @@ function sleepMenu(el) {
     { text: state?.current?.spoken ? "When this one ends" : "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
     { sep: true },
     pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
+    { text: "Kitchen timer", icon: "i-clock", run: sift.timer },
     ...(sl ? [{ text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
   ]);
 }
@@ -703,8 +706,11 @@ async function showPast() {
   queueEl.scrollTop = queueEl.scrollHeight - from;  // what you were looking at stays put
 }
 let drawnQueue = "";
+const drawEnds = () => { $("#queue-ends").textContent = state ? sift.endWords(state, currentPosition()) : ""; };
+setInterval(drawEnds, 20000);
 function renderQueue(stay = false) {
   const s = state;
+  drawEnds();
   drawOther(s.other_queue);
   const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
@@ -959,6 +965,8 @@ function onEvent(msg) {
     people.onEvent(msg);
   } else if (msg.type === "guests") {
     guests.onEvent(msg);
+  } else if (msg.type === "finished") {
+    sift.finished(msg, isOutput());
   } else if (msg.type === "stand-in") {
     toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
   } else if (msg.type === "milestone") {

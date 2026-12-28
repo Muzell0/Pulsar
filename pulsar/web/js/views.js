@@ -22,13 +22,14 @@ import * as store from "./store.js";
 import * as safe from "./safe.js";
 import * as trace from "./trace.js";
 import * as debug from "./debug.js";
+import * as sift from "./sift.js";
 import * as checkup from "./checkup.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
 import * as customize from "./customize.js";
 import * as syncui from "./syncui.js";
 import * as select from "./select.js";
-import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
+import { CROSSFADE_MAX, crossfadeWords, softPause } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { eqHTML, wireEq, eqRow } from "./equalizer.js";
 import * as mood from "./mood.js";
@@ -72,6 +73,7 @@ export function init(context) {
   past.init({ ctx, TrackList });
   find.init({ ctx });
   tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
+  sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   story.init({ ctx });
   people.init(ctx);
   select.init(context);
@@ -490,6 +492,7 @@ const PAGES = {
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
       <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${recentCards.length ? assist.cardHTML() : ""}
+      <section id="today"></section>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
@@ -510,6 +513,7 @@ const PAGES = {
       wireCards(box, [cards]);
       wireShelves(box);
     };
+    sift.today($("#today", main), alive);
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => drop("#made-for-you", "Made for you", mixes)).catch(() => {});
@@ -709,7 +713,7 @@ const PAGES = {
       + actionsHTML({ more: true, tools: true, keep: "liked" }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
     wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration", "stars"], customName: "Recently added" });
-    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text)).concat(eqRow("#/liked"), mood.partyRow("#/liked"))) });
+    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text)).concat(eqRow("#/liked"), mood.partyRow("#/liked"), { text: "Shuffle whole albums", icon: "i-disc", run: () => sift.albums() }, { text: "Songs in no playlist", icon: "i-heart", run: () => (location.hash = "#/picks/unsorted") }, { text: "Split it up", icon: "i-cut", run: () => sift.split("liked", "Liked Songs") })) });
   },
 
   async stats(main, arg, alive) {
@@ -863,6 +867,8 @@ const PAGES = {
         cover,
         older,
         queueAll,
+        { text: "Split it up", icon: "i-cut", run: () => sift.split(id, p.name) },
+        { text: "Merge with others", icon: "i-plus", run: () => sift.merge(id) },
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
@@ -879,6 +885,9 @@ const PAGES = {
         older,
         queueAll,
         { sep: true },
+        { text: "Split it up", icon: "i-cut", run: () => sift.split(id, p.name) },
+        { text: "Merge with others", icon: "i-plus", run: () => sift.merge(id) },
+        { text: "Seal it until a date", icon: "i-clock", run: () => sift.seal(id, p.name) },
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         ...together.menuRows(p),
@@ -953,13 +962,14 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
     new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
     wireActions(main, () => a.songs, {
       radio: () => a.songs[0] && ctx.radio(a.songs[0]),
+      albums: () => sift.albums(id),
       shows: () => origins.setlists(a.name),
       follow: async (b) => {
         const on = b.getAttribute("aria-pressed") === "true";
@@ -979,6 +989,9 @@ const PAGES = {
   trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
 
   debug: (main, arg, alive) => debug.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  picks: (main, arg, alive) => sift.picks(main, arg, alive),
+  deep: (main, id, alive) => sift.deep(main, id, alive),
+  capsules: (main, _, alive) => sift.capsules(main, _, alive),
   checkup: (main, _, alive) => checkup.page(main, _, alive),
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   shelf: (main, _, alive) => shelf(main, alive),
@@ -1373,6 +1386,8 @@ function playbackHTML(cf, normalize = "normal", autoplay = true, silence = false
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-silence" ${silence ? "checked" : ""}>Skip silence</label>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Fade when you pause.</b> Pausing and playing fades for half a second, not a hard cut. On this device only. iPhones don't let an app do this.</p>
+      <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-softpause" ${softPause() ? "checked" : ""}>Fade when you pause</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Private session.</b> While it's on, what you play isn't added to Recents or your stats. It turns off when Pulsar restarts.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" data-private ${ctx.isPrivate() ? "checked" : ""}>Private session</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Even out volume.</b> YouTube, SoundCloud and your own files are all mixed at different volumes. Pulsar measures each song once and turns it up or down to match the rest. One setting for every device; it works on whichever one plays, except iPhones and iPads.</p>
@@ -1398,6 +1413,7 @@ function wirePlayback(main) {
     if (await attempt(() => post("/api/player/autoplay", { on }))) toast(on ? "Autoplay on" : "Autoplay off. The music stops when the queue ends.");
     else e.target.checked = !on;
   });
+  $("#set-softpause", main)?.addEventListener("change", (e) => { localStorage.setItem("pulsar.softpause", e.target.checked ? "on" : "off"); toast(e.target.checked ? "Pausing fades out" : "Pausing stops right away"); });
   $("#set-silence", main)?.addEventListener("change", async (e) => {
     const on = e.target.checked;
     if (await attempt(() => post("/api/player/skip-silence", { on }))) toast(on ? "Skipping silence" : "Songs play with their silence again");

@@ -3,6 +3,7 @@
 
 import { api, post } from "./api.js";
 import * as store from "./store.js";
+import * as sift from "./sift.js";
 import { $, $$, artists, attempt, clock, confirmBox, coverHTML, esc, openDialog, plural, toast, totalTime, undoToast } from "./ui.js";
 
 let ctx, TrackList, page;  // page: heroHTML, actionsHTML, wireActions from views.js
@@ -21,10 +22,12 @@ export async function tidy(main, arg, alive) {
     <ul class="tidy-list">
       <li><a href="#/tidy/duplicates"><svg aria-hidden="true"><use href="#i-library"/></svg><span><b>Duplicates</b><small data-n="twins">Counting…</small></span><svg aria-hidden="true"><use href="#i-chev-right"/></svg></a></li>
       <li><a href="#/tidy/gone"><svg aria-hidden="true"><use href="#i-x"/></svg><span><b>Songs that went away</b><small data-n="gone">Counting…</small></span><svg aria-hidden="true"><use href="#i-chev-right"/></svg></a></li>
+      ${sift.rowsHTML()}
       <li><a href="#/compare"><svg aria-hidden="true"><use href="#i-grid"/></svg><span><b>Compare two playlists</b><small>What's in both, and what's only in one</small></span><svg aria-hidden="true"><use href="#i-chev-right"/></svg></a></li>
       <li><button data-smart><svg aria-hidden="true"><use href="#i-tune"/></svg><span><b>New smart playlist</b><small>Set the rules and it fills itself</small></span><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button></li>
       <li><a href="#/trash"><svg aria-hidden="true"><use href="#i-trash"/></svg><span><b>Trash</b><small>Playlists you deleted in the last 30 days</small></span><svg aria-hidden="true"><use href="#i-chev-right"/></svg></a></li>
     </ul></div>`;
+  sift.wireRows(main);
   $("[data-smart]", main).addEventListener("click", () => editRules());
   const [twins, dead] = await Promise.all([api("/api/tidy/duplicates").catch(() => null), api("/api/tidy/dead").catch(() => null)]);
   if (!alive()) return;

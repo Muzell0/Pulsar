@@ -30,7 +30,7 @@ def _st(request: Request):
 
 def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     st = _st(request)
-    saved, marks, sounds = st.db.downloaded_ids(), st.songs.all(), st.ear.all()
+    saved, marks, sounds, tired = st.db.downloaded_ids(), st.songs.all(), st.ear.all(), st.rest.all()
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
@@ -39,6 +39,8 @@ def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
         d.update(marks.get(d["id"], {}))
         if heard := sounds.get(d["id"]):
             d["sound"] = heard
+        if d["id"] in tired:
+            d["resting"] = tired[d["id"]]["until"]
         if why := st.people.blocked(d):
             d["blocked"] = why
         out.append(d)

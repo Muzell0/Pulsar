@@ -66,3 +66,39 @@
 .space-list li > div { flex: 1; min-width: 0; }
 .space-list li > span { font-variant-numeric: tabular-nums; color: var(--haze); white-space: nowrap; }
 .space-list li > :last-child { flex: none; min-width: 76px; text-align: center; }
+
+/* ---- going through your library (js/sift.js) ---- */
+.queue-ends { margin: -4px 0 10px; color: var(--haze); font-size: 13px; font-variant-numeric: tabular-nums; }
+.queue-ends:empty { display: none; }
+.sift-dialog form { display: block; }
+.sift-dialog .chips { position: static; background: none; padding: 0; margin: 14px 0; flex-wrap: wrap; }
+.sift-dialog .wide { max-width: none; }
+.sift-dialog :is(textarea, select) { width: 100%; font: inherit; font-size: 15px; color: var(--star); background: color-mix(in srgb, var(--star) 8%, transparent); border: 1px solid color-mix(in srgb, var(--star) 20%, transparent); border-radius: calc(8px * var(--round)); padding: 9px 12px; resize: vertical; }
+.sift-dialog option { color: #000; background: #fff; }
+.sift-dialog .merge-find { width: 100%; margin: 6px 0; }
+.pick-list { list-style: none; margin: 10px 0; padding: 0; max-height: min(320px, 38vh); overflow-y: auto; }
+.pick-list label { display: flex; align-items: center; gap: 12px; padding: 9px 4px; cursor: pointer; }
+.pick-list input { accent-color: var(--beam); width: 18px; height: 18px; flex: none; }
+.pick-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-list small { color: var(--haze); flex: none; }
+.pick-list .cover { width: 36px; height: 36px; flex: none; border-radius: calc(4px * var(--round)); }
+.pick-list li[hidden] { display: none; }
+.capsules { list-style: none; padding: 0; margin: 18px 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.capsules li { display: grid; gap: 3px; padding: 20px; border-radius: calc(12px * var(--round)); background: color-mix(in srgb, var(--beam) 13%, var(--deep)); }
+.capsules svg { width: 22px; height: 22px; color: var(--beam); margin-bottom: 8px; }
+.capsules :is(span, small) { color: var(--haze); font-size: 13px; }
+.capsules strong { font: var(--display-weight) 38px/1.1 var(--display); margin-top: 12px; }
+.capsule-open a { display: block; padding: 16px 20px; margin: 10px 0; border-radius: calc(12px * var(--round)); background: var(--beam); color: var(--on-beam); }
+.today { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); margin: 6px 0 26px; }
+.today-card { position: relative; display: flex; align-items: center; min-width: 0; border-radius: calc(12px * var(--round)); background: color-mix(in srgb, var(--star) 6%, transparent); overflow: hidden; transition: background .2s; }
+.today-card:hover { background: color-mix(in srgb, var(--star) 11%, transparent); }
+.today-card a { flex: 1; min-width: 0; display: flex; gap: 16px; align-items: center; padding: 14px; color: inherit; }
+.today-card .cover { width: 104px; height: 104px; flex: none; border-radius: calc(8px * var(--round)); }
+.today-card a > span { display: grid; gap: 2px; min-width: 0; }
+.today-card a > span > * { overflow: hidden; text-overflow: ellipsis; }
+.today-card b { font-size: 17px; white-space: nowrap; }
+.today-card :is(small, em) { color: var(--haze); font-size: 13px; font-style: normal; }
+.today-card a > span > span { font-size: 14px; white-space: nowrap; }
+.today-card em { margin-top: 5px; line-height: 1.35; }
+.today-card .big-play { flex: none; margin-right: 14px; }
+.row:has(.r-resting) { opacity: .6; }
