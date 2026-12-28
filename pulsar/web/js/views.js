@@ -31,6 +31,7 @@ import * as looks from "./looks.js";
 import * as coverflow from "./coverflow.js";
 import * as cards from "./cards.js";
 import * as run from "./run.js";
+import * as day from "./day.js";
 import * as ears from "./ears.js";
 import * as blind from "./blind.js";
 import * as pad from "./pad.js";
@@ -1050,6 +1051,7 @@ const PAGES = {
   cards: (main, _, alive) => cards.page(main, alive),
   run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
   intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
+  day: (main, arg, alive) => day.page(main, arg, alive),
   ears: (main, _, alive) => ears.page(main, alive, (fn) => { pageCleanup = fn; }),
   blind: (main, _, alive) => blind.blind(main, alive, (fn) => { pageCleanup = fn; }),
   match: (main, _, alive) => blind.match(main, alive),
@@ -1319,6 +1321,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     ${watch.settingsHTML()}
     ${desk.settingsHTML()}
     ${sharein.settingsHTML()}
+    ${day.settingsHTML()}
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1446,7 +1449,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   pc.drawPc();
   scrobbleBlock();
   pc.drawSiri(st);
-  sharein.draw(st);
+  sharein.draw(st); day.drawHome();
   $("#tour-open")?.addEventListener("click", () => tour.open());
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
@@ -1573,6 +1576,8 @@ async function renderAlarm(alive) {
     <label class="alarm-snooze">Snooze for <select id="alarm-snooze">${[5, 9, 10, 15, 20, 30].map((m) => `<option value="${m}"${a.snooze_minutes === m ? " selected" : ""}>${m} minutes</option>`).join("")}</select></label>
     <label class="switch"><input type="checkbox" id="alarm-light" ${a.light ? "checked" : ""}>Wake-up light</label>
     <p class="setting-sub">Your Philips Hue lights go from a dim red to daylight over the 20 minutes before the alarm. Connect them under Apps and devices.</p>
+    <label class="switch"><input type="checkbox" id="alarm-show" ${a.show ? "checked" : ""}>Morning show</label>
+    <p class="setting-sub">Between the first songs, the DJ's voice tells you the weather, what's in your calendar and what came out. Set up both on <a href="#/day"><b>Your day</b></a>.</p>
     <p class="setting-sub">While it's going off, every device shows Snooze and I'm up.</p>
     <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
     <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button><button class="ghost small" id="alarm-stand">Nightstand clock</button></div>`;
@@ -1596,6 +1601,7 @@ async function renderAlarm(alive) {
   }));
   $$("[data-by]", body).forEach((s) => s.addEventListener("change", () => save({ by_day: Object.fromEntries($$("[data-by]", body).filter((x) => x.value).map((x) => [x.dataset.by, x.value])) })));
   $("#alarm-light").addEventListener("change", (e) => save({ light: e.target.checked }, e.target.checked ? "Your lights come up before the alarm" : "Wake-up light off"));
+  $("#alarm-show").addEventListener("change", (e) => save({ show: e.target.checked }, e.target.checked ? "Your alarm comes with a morning show" : "Just the music"));
   $("#alarm-stand").addEventListener("click", calm.nightstand);
   $("#alarm-snooze").addEventListener("change", (e) => save({ snooze_minutes: Number(e.target.value) }));
   $("#alarm-try").addEventListener("click", async () => {

@@ -29,6 +29,7 @@ const WAYS = [
   ["#/records", "i-disc", "Records you own", "Scan a barcode, or copy a CD"],
   ["#/mygenres", "i-tag", "Your genres", "Everything you have, by what it sounds like"],
   ["#/mood", "i-paint", "Pick a mood", "Point at how you feel"],
+  ["#/day", "i-calendar", "Your day as a soundtrack", "Calm before an exam, loud before the gym"],
   ["#/run", "i-clock", "Running mode", "Every beat lands on a step"],
   ["#/intervals", "i-heart", "Interval workout", "Loud to work, quiet to rest"],
   ["#/cards", "i-image", "Cards you can scan", "Point a phone at one and the album plays"],

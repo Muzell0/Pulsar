@@ -69,6 +69,7 @@ import * as watch from "./watch.js";
 import * as desk from "./desk.js";
 import * as gamepad from "./gamepad.js";
 import * as run from "./run.js";
+import * as day from "./day.js";
 import * as ears from "./ears.js";
 import * as blind from "./blind.js";
 import * as sharein from "./sharein.js";
@@ -1017,6 +1018,8 @@ function onEvent(msg) {
     gamepad.remote(msg);
   } else if (msg.type === "onair" || msg.type === "game") {
     desk.onEvent(msg);
+  } else if (msg.type === "day") {
+    day.onEvent(msg);
   } else if (msg.type === "countdown") {
     calm.onCountdown(msg);
   } else if (["health", "alarm", "focus"].includes(msg.type)) {

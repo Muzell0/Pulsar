@@ -449,6 +449,7 @@ class AlarmBody(BaseModel):
     by_day: dict[str, str] | None = Field(default=None, max_length=7)  # {"0": "playlist:<id>"}: Monday's own music
     snooze_minutes: int | None = Field(default=None, ge=1, le=60)
     light: bool | None = None  # the lights come up before it
+    show: bool | None = None  # the weather, your day and new releases between the first songs
 
 
 @router.get("/alarm")

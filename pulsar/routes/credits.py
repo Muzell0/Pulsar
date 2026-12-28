@@ -48,7 +48,7 @@ def _gig(request: Request, gid: str):
 
 @router.get("/gigs")
 def gigs(request: Request):
-    return {"gigs": _st(request).gigs.all()}
+    return {"gigs": _st(request).gigs.all(), "coming": _st(request).gigs.all(coming=True), "ready": _st(request).ready.made()}
 
 
 @router.post("/gigs")

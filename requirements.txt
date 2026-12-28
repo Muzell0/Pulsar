@@ -11,3 +11,5 @@ qrcode>=7.4
 cryptography>=43
 # Reads Japanese for sing-along spelling (spelling.py). Its dictionary is downloaded when you ask for it
 sudachipy>=0.7
+# The world's time zones, which Windows doesn't come with (day.py reads calendars)
+tzdata>=2025.1; sys_platform == "win32"

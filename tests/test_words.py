@@ -130,7 +130,7 @@ def test_gigs(client):
     assert year["year"] == 2024 and year["gigs"][0]["day"] == "2024-06-02"
     assert client.post("/api/gigs", json={"artist": "x", "day": "June"}).status_code == 422
     client.delete(f"/api/gigs/{g['id']}")
-    assert client.get("/api/gigs").json() == {"gigs": []} and client.get(f"/api/gig-photo/{name}").status_code == 404
+    assert client.get("/api/gigs").json() == {"gigs": [], "coming": [], "ready": {}} and client.get(f"/api/gig-photo/{name}").status_code == 404
 
 
 def test_calendar(client):
