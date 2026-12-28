@@ -432,6 +432,20 @@ class YouTubeSource:
             await asyncio.to_thread(self._resolve_blocking, track_id)
         return self.about.get(track_id) or {"description": "", "chapters": []}
 
+    async def charts(self, country: str, name: str = "") -> dict:
+        """What a country listens to: {"tracks", "artists", "about": the playlist's name}. A country without its own chart gets the best playlist about it."""
+        def look() -> tuple[dict, list[dict]]:
+            c = self.ytm.get_charts(country)
+            own = country in ((c.get("countries") or {}).get("options") or [])
+            lists = [x for k in ("daily", "weekly", "videos") for x in c.get(k) or []] if own else []
+            if not lists and name:
+                lists = self.ytm.search(f"Top songs {name}", filter="featured_playlists", limit=5) or self.ytm.search(f"{name} top hits", filter="community_playlists", limit=5)
+            return {"artists": c.get("artists") or [] if own else []}, lists
+        c, lists = await self._call("Asking what they play there", look)
+        ids = [(x.get("playlistId") or x.get("browseId") or "").removeprefix("VL") for x in lists]
+        p = await self.playlist(ids[0], limit=100) if ids and ids[0] else {"name": "", "tracks": []}
+        return {"about": p["name"], "tracks": p["tracks"], "artists": [{"type": "artist", "id": a["browseId"], "title": a.get("title") or "", "subtitle": "Artist", "cover": _big_image(a.get("thumbnails"))} for a in c["artists"][:20] if a.get("browseId")]}
+
     async def hits(self, year: int) -> list[Track]:
         """What was big in a year, from YouTube Music's own playlists about it."""
         def look() -> list[str]:

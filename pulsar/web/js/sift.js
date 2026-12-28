@@ -219,7 +219,7 @@ export function paste() {
     return true;
   });
 }
-async function watch(id) {
+export async function watch(id) {
   for (let i = 0; i < 400; i++) {
     await new Promise((r) => setTimeout(r, 1500));
     const j = (await api("/api/import/jobs").catch(() => null))?.jobs.find((x) => x.id === id);

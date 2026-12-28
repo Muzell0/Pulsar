@@ -26,6 +26,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as scout from "./scout.js";
 import * as shape from "./shape.js";
 import * as waysToPlay from "./flow.js";
 import * as calm from "./calm.js";
@@ -85,6 +86,7 @@ export function init(context) {
   lore.init({ ctx });
   lines.init({ ctx });
   waysToPlay.init({ TrackList });
+  scout.init({ TrackList, play: ctx.play });
   shape.init({ TrackList, play: ctx.play, go: () => ctx.go() });
   games.init(ctx);
   story.init({ ctx });
@@ -1020,6 +1022,10 @@ const PAGES = {
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
   lines: lines.page,
+  festival: (main, id, alive) => scout.festival(main, id, alive),
+  picture: (main) => scout.picture(main),
+  globe: (main, _, alive) => scout.globe(main, _, alive, (fn) => { pageCleanup = fn; }),
+  coming: (main, _, alive) => scout.coming(main, _, alive),
   mygenres: (main, name, alive) => shape.genres(main, name, alive),
   ways: (main) => waysToPlay.ways(main),
   year: (main, y, alive) => waysToPlay.year(main, y, alive),
