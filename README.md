@@ -228,7 +228,36 @@ at the top right (on Home on a phone) makes it look like another music app inste
 - **Let Claude control it** (Settings > Apps and devices > Claude): any Claude chat can search, play, make playlists and read your stats. Off until you turn it on. Claude Code on the same PC works right away; Claude on the web or phone needs one secret address opened through Tailscale Funnel, and only that address. It can't delete anything.
 - **A panel for other apps**: `panel.html` shows what's playing with the buttons, at any size, for Mission Control, a dashboard or OBS. On the same PC: `http://127.0.0.1:8765/panel.html?bg=101018&accent=8fd3ff`.
 - **Plugins** (Settings > Apps and devices > Plugins): small add-ons for a new place to find songs or a new page.
-  Off until you turn one on, on the PC. [examples/plugins](examples/plugins) has two and shows how to write one.
+  The **Plugin shop** there adds one with a click. Off until you turn one on, on the PC.
+  [examples/plugins](examples/plugins) shows how to write your own and get it in the shop.
+- **More ways to play** (at the bottom of Home): swipe to discover new songs, year radio, music that fits your drive,
+  scenes, a walk from one mood to another, a globe to spin, a festival planner, running mode and workouts.
+- **Games with your own music:** a song tournament, higher or lower, blurry covers, finish the line, name the year,
+  a daily song that's the same for all your friends, and music bingo at a party. Trophies and listening goals too.
+- **More to look back on:** a weekly chart and a countdown show, a yearbook to print, two years side by side, a river of
+  genres, the story of every song, and questions in your own words.
+- **Sorting your library:** headings in playlists, playlists inside playlists, merge and split, genres, fix a song's
+  details, rest a song, time capsules, a playlist from a pasted list or a picture, records you own by barcode, and
+  copying CDs (Windows).
+- **For friends:** mixtapes with notes, a weekly album swap, playlist battles, voice notes, clips for a story, and a
+  link to a playlist that anyone can open (a web page once GitHub Pages is on for `/docs`).
+- **Reading about music:** liner notes for every album, a band's family line, coming albums and artists on a map.
+- **Your ears:** an equalizer tuned to your hearing, a blind test between sizes, how loud your week was, and a limit.
+  It isn't a medical test.
+- **Night and morning:** background sounds, breathing, a nightstand clock, a wake-up light, a midnight countdown, a
+  morning show with your alarm, and **Your day**, music that follows your calendar (its private .ics address).
+- **Around the PC:** keyboard lights (needs the free OpenRGB with its SDK server on), music per game, "Hey Pulsar" (about
+  145 MB the first time, and it listens only on your PC), controllers, a browser button, Stream Deck, and Safe for streaming.
+- **Around the house:** printed cards you scan to play, your phone as a trackpad for the TV, and a
+  [Home Assistant](https://www.home-assistant.io) player (Settings has the steps).
+- **Words:** learn a language from your lyrics with flash cards. **Ask Claude** says what a line means and names
+  playlists. It needs your own Claude API key, which is paid per use and separate from a subscription.
+- **More looks:** album worlds, Cover Flow, a design from a photo, a look gallery, a jukebox, a boombox, a Walkman and a
+  reel-to-reel.
+- **When something's wrong:** Settings > Debugging writes down errors, slow moments and crashes on your PC and phone, and
+  makes a report with keys and addresses taken out. **What leaves this PC** lists every address Pulsar talks to.
+- **Safety net:** go back a version, backups to a cloud folder or a USB stick locked with your password, and one locked
+  file to move to a new PC.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.
@@ -281,8 +310,8 @@ Pages, players and lyrics take on the color of the cover. Keys: <kbd>Space</kbd>
 volume, <kbd>L</kbd> like, <kbd>F</kbd> full screen, <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> search. Media keys and the
 Windows lock-screen controls work, and closing the window keeps the music playing in the tray.
 
-Nothing phones home: fonts and icons are bundled, and the only outside servers are the music services
-themselves. Your Downloads are never cleaned up, and updates never touch your library or settings.
+Nothing phones home: fonts and icons are bundled, and the outside servers are the music services, a few
+free lists (lyrics, credits, looks and plugins) and what you turn on yourself. Settings > Debugging shows them all. Your Downloads are never cleaned up, and updates never touch your library or settings.
 
 ## Install
 Download `Pulsar-Setup.exe` from the link at the top (the **Latest build** release) and run it. It's a
