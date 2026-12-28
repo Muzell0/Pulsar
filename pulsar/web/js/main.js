@@ -5,6 +5,7 @@ import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiE
 import { Engine } from "./engine.js";
 import { $, $$, esc, artists, art, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
+import * as safe from "./safe.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
 import { look, rememberThemes, playingFrom } from "./theme.js";
@@ -52,6 +53,8 @@ import * as pc from "./pc.js";
 import * as command from "./command.js";
 import * as car from "./car.js";
 import * as tour from "./tour.js";
+import * as trace from "./trace.js";
+import * as debug from "./debug.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -390,6 +393,7 @@ const engine = new Engine(audio, {
   onEnergy: motion.beat,
   onPlaying: () => { failuresInARow = 0; },
 });
+for (const el of engine.players()) trace.watchAudio(el, () => engine.active && engine.audio === el);
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
 
 /** Open Settings at one block (a phone opens just the part that has it). */
@@ -885,6 +889,7 @@ document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && e.key === "k") { e.preventDefault(); return command.open(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); return debug.mark(); }
   if (mod && !e.shiftKey && e.key === "l") { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing) return;
@@ -926,6 +931,7 @@ function onEvent(msg) {
     if (msg.resumed) toast(`Picking up where you left off, at ${clock(msg.resumed)}`);
     if (state.current) state.current_liked ? store.liked.add(state.current.id) : store.liked.delete(state.current.id);
     stateAt = performance.now();
+    if (isOutput() && state.playing && state.current && !state.external) trace.wanted(state.current.id);
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
     access.songChanged(state.current, state.playing);
@@ -1052,6 +1058,7 @@ async function start() {
   clearTimeout(slow);
   if (gone && await phone.away()) return;
   if (!info) return; // locked: the token prompt is up
+  if (await safe.moveIn()) return location.reload();  // this window's look, from your old PC
   await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
   route();
   people.load();
@@ -1073,7 +1080,9 @@ async function start() {
   }
   if (info.update_available) toast(info.can_update ? "A Pulsar update is ready. Click the update button at the top right." : "A Pulsar update is ready. Install it on your PC.");
   api("/api/releases").then((r) => views.setNewDot(r.unseen)).catch(() => {});  // the dot on the bell
+  trace.ready();
   connectEvents(onEvent, (up) => {
+    if (!up || wasDown) trace.connection(up);
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
   });

@@ -66,13 +66,19 @@ export const deviceName = (() => {
 
 export class ApiError extends Error {}
 
+let answered = null;
+/** trace.js hears how every request went: (method, path, status or 0, ms, words). */
+export const onAnswer = (fn) => { answered = fn; };
+
 export async function api(path, { method = "GET", body, form } = {}) {
   const headers = { "X-Pulsar-Client": clientId };
   const token = getToken();
   if (token) headers["X-Pulsar-Token"] = token;
   if (!form && method !== "GET") headers["Content-Type"] = "application/json";
   const payload = form ?? (body === undefined ? undefined : JSON.stringify(body, tidyOut));
-  const res = await fetch(path, { method, headers, body: payload });
+  const began = performance.now(), said = (status, words = "") => answered?.(method, path, status, Math.round(performance.now() - began), words);
+  let res;
+  try { res = await fetch(path, { method, headers, body: payload }); } catch (e) { said(0); throw e; }
   if (res.status === 401) {
     window.dispatchEvent(new Event("pulsar:locked"));
     throw new ApiError("Pulsar is locked. Enter the token to continue.");
@@ -80,8 +86,10 @@ export async function api(path, { method = "GET", body, form } = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof data.detail === "string" ? data.detail : `Request failed (${res.status})`;
+    said(res.status, detail);
     throw new ApiError(detail);
   }
+  said(res.status);
   return tidyIn(data);
 }
 

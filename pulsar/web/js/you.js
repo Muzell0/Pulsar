@@ -205,7 +205,7 @@ export const PARTS = [
   ["quality", "i-chart", "Media quality", "Equalizer • Sound quality • Lyrics", ["#eq-block", "#sound-block", "#quality-block", "#whisper-block"]],
   ["devices", "i-speaker", "Apps and devices", "Spotify • YouTube • TV • Lights • Your other devices", ["#spotify-block", "#youtube-block", "#share-block", "#secure-block", "#phone-block", "#claude-block", "#panel-block", "#plugins-block", "#tv-block", "#lights-block", "#siri-block", "#scrobble-block", "#discord-block", "#sync-block"]],
   ["offline", "i-down", "Downloads and files", "Downloads • Music folders", ["#downloads-block", "#folders-block"]],
-  ["about", "i-info", "Updates and help", "Version • Backups • Troubleshooting", ["#updates-block", "#backup-block", "#trouble-block", "#helpers-block"]],
+  ["about", "i-info", "Updates and help", "Version • Backups • Moving • Debugging", ["#updates-block", "#backup-block", "#move-block", "#space-block", "#trouble-block", "#debug-block", "#helpers-block"]],
 ];
 
 export function settingsList(main, arg) {

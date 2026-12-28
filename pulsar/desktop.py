@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-from . import __version__, helpers, jumplist
+from . import __version__, helpers, jumplist, safe
 from .config import load_settings, move_old_install, save_settings
 from . import pc
 from .diagnostics import setup_logging
@@ -190,6 +190,8 @@ def main() -> None:
         except httpx.HTTPError:
             pass  # it isn't running
         return
+    if safe.arrive(settings.data_dir, settings.path):  # everything from your old PC, set ready before the restart
+        settings = load_settings()
     helpers.activate(settings.data_dir)  # a newer yt-dlp, before anything uses it
     from .app import create_app
     if moved:
@@ -290,6 +292,10 @@ def main() -> None:
 
     _mac_manners(window, quitting)
 
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True  # saving a picture, a spreadsheet or the file for a new PC asks where
+    except (AttributeError, KeyError, TypeError):
+        pass  # an older pywebview has no such setting
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
     if app is not None:
@@ -301,7 +307,7 @@ def main() -> None:
     if app is None:
         return
     up = app.state.updater
-    if settings.auto_update and up.status.behind and not quitting_for_restart.is_set():
+    if settings.auto_update and up.status.behind and not up.status.held and not quitting_for_restart.is_set():
         try:  # like Singularity: a waiting update installs as Pulsar closes
             up._apply_blocking()
             log.info("Installed the waiting update on quit.")

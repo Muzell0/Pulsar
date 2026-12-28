@@ -19,6 +19,10 @@ import * as pc from "./pc.js";
 import * as tour from "./tour.js";
 import { cleaning, setCleaning } from "./titles.js";
 import * as store from "./store.js";
+import * as safe from "./safe.js";
+import * as trace from "./trace.js";
+import * as debug from "./debug.js";
+import * as checkup from "./checkup.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
 import * as customize from "./customize.js";
@@ -442,6 +446,7 @@ export async function render(route) {
   try {
     await page(main, arg, () => token === pageToken);
   } catch (e) {
+    trace.note("page", `The ${name} page didn't open: ${e.message}`, "error", { stack: String(e.stack ?? "").slice(0, 2500) });
     if (token === pageToken) main.innerHTML = `<div class="page lost"><h1 class="page-title">${e.message === "Not Found" ? "Nothing here" : "This page didn't open"}</h1><p class="empty">${e.message === "Not Found" ? "This link doesn't lead anywhere anymore." : esc(e.message || "Something went wrong loading it.")}</p><a class="pill" href="#/">Go home</a></div>`;
   }
   if (token === pageToken) {
@@ -973,6 +978,8 @@ const PAGES = {
   tags: (main, arg, alive) => marks.page(main, arg, alive, { ctx, list: (el, tracks, opts) => new TrackList(el, tracks, opts) }),
   trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
 
+  debug: (main, arg, alive) => debug.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  checkup: (main, _, alive) => checkup.page(main, _, alive),
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   shelf: (main, _, alive) => shelf(main, alive),
   podcasts: (main, _, alive) => spoken.podcasts(main, alive),
@@ -1221,6 +1228,8 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>` : `<p><b>Whisper isn't installed.</b> Update Pulsar (or run install.bat again) to add it.</p>`}
     </section>
     <section class="block" id="backup-block"><h2>Backups</h2><div id="backup-body"><p>Loading…</p></div></section>
+    ${safe.settingsHTML(st)}
+    ${debug.settingsHTML()}
     <section class="block" id="trouble-block">
       <h2>Troubleshooting</h2>
       ${pc.troubleHTML()}
@@ -1328,7 +1337,9 @@ PAGES.settings = async function settings(main, arg, alive) {
   assist.wireSettings(alive);
   plugins.wireSettings(alive);
   pc.wireTrouble();
+  debug.wireSettings();
   pc.drawBackups();
+  safe.wireSettings(main);
   pc.drawPc();
   scrobbleBlock();
   pc.drawSiri(st);
@@ -1527,6 +1538,7 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
     body.innerHTML = `<p>${version} ${u.error ? `<br><b>Couldn't check:</b> ${esc(u.error)}` : `You're up to date. ${checked}`}</p>
       <div class="settings-row"><button class="ghost" id="update-check"${editable ? "" : " disabled"}>Check for updates</button></div>${autoSwitch}`;
   }
+  if (editable) safe.versions(body, u, () => renderUpdates(editable, alive, false, autoUpdate));
   wireAuto();
   $("#update-check")?.addEventListener("click", () => {
     body.querySelector("p").insertAdjacentHTML("beforeend", " Checking…");

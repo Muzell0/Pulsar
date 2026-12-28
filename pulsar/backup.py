@@ -29,6 +29,7 @@ class Backups:
         self.folder = Path(data_dir) / "backups"
         self.databases = databases
         self._lock = threading.Lock()
+        self.on_made = None  # (path, day): copy it somewhere else (safe.py)
 
     def all(self) -> list[dict]:
         out = []
@@ -56,6 +57,8 @@ class Backups:
                     z.write(copy, f"{pid}.db")
             tmp.replace(self.folder / name)
             self._tidy()
+        if self.on_made and "before" not in why:
+            self.on_made(self.folder / name, f"{now:%Y-%m-%d}")
         return next(b for b in self.all() if b["name"] == name)
 
     def _tidy(self) -> None:
@@ -113,6 +116,17 @@ class Backups:
                 dbs[pid].refresh()
         log.info("Put back the library from %s", name)
         return before
+
+    def restore_bytes(self, data: bytes) -> dict:
+        """A backup that came from somewhere else."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        name = f"{dt.datetime.now():%Y-%m-%d} by hand {dt.datetime.now():%H%M%S}.zip"
+        (self.folder / name).write_bytes(data)
+        try:
+            return self.restore(name)
+        except (ValueError, zipfile.BadZipFile):
+            (self.folder / name).unlink(missing_ok=True)
+            raise ValueError("That file doesn't have a library in it")
 
     async def background(self) -> None:
         while True:

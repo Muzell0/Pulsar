@@ -24,6 +24,7 @@ from .calls import Calls
 from .labels import Labels
 from .musicbrainz import MusicBrainz
 from .backup import Backups
+from .safe import Copies
 from .discord import Discord
 from .focus import Focus
 from .health import Health
@@ -56,8 +57,8 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
-from . import signin
+from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from . import signin, trace as tracing
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
 from .sources.youtube import YouTubeSource
@@ -79,7 +80,13 @@ class WebFiles(StaticFiles):
 
 def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, scan_on_start: bool = True) -> FastAPI:
     settings = settings or load_settings()
+    trace = tracing.Trace(settings.data_dir / "debug", __version__)
+    trace.detail = bool(load_prefs(settings.data_dir).get("trace_detail"))
+    tracing.tap(trace)
+    tracing.watch_calls()
+    trace.step("Pulsar's own code")
     db = Database(settings.db_path)
+    trace.step("Your library")
     if settings.youtube_cookies == "pulsar":
         tools.set_cookie_text(signin.load(settings.data_dir))
     else:
@@ -92,6 +99,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     loudness_box: list = []  # filled in below, once the app (and its web client) exists
 
     def track_started(t):
+        trace.note("player", "A song started", song=t.id, source=t.source, speaker=(player.snapshot(False)["output"] or {}).get("name"), private=player.private or None)
         if t.spoken:  # podcasts and audiobooks aren't music: not in your history, stats or what friends see
             return
         if not player.private:
@@ -201,8 +209,12 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
         )
         app.state.plugins.start()
+        trace.step("Plugins")
         background = []
         if scan_on_start:
+            trace.step("Ready")
+            trace.opened()
+            background.append(asyncio.create_task(trace.heartbeat()))
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
@@ -221,9 +233,12 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             task.cancel()
         await app.state.lights.put_back()
         await app.state.http.aclose()
+        if scan_on_start:
+            await asyncio.to_thread(trace.closed)
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
     app.state.settings = settings
+    app.state.trace = trace
     app.state.warm_hint = warm_hint
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
@@ -259,9 +274,11 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
-    app.state.updater = Updater()
+    app.state.updater = Updater(keep=settings.data_dir / "versions")
     app.state.focus = Focus(player, lambda: app.state.db, yt)
     app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()})
+    app.state.copies = Copies(settings.data_dir)
+    app.state.backups.on_made = app.state.copies.send
     app.state.health = Health(on_change=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
     app.state.helpers = Helpers(settings.data_dir, on_ready=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
     app.state.health.waiting = lambda: app.state.helpers.waiting
@@ -310,6 +327,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             app.state.friends._work.set()  # a shared playlist may have changed
         return res
 
+    app.add_middleware(tracing.Watch, trace=trace)
     app.add_middleware(FrontDoor)  # last added, so it's the first one a visit meets
 
     @app.get("/tv")
@@ -347,12 +365,14 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(settings_routes.router)
     app.include_router(settings_routes.pair_router)
     app.include_router(update.router)
+    app.include_router(safe_routes.router)
     app.include_router(themes_routes.router)
     app.include_router(people_routes.router)
     app.include_router(sync_routes.router)
     app.include_router(lyrics_routes.router)
     app.include_router(spotify_routes.router)
     app.include_router(diagnostics_routes.router)
+    app.include_router(debug_routes.router)
     app.include_router(stream.router)
     app.mount("/", WebFiles(directory=WEB_DIR, html=True), name="web")
     return app

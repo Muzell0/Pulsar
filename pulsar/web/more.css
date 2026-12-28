@@ -1,0 +1,68 @@
+/* Pulsar 0.19: the pages and options that came with it. */
+
+/* ---- debugging and the check-up (js/debug.js, js/checkup.js) ---- */
+.debug-page .switch { margin-top: 18px; }
+.debug-tabs { padding: 0; margin: 20px 0; }
+:is(.debug-page, .checkup) { --bad: #f0455a; --odd: #e8a317; --good: #2fb56a; }
+.prob { border-bottom: 1px solid var(--line); }
+.prob summary { display: flex; gap: 12px; align-items: baseline; padding: 12px 4px; cursor: pointer; list-style: none; }
+.prob summary::-webkit-details-marker { display: none; }
+.prob summary i, .check-list i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--odd); }
+.prob[data-level="error"] i { background: var(--bad); }
+.prob summary span { min-width: 0; }
+.prob b { font-weight: 600; overflow-wrap: anywhere; }
+.prob small, .check-list small, .call-list small { display: block; color: var(--haze); font-size: 13px; margin-top: 2px; }
+:is(.prob, .debug-log) pre { margin: 0 0 10px; padding: 12px 14px; max-height: 320px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--star) 7%, transparent); font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.prob > button { margin-bottom: 14px; }
+.debug-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.debug-tools input { flex: 1 1 180px; }
+.debug-tools :is(input, select) { width: auto; margin: 0; padding: 9px 12px; border: 0; border-radius: calc(6px * var(--round)); background: color-mix(in srgb, var(--star) 9%, transparent); color: inherit; font: inherit; }
+.debug-tools option { color: #111; background: #fff; }
+.debug-log { list-style: none; margin: 0; padding: 8px 0; height: min(60vh, 640px); overflow: auto; border-radius: 10px; background: color-mix(in srgb, var(--star) 5%, transparent); font-size: 13px; }
+.debug-log li { display: grid; grid-template-columns: 74px 72px minmax(0, 1fr); gap: 10px; padding: 4px 14px; }
+.debug-log time { color: var(--haze); font-variant-numeric: tabular-nums; }
+.debug-log em { font-style: normal; color: var(--haze); }
+.debug-log span { overflow-wrap: anywhere; }
+.debug-log [data-level="warn"] em { color: var(--odd); }
+.debug-log [data-level="error"] em { color: var(--bad); }
+.debug-log .marked { background: color-mix(in srgb, var(--beam) 16%, transparent); font-weight: 600; }
+.debug-log summary { color: var(--haze); cursor: pointer; font-weight: 400; }
+.debug-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.debug-table :is(th, td) { padding: 8px 10px 8px 0; text-align: right; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.debug-table :is(th, td):first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.debug-table th { color: var(--haze); font-weight: 600; font-size: 13px; }
+.debug-table .hot { color: var(--odd); }
+.debug-bars > div { display: grid; grid-template-columns: 140px 1fr 70px; align-items: center; gap: 12px; padding: 5px 0; font-size: 14px; }
+.debug-bars dd { margin: 0; }
+.debug-bars i { display: block; height: 8px; border-radius: 4px; background: var(--beam); }
+.debug-bars b { text-align: right; font-variant-numeric: tabular-nums; }
+.check-list, .call-list { list-style: none; margin: 14px 0; padding: 0; }
+.check-list li { display: flex; gap: 14px; align-items: baseline; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+.check-list [data-state="ok"] i { background: var(--good); }
+.check-list [data-state="bad"] i { background: var(--bad); }
+.check-list :is([data-state="wait"], [data-state="skip"]) i { background: var(--line); }
+.check-list [data-state="now"] i { background: var(--beam); animation: check-now .7s ease-in-out infinite alternate; }
+@keyframes check-now { to { opacity: .25; } }
+.check-sum { font-weight: 600; font-size: 18px; margin: 18px 0 4px; }
+.lock-test { margin: 18px 0; padding: 18px 20px; border-radius: 12px; background: color-mix(in srgb, var(--beam) 18%, transparent); }
+.lock-test b { font-size: 18px; }
+.call-list li { display: flex; justify-content: space-between; gap: 20px; padding: 13px 2px; border-bottom: 1px solid var(--line); }
+.call-list li > span:last-child { text-align: right; flex: none; }
+.call-list .hosts { opacity: .7; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .debug-table :is(th, td):nth-child(2), .debug-table :is(th, td):nth-child(5) { display: none; }
+  .debug-log li { grid-template-columns: 62px minmax(0, 1fr); }
+  .debug-log em { display: none; }
+  .debug-bars > div { grid-template-columns: 104px 1fr 60px; }
+}
+.debug-page h2 small { margin-left: 10px; }
+
+/* ---- keeping it safe (js/safe.js) ---- */
+#safe-dialog input { display: block; width: 100%; margin: 10px 0; padding: 12px 14px; border: 0; border-radius: calc(6px * var(--round)); background: color-mix(in srgb, var(--star) 9%, transparent); color: inherit; font: inherit; }
+#safe-dialog .settings-row { margin-top: 18px; }
+#copies-body { margin-top: 22px; }
+.space-bar { display: flex; gap: 2px; height: 12px; margin: 14px 0; border-radius: 6px; overflow: hidden; }
+.space-bar i { background: var(--beam); min-width: 3px; }
+.space-list li > div { flex: 1; min-width: 0; }
+.space-list li > span { font-variant-numeric: tabular-nums; color: var(--haze); white-space: nowrap; }
+.space-list li > :last-child { flex: none; min-width: 76px; text-align: center; }
