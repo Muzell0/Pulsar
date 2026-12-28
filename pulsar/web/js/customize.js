@@ -10,6 +10,7 @@ import {
   look, setLook, resetLook, useFinish, currentFinish, lookNumber, lookSwitch, lookCode, readLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode, motion,
 } from "./theme.js";
 import * as layout from "./layout.js";
+import { idleMinutes, setIdle, wall } from "./calm.js";
 
 const CONTRAST = SWITCHES.find((s) => s[0] === "contrast");
 
@@ -96,6 +97,8 @@ export async function page(main, alive, tabsHTML, head = "") {
       <p>Automatic follows this device's own reduce motion setting. Calm only fades. Off is the lightest on an old PC.</p>
       ${pick(l, "motion", "Animations")}
       ${slideHTML("speed", "Speed")}
+      ${pick(l, "heart", "When you like a song")}
+      <p class="label">Wall of covers when nobody touches Pulsar</p><div class="chips flat">${[[0, "Off"], [2, "After 2 min"], [5, "After 5 min"], [15, "After 15 min"]].map(([m, t]) => `<button class="chip" data-idle="${m}" aria-pressed="${idleMinutes() === m}">${t}</button>`).join("")}<button class="chip" data-wall>Show it now</button></div>
       ${SWITCHES.filter(([id]) => id !== "contrast").map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
     </section>
     <section class="block" id="c-text">
@@ -153,6 +156,8 @@ export async function page(main, alive, tabsHTML, head = "") {
 
 function markFinish(main) {
   const on = currentFinish()?.id;
+  $$("[data-idle]", main).forEach((b) => { b.onclick = () => { setIdle(Number(b.dataset.idle)); $$("[data-idle]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }; });
+  $("[data-wall]", main).onclick = wall;
   $$("[data-finish]", main).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.finish === on)));
   // see-through panels need something behind them
   const glass = $('[data-slide="glass"]', main);

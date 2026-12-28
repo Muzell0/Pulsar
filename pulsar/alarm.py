@@ -23,7 +23,8 @@ TICK = 15                # seconds between looks at the clock
 GRACE = 10 * 60          # an alarm missed by up to this long (PC was asleep) still goes off
 START_VOLUME = 0.05
 RISE_STEPS = 24
-DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9}
+DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9, "light": False}
+DAWN = 20               # minutes before the alarm that the wake-up light starts
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -33,6 +34,7 @@ def clean(raw: dict | None) -> dict:
     out = dict(DEFAULT)
     out["on"] = bool(a.get("on"))
     out["time"] = a["time"] if isinstance(a.get("time"), str) and TIME_RE.match(a["time"]) else DEFAULT["time"]
+    out["light"] = bool(a.get("light"))
     days = a.get("days")
     out["days"] = sorted({int(d) for d in days if str(d).isdigit() and 0 <= int(d) <= 6}) if isinstance(days, list) else DEFAULT["days"]
     src = a.get("source")
@@ -91,6 +93,7 @@ class Alarm:
         self._rise: asyncio.Task | None = None
         self.ringing: dt.datetime | None = None        # since when
         self.again_at: dt.datetime | None = None       # snoozed until
+        self.lights = lambda: None                     # people.py: the lights in this home
 
     def load(self) -> dict:
         try:
@@ -136,6 +139,8 @@ class Alarm:
         if self.ringing and rising:
             self.player.set_volume(self.settings["volume"])
         self.ringing = self.again_at = None
+        if lights := self.lights():
+            lights.dawn_over()
         self._tell()
 
     def _hush(self) -> None:
@@ -185,9 +190,25 @@ class Alarm:
                 return  # you paused it: you're up
             self.player.set_volume(START_VOLUME + (target - START_VOLUME) * step / RISE_STEPS)
 
+    async def dawn(self) -> None:
+        """The lights come up over the last twenty minutes before the alarm."""
+        lights, now = self.lights(), self.clock()
+        if not lights or not self.settings["light"]:
+            return
+        nxt = next_time(self.settings, now)
+        left = (nxt - now).total_seconds() / 60 if nxt else None
+        if left is not None and left <= DAWN:
+            await lights.sunrise(1 - left / DAWN)
+        elif self.ringing:
+            await lights.sunrise(1)
+
     async def background(self) -> None:
         while True:
             try:
+                try:
+                    await self.dawn()
+                except Exception as e:
+                    log.info("The wake-up light: %s", e)
                 if due(self.settings, self.clock()):
                     await self.fire()
                 elif self.again_at and self.clock() >= self.again_at:

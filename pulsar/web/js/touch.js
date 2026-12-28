@@ -111,9 +111,14 @@ export function settingsHTML(names) {
     <div class="alarm-grid">${pick("right", "Swipe a song right", s.right, swipes)}${pick("left", "Swipe a song left", s.left, swipes)}
       ${pick("hold", "Hold a song", s.hold, Object.entries(HOLD))}</div>
     <p class="setting-sub">Double-tap the left or right side of the cover to jump ${JUMP} seconds.</p>
-    <label class="switch"><input type="checkbox" data-touch="buzz" ${s.buzz ? "checked" : ""}>Small vibrations when you tap (Android; iPhones don't let web apps do it)</label></section>`;
+    <label class="switch"><input type="checkbox" data-touch="buzz" ${s.buzz ? "checked" : ""}>Small vibrations when you tap (Android; iPhones don't let web apps do it)</label>
+    <label class="switch"><input type="checkbox" data-touch="reach" ${s.reach ? "checked" : ""}>One-hand mode</label>
+    <p class="setting-sub">For phones. Pages start lower, search sits at the bottom, and windows open near your thumb.</p></section>`;
 }
+const reach = () => document.documentElement.toggleAttribute("data-reach", loadTouch().reach);
+if (globalThis.document?.documentElement?.toggleAttribute) reach();
 export const wireSettings = (main) => $$("[data-touch]", main).forEach((x) => x.addEventListener("change", () => {
   saveTouch({ [x.dataset.touch]: x.type === "checkbox" ? x.checked : x.value });
+  reach();
   toast("Saved for this device");
 }));

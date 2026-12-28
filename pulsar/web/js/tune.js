@@ -154,7 +154,7 @@ export function menu(el) {
       { text: s.loop ? "Change the looping section" : "Loop a section", icon: "i-loop", run: loopSection },
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },
-      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), { sep: true },
+      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), flip("speech", "Clear voices in podcasts and books"), { sep: true },
         { text: sound.room ? `Room: ${ROOMS[sound.room].name}` : "Put it in a room", sub: () => Object.entries(ROOMS).map(([k, r]) => ({ text: r.name, checked: sound.room === k, run: () => { saveSound({ room: k }); toast(k ? `${r.name}, on this device` : "No room"); } })) },
         { text: `Balance: ${balanceWords(sound.balance).toLowerCase()}`, run: () => ctx.openSettings("quality", "#sound-block") },
         { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }] }]),
@@ -162,6 +162,9 @@ export function menu(el) {
     { text: s.other_queue ? "Swap to the other queue" : "Put this queue aside", icon: "i-list", run: swapQueues },
     ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
     { text: "Visuals and old players", icon: "i-full", run: ctx.visuals },
+    ctx.calm.ambient(),
+    ...(t.spoken ? [] : [{ text: "Midnight countdown", icon: "i-clock", run: ctx.calm.countdown }]),
+    { text: "Nightstand clock", icon: "i-moon", run: ctx.calm.nightstand },
     { text: "Car mode", icon: "i-car", run: ctx.car },
     { text: "What am I hearing?", icon: "i-info", run: () => hearing(t) },
   ]);

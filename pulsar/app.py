@@ -21,6 +21,7 @@ from .people import People, kept_from_kids
 from .profiles import Profiles
 from .cache import Downloads
 from .calls import Calls
+from .countdown import Countdown
 from .labels import Labels
 from .musicbrainz import MusicBrainz
 from .backup import Backups
@@ -43,6 +44,7 @@ from .push import Push
 from .securelink import FrontDoor, SecureLink
 from .speakers import Speakers
 from .spelling import Spelling
+from .watch import Watch
 from .words import Words
 from .past import Past
 from . import pc
@@ -221,7 +223,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.incoming, app.state.lights)]
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights)]
             if settings.shared:
                 asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
             d = pc.load(settings.data_dir).get("discord") or {}
@@ -230,6 +232,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         await app.state.speakers.close()
         app.state.people.stop()
         app.state.focus.stop(tell=False)
+        app.state.countdown.cancel(tell=False)
+        await asyncio.to_thread(app.state.watch.put_back)
         app.state.discord.set(False, "")
         for task in background:
             task.cancel()
@@ -251,6 +255,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.facts = Facts(app.state.past, app.state.musicbrainz)
     player.resting = lambda t: app.state.rest.has(t)
     app.state.calls = Calls(player._broadcast)
+    app.state.watch = Watch(app.state)
+    app.state.countdown = Countdown(player)
     app.state.party = Party(player, player._broadcast)
     app.state.calls.set(pc.load(settings.data_dir).get("calls"))
     app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)

@@ -20,6 +20,7 @@ from ..models import Track
 from ..sources import local
 from ..sources.soundcloud import SoundCloudError
 from ..sources.youtube import SourceError
+from .settings import _is_local
 
 router = APIRouter(prefix="/api")
 
@@ -447,6 +448,7 @@ class AlarmBody(BaseModel):
     rise_minutes: float | None = Field(default=None, ge=0, le=30)
     by_day: dict[str, str] | None = Field(default=None, max_length=7)  # {"0": "playlist:<id>"}: Monday's own music
     snooze_minutes: int | None = Field(default=None, ge=1, le=60)
+    light: bool | None = None  # the lights come up before it
 
 
 @router.get("/alarm")
@@ -645,7 +647,7 @@ def _say(t: Track, mode: str, has_output: bool) -> str:
 async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60), watch: bool = False):
     player = _state(request).player
     client = client[:64] or uuid.uuid4().hex
-    c = player.watch(client) if watch else player.connect(client, name)
+    c = player.watch(client) if watch else player.connect(client, name, _is_local(request))
 
     async def gen():
         try:

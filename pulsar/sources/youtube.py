@@ -26,6 +26,8 @@ FORMATS = {
     "compat": "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio",
     "best": "bestaudio/best",
 }
+# Data saver: about a third of the data. Apple devices only play AAC, whose small version not every song has.
+SMALL = {"aac": "bestaudio[ext=m4a][abr<=70]/worstaudio[ext=m4a]/" + FORMATS["compat"], "opus": "bestaudio[acodec=opus][abr<=72]/bestaudio[acodec=opus][abr<=55]/worstaudio[abr>=45]/bestaudio"}
 EXPIRY_MARGIN = 10 * 60  # re-resolve 10 minutes before YouTube's own expiry
 DEFAULT_TTL = 5 * 60 * 60
 
@@ -424,14 +426,16 @@ class YouTubeSource:
         )
 
     # ---- streams ---------------------------------------------------------
-    async def resolve(self, track_id: str, force: bool = False) -> ResolvedStream:
+    async def resolve(self, track_id: str, force: bool = False, small: str = "") -> ResolvedStream:
+        """small: "aac" or "opus" for a smaller stream (data saver)."""
+        song, track_id = track_id, f"{track_id}|{small}" if small else track_id
         cached = self._cache.get(track_id)
         if cached and not force and cached.expires_at > time.time():
             return cached
         # Browsers often fire two range requests at once; resolve only once.
         task = self._inflight.get(track_id)
         if task is None:
-            task = asyncio.create_task(asyncio.to_thread(self._resolve_blocking, track_id))
+            task = asyncio.create_task(asyncio.to_thread(self._resolve_blocking, song, *([SMALL[small]] if small else [])))
             self._inflight[track_id] = task
         try:
             stream = await task
@@ -463,14 +467,15 @@ class YouTubeSource:
         asyncio.create_task(_go())
 
     def forget(self, track_id: str) -> None:
-        self._cache.pop(track_id, None)
+        for k in (track_id, f"{track_id}|aac", f"{track_id}|opus"):
+            self._cache.pop(k, None)
 
-    def _resolve_blocking(self, track_id: str) -> ResolvedStream:
+    def _resolve_blocking(self, track_id: str, wanted: str | None = None) -> ResolvedStream:
         import yt_dlp
 
         vid = _yt_id(track_id)
         collect = _Collect()
-        opts = {**ydl_base_options(), "format": self.format, "skip_download": True,
+        opts = {**ydl_base_options(), "format": wanted or self.format, "skip_download": True,
                 "logger": collect, "no_warnings": False}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:

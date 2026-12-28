@@ -6,6 +6,7 @@ files that disappeared are dropped from the index.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from pathlib import Path
 
@@ -70,11 +71,32 @@ def scan(db: Database, music_dirs: list[Path]) -> dict:
                 rows.clear()
 
     db.upsert_local(rows)
-    gone = [p for p in known if p not in seen]
+    keep = set(opened(db))
+    gone = [p for p in known if p not in seen and not (p in keep and Path(p).is_file())]
     db.delete_local_paths(gone)
     report = {"total": db.local_count(), "removed": len(gone), "unreadable": failed}
     log.info("Library scan done: %s", report)
     return report
+
+
+def opened(db: Database) -> list[str]:
+    """Files played with "Open with Pulsar" that aren't in your music folders."""
+    with db.conn() as c:
+        r = c.execute("SELECT value FROM keep_kv WHERE key = 'opened_files'").fetchone()
+    return json.loads(r["value"]) if r else []
+
+
+def open_file(db: Database, path: Path):
+    """One file from anywhere on this PC, ready to play. None when it isn't music."""
+    path = path.resolve()
+    if path.suffix.lower() not in AUDIO_EXTS or not path.is_file():
+        return None
+    row = read_tags(path, path.stat().st_mtime)
+    db.upsert_local([row])
+    with db.conn() as c:
+        c.execute("INSERT OR REPLACE INTO keep_kv (key, value) VALUES ('opened_files', ?)", (json.dumps([*(p for p in opened(db) if p != str(path)), str(path)][-500:]),))
+        r = c.execute("SELECT id FROM local_tracks WHERE path = ?", (str(path),)).fetchone()
+    return db.local_track(r["id"]) if r else None
 
 
 def read_tags(path: Path, mtime: float) -> dict:

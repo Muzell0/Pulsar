@@ -82,6 +82,7 @@ class Lights:
         self._before: dict[str, dict] = {}  # how each light was
         self._palette: tuple[str, list] = ("", [])
         self._failed = 0
+        self._dawn = 0.0  # a wake-up light is on until then
 
     # ---- settings (for this PC) ----
     def _conf(self) -> dict:
@@ -246,6 +247,30 @@ class Lights:
                 raise r
         self._failed = 0
 
+    async def sunrise(self, part: float) -> None:
+        """The wake-up light: from a deep red glimmer (0) to warm daylight (1). Works with "Lights follow the music" off too."""
+        c = self._conf()
+        if c["bridges"] and not self.rooms:
+            await self.read_rooms()
+        lamps = self._lamps(c)
+        if not lamps:
+            return
+        self._dawn = time.time() + 600
+        await self._remember(lamps)
+        part = min(1.0, max(0.0, part))
+        stops = [(255, 60, 10), (255, 130, 40), (255, 190, 110), (255, 225, 180)]
+        i = min(2, int(part * 3))
+        f = part * 3 - i
+        rgb = tuple(round(a + (b - a) * f) for a, b in zip(stops[i], stops[i + 1]))
+        await self.show(lamps, [rgb], 0, max(0.01, part ** 1.6), 14)
+
+    def dawn_over(self, keep: bool = True) -> None:
+        """You're up. keep: the light stays on the way it is now."""
+        if self._dawn:
+            self._dawn = 0.0
+            if keep:
+                self._before = {}
+
     def _next_beat(self, t) -> tuple[float, bool]:
         """(seconds until the next change, on the beat?)."""
         r = sound.row(self.app.db, t.id) if t.source != "podcast" else None
@@ -265,7 +290,9 @@ class Lights:
                 if c["on"] and c["bridges"] and not self.rooms:
                     await self.read_rooms()
                 lamps = self._lamps(c) if c["on"] else []
-                if lamps and p.playing and p.current:
+                if self._dawn > time.time():
+                    pass  # the alarm has them
+                elif lamps and p.playing and p.current:
                     quiet = time.time()
                     palette = await self._colours(p.current)
                     await self._remember(lamps)

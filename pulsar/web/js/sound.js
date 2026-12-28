@@ -22,7 +22,7 @@ const FEED = { light: 0.2, full: 0.4 };
 export function loadSound() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch {}
-  return { night: !!s.night, mono: !!s.mono, voice: !!s.voice, balance: clamp(s.balance), room: ROOMS[s.room] ? s.room : "", feed: FEED[s.feed] ? s.feed : "" };
+  return { night: !!s.night, speech: s.speech !== false, mono: !!s.mono, voice: !!s.voice, balance: clamp(s.balance), room: ROOMS[s.room] ? s.room : "", feed: FEED[s.feed] ? s.feed : "" };
 }
 
 export function saveSound(changes) {
@@ -159,12 +159,28 @@ function makeQuietVoice(ctx) {
   return { input, output };
 }
 
+/** Clear voices, for podcasts and books: no rumble, no mud, the consonants forward, and quiet speakers as loud as loud ones. */
+function makeSpeech(ctx) {
+  const input = ctx.createGain(), output = ctx.createGain(), even = ctx.createDynamicsCompressor();
+  Object.entries({ threshold: -30, knee: 18, ratio: 4, attack: 0.004, release: 0.18 }).forEach(([k, v]) => { even[k].value = v; });
+  output.gain.value = 1.15;
+  const last = [["highpass", 95, 0.7, 0], ["peaking", 280, 0.9, -3], ["peaking", 3000, 0.8, 4.5], ["highshelf", 7500, 0.7, 1.5]].reduce((from, [type, hz, q, gain]) => {
+    const f = ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = hz; f.Q.value = q; f.gain.value = gain;
+    return from.connect(f);
+  }, input);
+  last.connect(even).connect(output);
+  return { input, output };
+}
+
 /** The Web Audio nodes: connect to `input`, and `output` goes on. set(settings) changes them, pitch(semitones) too. */
 export function buildSound(ctx, settings, smooth = 0.12) {
-  const tone = patch(ctx, (k) => makePitch(ctx, Number(k)), smooth), room = patch(ctx, (k) => makeRoom(ctx, k), smooth), voice = patch(ctx, () => makeQuietVoice(ctx), smooth);
+  const tone = patch(ctx, (k) => makePitch(ctx, Number(k)), smooth), room = patch(ctx, (k) => makeRoom(ctx, k), smooth), voice = patch(ctx, () => makeQuietVoice(ctx), smooth), speech = patch(ctx, () => makeSpeech(ctx), smooth);
+  let talking = false, now_ = settings;
   const night = ctx.createDynamicsCompressor(), mix = ctx.createGain(), stereo = ctx.createGain();
   const split = ctx.createChannelSplitter(2), left = ctx.createGain(), right = ctx.createGain(), merge = ctx.createChannelMerger(2);
   for (const n of [mix, stereo]) { n.channelCountMode = "explicit"; n.channelInterpretation = "speakers"; n.channelCount = 2; }
+  speech.output.connect(voice.input);
   voice.output.connect(tone.input);
   tone.output.connect(room.input);
   room.output.connect(night);
@@ -183,6 +199,8 @@ export function buildSound(ctx, settings, smooth = 0.12) {
     return level;
   });
   const set = (s, now = ctx.currentTime) => {
+    now_ = s;
+    speech.set(talking && s.speech ? "on" : "");
     for (const [k, v] of Object.entries(nightSettings(s.night))) night[k].setTargetAtTime(v, now, smooth);
     mix.channelCount = s.mono ? 1 : 2;  // one channel in the middle, which `stereo` puts on both sides again
     const [l, r] = sides(s.balance), feed = FEED[s.feed] ?? 0, room_ = 1 / (1 + feed * 0.7);
@@ -193,5 +211,5 @@ export function buildSound(ctx, settings, smooth = 0.12) {
     voice.set(s.voice ? "on" : "");
   };
   set(settings);
-  return { input: voice.input, output: merge, set, pitch: (n) => tone.set(n ? String(n) : "") };
+  return { input: speech.input, output: merge, set, talk: (on) => { if (on !== talking) { talking = on; speech.set(on && now_.speech ? "on" : ""); } }, pitch: (n) => tone.set(n ? String(n) : "") };
 }

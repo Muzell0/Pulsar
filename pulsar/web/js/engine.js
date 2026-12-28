@@ -150,6 +150,7 @@ export class Engine {
     }
     this.next = upNext(state);
     this.active = isOutput;
+    this.effects?.talk(!!state.current?.spoken);
     if (!isOutput || !state.current) {
       this.wantPlaying = false;
       this.stopFade();
@@ -561,6 +562,7 @@ export class Engine {
       [this.preamp, ...this.filters].reduce((a, b) => (a.connect(b), b));
       this.effects = buildSound(this.ctx, loadSound());
       if (this.pitch) this.effects.pitch(this.pitch);
+      this.effects.talk(!!this.state?.current?.spoken);
       this.filters.at(-1).connect(this.effects.input);
       this.effects.output.connect(this.analyser);
       for (const el of this.players()) {

@@ -12,7 +12,7 @@ export function loadTouch() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch {}
   const side = (v, or) => (SWIPE_CHOICES.includes(v) ? v : or);
-  return { right: side(s.right, "queue"), left: side(s.left, "like"), buzz: s.buzz !== false, hold: s.hold in HOLD ? s.hold : "preview" };
+  return { right: side(s.right, "queue"), left: side(s.left, "like"), buzz: s.buzz !== false, reach: !!s.reach, hold: s.hold in HOLD ? s.hold : "preview" };
 }
 export function saveTouch(changes) {
   const s = { ...loadTouch(), ...changes };

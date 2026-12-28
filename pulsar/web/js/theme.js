@@ -118,6 +118,7 @@ export const OPTIONS = {
   bar: [["", "Attached"], ["float", "Floating"]],
   seek: [["", "Normal"], ["thin", "Thin"], ["thick", "Thick"], ["glow", "Glowing"]],
   lyrics: [["", "Normal"], ["focus", "Focus"], ["center", "Centered"]],
+  heart: [["", "Sparks"], ["float", "Floating hearts"], ["beat", "Heartbeat"], ["flip", "Spin"], ["confetti", "Confetti"], ["none", "Nothing"]],
 };
 // Switches: on or off, and which way they start.
 export const SWITCHES = [
@@ -182,7 +183,9 @@ export const lookNumber = (key, l = look()) => (key === "size" ? Number(l.size) 
 export const lookSwitch = (key, l = look()) => l[key] ?? SWITCHES.find((s) => s[0] === key)[3];
 
 /** How much things may move: "full", "calm" (fades only) or "none". */
+const gaming = () => !!globalThis.document?.documentElement?.hasAttribute?.("data-gaming");  // watch.js: a game fills the screen on this PC
 export function motion(l = look()) {
+  if (gaming()) return "none";
   return l.motion || (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "calm" : "full");
 }
 
@@ -258,10 +261,10 @@ export function resolve(l = look(), preview = null) {
   for (const k of ["hero", "covers", "density", "cards", "bar", "seek", "lyrics"]) if (l[k]) attrs[k] = l[k];
   if (l.art) attrs.art = l.art;
   if (l.hide?.length) attrs.hide = l.hide.join(" ");
-  if (lookSwitch("beat", l)) attrs.beat = "on";
-  if (lookSwitch("drift", l)) attrs.drift = "on";
+  if (lookSwitch("beat", l) && !gaming()) attrs.beat = "on";
+  if (lookSwitch("drift", l) && !gaming()) attrs.drift = "on";
   if (l.contrast ?? !!globalThis.matchMedia?.("(prefers-contrast: more)")?.matches) attrs.contrast = "on";
-  const backdrop = l.backdrop || BACKDROPS[base] || "plain";
+  const backdrop = gaming() ? "plain" : l.backdrop || BACKDROPS[base] || "plain";
   if (backdrop !== "plain") {
     attrs.backdrop = backdrop;
     vars["--glass"] = `${lookNumber("glass", l)}%`;
@@ -269,6 +272,7 @@ export function resolve(l = look(), preview = null) {
   return { base, vars, light, attrs, zoom: size / 100 };
 }
 
+globalThis.addEventListener?.("pulsar:gaming", () => applyTheme());
 const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "contrast", "backdrop"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {

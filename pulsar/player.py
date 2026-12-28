@@ -42,8 +42,9 @@ LOOP_MIN = 1.0             # the shortest section that can loop, in seconds
 
 
 class Client:
-    def __init__(self, client_id: str, name: str):
+    def __init__(self, client_id: str, name: str, local: bool = False):
         self.id = client_id
+        self.local = local  # open on this PC
         self.name = name
         self.connected_at = time.time()
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -255,11 +256,11 @@ class Player:
         c = self.watchers[client_id] = Client(client_id, "")
         return c
 
-    def connect(self, client_id: str, name: str) -> Client:
+    def connect(self, client_id: str, name: str, local: bool = False) -> Client:
         old = self.clients.get(client_id)
         if old:  # same tab reconnecting: tell the old stream to close
             self._send(old, {"type": "replaced"})
-        c = Client(client_id, name)
+        c = Client(client_id, name, local)
         self.clients[client_id] = c
         self._changed()
         return c

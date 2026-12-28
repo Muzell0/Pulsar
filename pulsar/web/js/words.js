@@ -2,6 +2,7 @@
 // and words across a whole screen (wall.html).
 
 import { api, post } from "./api.js";
+import { save as keepLines } from "./lines.js";
 import { $, $$, esc, art, artists, attempt, confirmBox, copyText, openDialog, toast } from "./ui.js";
 import * as store from "./store.js";
 import { readable } from "./tint.js";
@@ -68,12 +69,13 @@ export const translateRow = (done) => {
 };
 
 // ---------- a picture of a few lines ----------
-export function pickLines(t, lines, now = 0) {
+export function pickLines(t, lines, now = 0, times = null) {
+  times = times?.filter((_, i) => lines[i].trim());
   lines = lines.filter((l) => l.trim());
   const on = new Set([Math.max(0, Math.min(now, lines.length - 1))]);
   const d = openDialog("lines-dialog", "lines-dialog");
   d.innerHTML = `<h2>Pick up to 6 lines</h2><div class="pick-lines">${lines.map((l, i) => `<button type="button" data-i="${i}" aria-pressed="${on.has(i)}">${esc(l)}</button>`).join("")}</div>
-    <div class="dialog-actions"><button class="ghost" data-close>Cancel</button><button class="pill" data-make>Make the picture</button></div>`;
+    <div class="dialog-actions"><button class="ghost" data-close>Cancel</button><button class="ghost" data-keep>Keep them</button><button class="pill" data-make>Make a picture</button></div>`;
   d.onclick = async (e) => {
     const b = e.target.closest("[data-i]");
     if (b) {
@@ -86,6 +88,7 @@ export function pickLines(t, lines, now = 0) {
       $$("[data-i]", d).forEach((x) => x.setAttribute("aria-pressed", String(on.has(Number(x.dataset.i)))));
     }
     if (e.target.closest("[data-close]")) d.close();
+    if (e.target.closest("[data-keep]") && on.size) { d.close(); const at = [...on].sort((a, b) => a - b); keepLines(t, at.map((i) => lines[i]), times?.[at[0]] ?? null); }
     if (e.target.closest("[data-make]") && on.size) { d.close(); card(t, [...on].sort((a, b) => a - b).map((i) => lines[i])); }
   };
   d.showModal();

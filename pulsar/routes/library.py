@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from ..cache import DownloadError
 from ..offline import KEY, LIMITS
-from ..importers import ImportError_, fetch_spotify_embed, parse_export, parse_spotify_url
+from ..importers import ImportError_, fetch_spotify_embed, match, parse_export, parse_spotify_url
 from ..models import Track
 from ..platforms import NAMES, PlatformError, parse_deezer, platform_of
 from ..sources.soundcloud import SoundCloudError
@@ -567,6 +567,11 @@ async def import_link(body: LinkIn, request: Request):
         name, songs = await fetch_spotify_embed(st.http, kind, sid)
         if not songs:
             raise HTTPException(404, "That Spotify page has no songs")
+        if kind == "track" and not body.save:  # just to hear it
+            t = await match(st.youtube, songs[0])
+            if not t:
+                raise HTTPException(404, f"{songs[0].title} isn't on YouTube Music")
+            return {"kind": "tracks", "tracks": _decorate(request, [t])}
         job = st.importer.start(name, [(name, songs)], origin="spotify", origin_url=url)
         return {"kind": "job", "job": job.public()}
 

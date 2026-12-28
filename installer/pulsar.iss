@@ -62,6 +62,31 @@ Name: "{userprograms}\Pulsar"; Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\Pulsar"; Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"; Comment: "Pulsar music player"; Tasks: desktopicon
 Name: "{userstartup}\Pulsar"; Filename: "{app}\Pulsar.exe"; Parameters: "--tray"; WorkingDir: "{app}"; Comment: "Pulsar music player"; Tasks: startup
 
+[Registry]
+; "Open with > Pulsar" on music files, and a place in Windows' Default apps. It never takes a file type over by itself.
+Root: HKCU; Subkey: "Software\Classes\Pulsar.Music"; ValueType: string; ValueData: "Music"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Pulsar.Music\DefaultIcon"; ValueType: string; ValueData: "{app}\Pulsar.exe,0"
+Root: HKCU; Subkey: "Software\Classes\Pulsar.Music\shell\open\command"; ValueType: string; ValueData: """{app}\Pulsar.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Pulsar"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Pulsar music player"
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Pulsar"; ValueData: "Software\Pulsar\Capabilities"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.mp3\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".mp3"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.flac\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".flac"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.m4a\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4a"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.aac\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".aac"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.ogg\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ogg"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.opus\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".opus"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.wav\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wav"; ValueData: "Pulsar.Music"
+Root: HKCU; Subkey: "Software\Classes\.m4b\OpenWithProgids"; ValueType: string; ValueName: "Pulsar.Music"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Pulsar\Capabilities\FileAssociations"; ValueType: string; ValueName: ".m4b"; ValueData: "Pulsar.Music"
+
 [Run]
 Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"; Description: "Open Pulsar now"; Flags: postinstall nowait skipifsilent
 ; after a silent update from inside Pulsar, open the new version (unless Pulsar was quitting: /NOLAUNCH)

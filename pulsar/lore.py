@@ -2,7 +2,9 @@
 from, and which albums of an artist you've heard all of."""
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
@@ -274,3 +276,65 @@ def pairs(st, n: int = 40) -> list[dict]:
     """Songs you played enough to compare (the Higher or lower game, the tournament), most played first."""
     counts, known = Counter(p.key for p in st.past.plays()), st.past.songs()
     return [{**known[k], "plays": c} for k, c in counts.most_common() if k in known and not known[k].get("spoken")][:n]
+
+
+# ---- lines you love ----
+def lines(st) -> list[dict]:
+    return st.past.get("lines", [])
+
+
+def line_of_the_day(st, today: date | None = None) -> dict | None:
+    """The same one all day, and every one gets its turn."""
+    all_ = lines(st)
+    return all_[(today or date.today()).toordinal() % len(all_)] if all_ else None
+
+
+# ---- the words an artist sings most ----
+COMMON = set("""the and you that for with this your but not are was all have what when they them then there their can will just like get got its it's from out our
+one she he her him his had has who how why where were been would could should too now see say said let know come came want wanna gonna gotta make made take more than some about into over down back
+only never ever way don't can't won't ain't isn't didn't doesn't wasn't couldn't wouldn't i'm i'll i've i'd you're you'll you've you'd we're we'll we've they're he's she's that's there's what's let's here's
+cause 'cause because cuz yeah yea yes ooh oooh ohh woah whoa hey huh uhh ahh nah mmm hmm lala nana doo ayy aye right still even through again here much many very any every our ours mine yours also did does doing going
+que los las una por con para del como más pero mis sin esta este eso soy eres estoy cuando porque todo nada solo muy yo tú te la el en de no me mi se lo le les nos sus tus der die das und ich nicht ist ein eine mit auf les des pas une est dans pour""".split())
+_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+
+
+def count_words(songs: list[tuple[dict, str]], most: int = 60) -> list[dict]:
+    """songs: (song, its lyrics). A word counts at most eight times a song, so one chorus can't win alone."""
+    total, where = Counter(), defaultdict(list)
+    for t, text in songs:
+        names = set(_WORD.findall(" ".join(t.get("artists") or []).lower()))
+        here = Counter(w for x in _WORD.findall(text.lower()) if len(w := x.replace("’", "'")) > 2 and w not in COMMON and w not in names)
+        for w, n in here.items():
+            total[w] += min(n, 8)
+            where[w].append((n, t))
+    rows = [(w, n) for w, n in total.items() if n > 2 and (len(where[w]) > 1 or len(songs) < 4)]
+    rows.sort(key=lambda x: (-x[1] * len(where[x[0]]) ** 0.5, x[0]))
+    return [{"word": w, "times": sum(n for n, _ in where[w]), "songs": [{**t, "times": n} for n, t in sorted(where[w], key=lambda x: -x[0])[:40]]} for w, _ in rows[:most]]
+
+
+async def artist_words(st, name: str, channel_id: str | None = None) -> dict:
+    from .lyrics import LyricsUnavailable
+    from .models import Track
+    want = _fold(name)
+    songs = {song_key(t): t for t in (await asyncio.to_thread(st.words.songs)).values() if any(_fold(a) == want for a in t.get("artists") or [])}
+    if channel_id:
+        try:
+            songs = {**{song_key(t): t for t in (await st.youtube.artist(channel_id))["songs"]}, **songs}
+        except Exception:
+            pass
+    gate, failed = asyncio.Semaphore(4), 0
+
+    async def one(t):
+        nonlocal failed
+        async with gate:
+            if failed > 3:
+                return None
+            try:
+                r = await st.lyrics.get(Track(**{k: v for k, v in t.items() if k in Track.model_fields}))
+            except LyricsUnavailable:
+                failed += 1
+                return None
+        text = "\n".join(x["text"] for x in r.get("lines") or []) or r.get("plain") or ""
+        return (t, text) if text.strip() else None
+    got = [x for x in await asyncio.gather(*(one(t) for t in list(songs.values())[:80])) if x]
+    return {"name": name, "songs": len(got), "words": await asyncio.to_thread(count_words, got)}

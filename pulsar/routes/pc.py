@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -11,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .. import calls, hotkeys, pc, say
+from ..sources import local
 from ..sources.youtube import SourceError
 from .library import _st
 from .settings import _is_local
@@ -266,6 +269,49 @@ def quit_pulsar(request: Request):
         raise HTTPException(409, "This Pulsar was started in a terminal. Stop it there.")
     threading.Timer(.3, _st(request).quit).start()
     return {"ok": True}
+
+
+class OpenIn(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=200)
+
+
+_opened = [0.0]
+
+
+@router.post("/pc/open")
+async def open_files(body: OpenIn, request: Request):
+    """Music opened from a folder with "Open with Pulsar". Windows starts Pulsar once for every file you
+    picked, so files that come right after each other play one after another."""
+    _only_here(request)
+    st = _st(request)
+    got = await asyncio.to_thread(lambda: [t for p in body.paths if (t := local.open_file(st.db, Path(p)))])
+    if got:
+        if time.monotonic() - _opened[0] < 3 and st.player.current:
+            st.player.add(got)
+        else:
+            st.player.play(got, start=0, shuffle=False)
+        _opened[0] = time.monotonic()
+    if st.desktop:
+        st.desktop.show()
+    return {"shown": bool(st.desktop), "songs": len(got)}
+
+
+class WatchIn(BaseModel):
+    games: bool | None = None
+    away: bool | None = None
+    copied: bool | None = None
+    paper: bool | None = None
+
+
+@router.get("/pc/watch")
+def watch(request: Request):
+    return {**_st(request).watch.status(), "editable": _is_local(request)}
+
+
+@router.put("/pc/watch")
+async def set_watch(body: WatchIn, request: Request):
+    _only_here(request)
+    return {**await _st(request).watch.set(body.model_dump(exclude_none=True)), "editable": True}
 
 
 @router.post("/pc/show")

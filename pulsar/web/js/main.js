@@ -57,6 +57,9 @@ import * as trace from "./trace.js";
 import * as debug from "./debug.js";
 import * as sift from "./sift.js";
 import * as lore from "./lore.js";
+import * as calm from "./calm.js";
+import * as ambient from "./ambient.js";
+import * as watch from "./watch.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -559,6 +562,10 @@ connect.init({
 });
 
 mood.init({ play });
+command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", () => ambient.open()], ["sleep sounds", "They fade away while you fall asleep", () => ambient.open({ sleep: true })],
+  ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
+calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
+watch.init({ play, openLink: views.openLink });
 stage.init(() => {
   const t = state?.current, pos = currentPosition(), dur = t?.duration || 1, peaks = t && wave.peaksOf(t.id);
   return {
@@ -585,6 +592,7 @@ addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[da
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
 tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
+  calm: { ambient: ambient.row, countdown: () => calm.countdownDialog(), nightstand: calm.nightstand },
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
@@ -639,6 +647,9 @@ function sleepMenu(el) {
     { sep: true },
     pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
     { text: "Kitchen timer", icon: "i-clock", run: sift.timer },
+    { text: "Sleep sounds", icon: "i-volume", run: () => ambient.open({ sleep: true }) },
+    { text: "Nightstand clock", icon: "i-moon", run: calm.nightstand },
+    { text: "Breathing", icon: "i-heart", run: () => (location.hash = "#/breathe") },
     ...(sl ? [{ text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
   ]);
 }
@@ -811,6 +822,7 @@ function render(prev) {
   renderQueue();
   stage.draw(s);
   car.draw(s);
+  ambient.follow(!!s?.playing);
   followLyrics();
 }
 
@@ -960,6 +972,10 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
+  } else if (["gaming", "back", "copied"].includes(msg.type)) {
+    watch.onEvent(msg);
+  } else if (msg.type === "countdown") {
+    calm.onCountdown(msg);
   } else if (["health", "alarm", "focus"].includes(msg.type)) {
     pc.onEvent(msg);
     if (msg.type === "call") speakers.onCall(msg);

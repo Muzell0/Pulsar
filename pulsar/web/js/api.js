@@ -95,10 +95,18 @@ export async function api(path, { method = "GET", body, form } = {}) {
 
 export const post = (path, body) => api(path, { method: "POST", body });
 
+// Data saver: smaller audio from YouTube, always or only away from home. Each device decides for itself.
+const SAVER = "pulsar.saver";
+export const saver = () => { try { return localStorage.getItem(SAVER) || ""; } catch { return ""; } };
+export const setSaver = (v) => { try { localStorage.setItem(SAVER, v); } catch { /* private window */ } };
+/** Mobile data, or Pulsar's secure address from outside: not at home. */
+export const away = () => navigator.connection?.type === "cellular" || /\.ts\.net$|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(location.hostname);
+const SMALL = /iP(hone|ad|od)|Macintosh(?!.*Chrome)/.test(globalThis.navigator?.userAgent ?? "") ? "aac" : "opus";  // Safari can't play the other one
+
 export function streamUrl(trackId, { whole = false } = {}) {
   // whole: the complete file (seekable), even if it means waiting for the download to finish
   const t = getToken();
-  const q = [t ? `token=${encodeURIComponent(t)}` : "", whole ? "whole=1" : ""].filter(Boolean).join("&");
+  const q = [t ? `token=${encodeURIComponent(t)}` : "", whole ? "whole=1" : "", saver() === "always" || (saver() && away()) ? `small=${SMALL}` : ""].filter(Boolean).join("&");
   return `/api/stream/${encodeURIComponent(trackId)}` + (q ? `?${q}` : "");
 }
 

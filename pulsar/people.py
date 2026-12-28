@@ -82,6 +82,7 @@ class People:
         me.importer = Importer(db, st.youtube)
         me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir), settings=st.settings)
         me.alarm = Alarm(folder, st.player, db)
+        me.alarm.lights = lambda: getattr(st, "lights", None) if pid == self.profiles.active_id else None
         me.offline = Offline(db, st.downloads, lambda: st.settings.audio_quality, self._prefs.get("offline"), self._save_prefs,
                              lambda: st.player.current.id if st.player.current else None)
         if pid != OWNER:

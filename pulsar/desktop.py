@@ -206,7 +206,13 @@ def main() -> None:
         return _in_browser(settings, local)
     import webview  # pywebview
     _let_it_play()
-    page = jumplist.page_from(sys.argv)
+    page, files = jumplist.page_from(sys.argv), jumplist.files_from(sys.argv)
+    if files and not _port_free(settings.host, settings.port):  # a song was opened from its folder while Pulsar is open
+        try:
+            if httpx.post(f"{local}/api/pc/open", json={"paths": files}, timeout=15).json().get("shown"):
+                return
+        except Exception as e:
+            log.info("Couldn't reach the open Pulsar: %s", e)
     if page and not _port_free(settings.host, settings.port):  # a playlist picked from the taskbar while Pulsar is open
         try:
             if httpx.post(f"{local}/api/pc/show", json={"page": page, "play": True}, timeout=5).json().get("shown"):
@@ -263,7 +269,7 @@ def main() -> None:
 
     if app is not None:
         app.state.desktop = desk = Desk(webview, window, local, settings, app)
-        window.events.shown += lambda: desk.ready(page)
+        window.events.shown += lambda: desk.ready(page, files)
     tray = _start_tray(window, local, quitting, settings.data_dir, on_quit=lambda: app and app.state.desktop.close_all())
     _start_taskbar(window, local, quitting, settings.data_dir, app)
 
@@ -329,13 +335,21 @@ class Desk:
         self._listed = None
         self._started = False
 
-    def ready(self, page: str | None) -> None:
+    def ready(self, page: str | None, files: list[str] = ()) -> None:
         if self._started:
             return
         self._started = True
         self.hotkeys.set(pc.load(self.data_dir).get("hotkeys") or {})
         if page:
             httpx.post(f"{self.local}/api/pc/show", json={"page": page, "play": True}, timeout=10)
+        if files:
+            def play():
+                for _ in range(40):  # once the page is there to play it
+                    if self.app.state.player.clients:
+                        break
+                    time.sleep(.25)
+                httpx.post(f"{self.local}/api/pc/open", json={"paths": list(files)}, timeout=20)
+            threading.Thread(target=play, name="pulsar-open", daemon=True).start()
         threading.Thread(target=self._keep_list, name="pulsar-jumplist", daemon=True).start()
 
     def _keep_list(self) -> None:

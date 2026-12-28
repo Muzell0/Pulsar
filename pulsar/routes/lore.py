@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import time
+import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -86,3 +88,62 @@ def tick(album_id: str, body: TickIn, request: Request):
 @router.get("/favorites")
 def favorites(request: Request, n: int = 64):
     return {"tracks": _decorate(request, lore.pairs(_st(request), max(4, min(n, 400))))}
+
+
+# ---- lines you love ----
+class LineIn(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    track: Track
+    at: float | None = Field(default=None, ge=0, le=86400)
+
+
+@router.get("/lines")
+def lines(request: Request):
+    st = _st(request)
+    return {"lines": lore.lines(st), "today": lore.line_of_the_day(st)}
+
+
+@router.post("/lines")
+def add_line(body: LineIn, request: Request):
+    past = _st(request).past
+    row = {"id": uuid.uuid4().hex[:12], "text": body.text.strip(), "track": body.track.model_dump(), "at": body.at, "saved": time.time()}
+    past.put("lines", [row, *(x for x in past.get("lines", []) if (x["text"], x["track"]["id"]) != (row["text"], body.track.id))][:1000])
+    return row
+
+
+@router.delete("/lines/{lid}")
+def drop_line(lid: str, request: Request):
+    past = _st(request).past
+    was = past.get("lines", [])
+    past.put("lines", [x for x in was if x["id"] != lid])
+    return {"undo": _st(request).undo.add(lambda: past.put("lines", was))}
+
+
+@router.get("/artist-words")
+async def artist_words(name: str, request: Request, id: str | None = None):
+    return await lore.artist_words(_st(request), name[:200], id)
+
+
+# ---- the midnight countdown ----
+class CountdownIn(BaseModel):
+    track: Track
+    moment: float = Field(ge=0, le=7200)
+    at: float
+
+
+@router.get("/countdown")
+def countdown(request: Request):
+    return {"countdown": _st(request).countdown.status()}
+
+
+@router.put("/countdown")
+async def set_countdown(body: CountdownIn, request: Request):
+    if not time.time() + 5 < body.at < time.time() + 8 * 86400:
+        raise HTTPException(400, "Pick a time later than now, up to a week away")
+    return {"countdown": _st(request).countdown.set(body.track, body.moment, body.at)}
+
+
+@router.delete("/countdown")
+async def stop_countdown(request: Request):
+    _st(request).countdown.cancel()
+    return {"countdown": None}

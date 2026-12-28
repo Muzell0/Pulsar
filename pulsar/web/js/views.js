@@ -25,6 +25,10 @@ import * as debug from "./debug.js";
 import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
+import * as lines from "./lines.js";
+import * as calm from "./calm.js";
+import * as watch from "./watch.js";
+import * as home from "./home.js";
 import * as checkup from "./checkup.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
@@ -77,6 +81,7 @@ export function init(context) {
   tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   lore.init({ ctx });
+  lines.init({ ctx });
   games.init(ctx);
   story.init({ ctx });
   people.init(ctx);
@@ -497,6 +502,7 @@ const PAGES = {
       <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${recentCards.length ? assist.cardHTML() : ""}
       <section id="goals"></section>
+      <section id="line"></section>
       <section id="today"></section>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
@@ -520,7 +526,11 @@ const PAGES = {
     };
     sift.today($("#today", main), alive);
     lore.drawGoals($("#goals", main), alive);
+    lines.drawLine($("#line", main), alive);
     lore.news();
+    $(".page", main).insertAdjacentHTML("beforeend", `<p class="home-arrange"><button class="ghost small" data-arrange><svg aria-hidden="true"><use href="#i-list"/></svg>Arrange Home</button></p>`);
+    $("[data-arrange]", main).onclick = () => home.dialog(main);
+    home.arrange(main);
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => drop("#made-for-you", "Made for you", mixes)).catch(() => {});
@@ -969,7 +979,7 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
@@ -999,6 +1009,9 @@ const PAGES = {
   picks: (main, arg, alive) => sift.picks(main, arg, alive),
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
+  lines: lines.page,
+  "artist-words": lines.words,
+  breathe: (main) => calm.breathe(main),
   trophies: (main, _, alive) => lore.trophies(main, _, alive),
   world: (main, _, alive) => lore.world(main, _, alive),
   discography: (main, id, alive) => lore.discography(main, id, alive),
@@ -1243,6 +1256,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="discord-block" hidden><h2>Discord</h2><div id="discord-body"></div></section>
     <section class="block" id="calls-block" hidden><h2>Quiet for calls</h2><div id="calls-body"></div></section>
     <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
+    ${watch.settingsHTML()}
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1355,6 +1369,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   touch.wireSettings(main);
   wireEq(main);
   tune.wireSound(main);
+  watch.wireSettings(main);
   $("#tune-radio", main)?.addEventListener("click", mood.tuneRadio);
   renderAlarm(alive);
   around.wireSettings(main, st, alive);
@@ -1492,9 +1507,11 @@ async function renderAlarm(alive) {
       <div class="alarm-grid">${DAY_NAMES.map((d, i) => `<label>${d} <select data-by="${i}"><option value="">The same</option><option value="liked"${a.by_day[i] === "liked" ? " selected" : ""}>Liked Songs</option>
         ${lists.map((p) => `<option value="playlist:${esc(p.id)}"${a.by_day[i] === `playlist:${p.id}` ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>`).join("")}</div></details>
     <label class="alarm-snooze">Snooze for <select id="alarm-snooze">${[5, 9, 10, 15, 20, 30].map((m) => `<option value="${m}"${a.snooze_minutes === m ? " selected" : ""}>${m} minutes</option>`).join("")}</select></label>
+    <label class="switch"><input type="checkbox" id="alarm-light" ${a.light ? "checked" : ""}>Wake-up light</label>
+    <p class="setting-sub">Your Philips Hue lights go from a dim red to daylight over the 20 minutes before the alarm. Connect them under Apps and devices.</p>
     <p class="setting-sub">While it's going off, every device shows Snooze and I'm up.</p>
     <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
-    <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button></div>`;
+    <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button><button class="ghost small" id="alarm-stand">Nightstand clock</button></div>`;
   const save = async (changes, msg) => {
     const r = await attempt(() => api("/api/alarm", { method: "PUT", body: changes }));
     if (!r) return;
@@ -1514,6 +1531,8 @@ async function renderAlarm(alive) {
     save({ days: days.sort() });
   }));
   $$("[data-by]", body).forEach((s) => s.addEventListener("change", () => save({ by_day: Object.fromEntries($$("[data-by]", body).filter((x) => x.value).map((x) => [x.dataset.by, x.value])) })));
+  $("#alarm-light").addEventListener("change", (e) => save({ light: e.target.checked }, e.target.checked ? "Your lights come up before the alarm" : "Wake-up light off"));
+  $("#alarm-stand").addEventListener("click", calm.nightstand);
   $("#alarm-snooze").addEventListener("change", (e) => save({ snooze_minutes: Number(e.target.value) }));
   $("#alarm-try").addEventListener("click", async () => {
     if (await attempt(() => post("/api/alarm/try"))) toast("This is what your alarm sounds like. Pause when you've heard enough.");
@@ -1776,7 +1795,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     ...(said.length ? [
       { text: "Fill a screen with them", icon: "i-full", run: words.wall },
       ...(matchMedia("(pointer: coarse)").matches ? [] : [{ text: "Float them", icon: "i-desktop", sub: floatRows }]),
-      { text: "Make a lyrics card", icon: "i-image", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now"))) },
+      { text: "Pick lines to keep or share", icon: "i-heart", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now")), data.lines?.map((l) => l.t)) },
       { text: "Copy the lyrics", icon: "i-link", run: () => words.copyLines(said) },
       ...(data.lines?.length ? [{ text: karaoke.on() ? "Karaoke is on" : "Karaoke", icon: "i-mic", sub: () => [{ text: "Light up each word", checked: karaoke.on(), run: () => { karaoke.set(!karaoke.on()); ctx.go(); } }, karaoke.voiceRow()] }] : []),
       words.translateRow(() => ctx.go()),
@@ -2099,9 +2118,9 @@ async function suggestFor(main, id, list, alive) {
 }
 
 // ---------- links & imports ----------
-export async function openLink(url) {
+export async function openLink(url, save = true) {
   toast("Opening link…");
-  const r = await attempt(() => post("/api/import/link", { url }));
+  const r = await attempt(() => post("/api/import/link", { url, save }));
   if (!r) return;
   if (r.kind === "tracks") {
     store.absorb(r.tracks);
