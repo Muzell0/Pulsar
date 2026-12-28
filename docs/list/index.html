@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="strict-origin-when-cross-origin">
+<title>A playlist from Pulsar</title>
+<!-- One playlist for someone without Pulsar. The songs are packed in the link after the #, which never reaches a server. The copy in docs/list is the one online. -->
+<style>
+:root { color-scheme: dark; } * { box-sizing: border-box; } body { margin: 0; min-height: 100vh; background: #0d0d12; color: #fff; font: 16px/1.45 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 40px 20px 60px; } h1 { margin: 22px 0 4px; font-size: clamp(30px, 8vw, 54px); line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; } p { margin: 0; color: #b4b4c0; }
+#wall { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-radius: 14px; overflow: hidden; } #wall img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+#player { margin-top: 22px; } #player iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; background: #000; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 14px; } .acts > * { padding: 12px 22px; border: 0; border-radius: 99px; background: #1ed760; color: #000; font: 600 16px/1.2 inherit; font-family: inherit; text-decoration: none; cursor: pointer; } .acts a { background: #26262f; color: #fff; }
+ol { margin: 0; padding: 0; list-style: none; } li button { width: 100%; display: flex; align-items: center; gap: 14px; padding: 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } li button:hover, li button[aria-current] { background: #ffffff14; } li button:focus-visible, .acts :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+li img { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; flex: none; } li span { flex: 1; min-width: 0; } li span * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } li small, li time { color: #a4a4b2; font-size: 14px; } li time { font-variant-numeric: tabular-nums; }
+footer { margin-top: 40px; font-size: 14px; color: #8b8b98; }
+</style>
+</head>
+<body><main><div id="wall"></div><h1 id="name">Nothing here</h1><p id="about">This link has no playlist in it. Ask for a new one.</p><div class="acts" hidden><button id="play">Play</button><a id="yt" target="_blank" rel="noopener">Open on YouTube</a></div><div id="player"></div><ol id="songs"></ol><footer>Made with Pulsar. The songs play from YouTube.</footer></main>
+<!--songs-->
+<script>
+(async () => {
+  const code = window.PACKED || location.hash.slice(1);
+  if (!code) return;
+  let name, rows;
+  try {
+    const bytes = Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    [name, rows] = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text());
+    rows = rows.filter((r) => /^[\w-]{11}$/.test(r[0])).slice(0, 200);
+  } catch { return; }
+  if (!rows.length) return;
+  const $ = (id) => document.getElementById(id), img = (id) => { const i = new Image(); i.loading = "lazy"; i.alt = ""; i.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; return i; };
+  const minutes = Math.round(rows.reduce((s, r) => s + (Number(r[3]) || 0), 0) / 60);
+  document.title = $("name").textContent = String(name);
+  $("about").textContent = `${rows.length} ${rows.length === 1 ? "song" : "songs"}${minutes ? `, ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} hr ${minutes % 60} min`}` : ""}`;
+  document.querySelector(".acts").hidden = false;
+  $("wall").append(...rows.slice(0, rows.length >= 8 ? 8 : rows.length >= 4 ? 4 : 0).map((r) => img(r[0])));
+  $("yt").href = `https://www.youtube.com/watch_videos?video_ids=${rows.slice(0, 50).map((r) => r[0]).join(",")}`;
+  const file = location.protocol === "file:", buttons = [];  // YouTube's player doesn't run inside a file on your disk
+  const play = (i) => {
+    if (file) return void open(`https://www.youtube.com/watch?v=${rows[i][0]}`, "_blank", "noopener");
+    const f = document.createElement("iframe"), next = rows.slice(i + 1, i + 60).map((r) => r[0]).join(",");
+    f.allow = "autoplay; encrypted-media; picture-in-picture"; f.allowFullscreen = true; f.title = String(rows[i][1]);
+    f.src = `https://www.youtube-nocookie.com/embed/${rows[i][0]}?autoplay=1&playlist=${next}`;
+    $("player").replaceChildren(f);
+    buttons.forEach((b, j) => (j === i ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current")));
+    f.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  if (file) $("play").remove(); else $("play").onclick = () => play(0);
+  rows.forEach((r, i) => {
+    const b = document.createElement("button"), s = document.createElement("span"), t = document.createElement("b"), a = document.createElement("small"), li = document.createElement("li"), d = document.createElement("time");
+    t.textContent = r[1]; a.textContent = r[2]; s.append(t, a);
+    d.textContent = r[3] ? `${Math.floor(r[3] / 60)}:${String(r[3] % 60).padStart(2, "0")}` : "";
+    b.append(img(r[0]), s, d); b.onclick = () => play(i); buttons.push(b); li.append(b); $("songs").append(li);
+  });
+})();
+</script>
+</body>
+</html>

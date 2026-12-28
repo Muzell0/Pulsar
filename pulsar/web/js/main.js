@@ -63,6 +63,7 @@ import * as shape from "./shape.js";
 import * as scout from "./scout.js";
 import * as quiz from "./quiz.js";
 import * as records from "./records.js";
+import * as clip from "./clip.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import { menu as designMenu } from "./designs.js";
@@ -175,6 +176,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
     ] }, ...spoken.bookRow(t)]),
     ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
+    ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => clip.open(t, state?.current?.id === t.id ? currentPosition() : 0) }] : []),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];

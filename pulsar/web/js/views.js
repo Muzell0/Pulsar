@@ -26,6 +26,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as gifts from "./gifts.js";
 import * as charts from "./charts.js";
 import * as records from "./records.js";
 import * as scout from "./scout.js";
@@ -924,6 +925,7 @@ const PAGES = {
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         ...together.menuRows(p),
+        { text: "Link anyone can open", icon: "i-link", run: () => gifts.linkFor(p.name, p.tracks) },
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
           if (!await confirmBox(`Delete ${p.name}?`, (p.shared ? (p.shared.mine ? "Sharing it ends, and everyone keeps their copy. " : "You leave it, and everyone else keeps it. ") : "") + (offline.isOn(`playlist:${id}`) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded."))) return;
@@ -942,10 +944,10 @@ const PAGES = {
     store.absorb(a.tracks);
     const by = a.artist_id ? `<a href="#/artist/${esc(a.artist_id)}"><b>${esc(a.artists.join(", "))}</b></a>` : `<b>${esc(a.artists.join(", "))}</b>`;
     main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
-      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button></div>`) + `<div id="list"></div>`;
+      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button><button class="ghost" data-act="give">Give to a friend</button></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
     records.mark($("[data-own]", main), a);
-    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a) });
+    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a), give: (b) => gifts.giveMenu(b, a, id) });
   },
 
   async ytplaylist(main, id, alive) {
@@ -1032,6 +1034,11 @@ const PAGES = {
   river: (main, _, alive) => charts.river(main, _, alive),
   yearbook: (main, arg, alive) => charts.yearbook(main, arg, alive),
   ask: (main, arg, alive) => charts.ask(main, arg, alive),
+  tapes: (main, _, alive) => gifts.tapes(main, alive, (fn) => { pageCleanup = fn; }),
+  tape: (main, arg, alive) => gifts.tape(main, arg, alive),
+  mixtape: (main, arg, alive) => gifts.makeTape(main, arg, alive),
+  swap: (main, arg, alive) => gifts.swap(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  battle: (main, arg, alive) => gifts.battle(main, arg, alive, (fn) => { pageCleanup = fn; }),
   records: (main, _, alive) => records.page(main, _, alive, (fn) => { pageCleanup = fn; }),
   cd: (main, _, alive) => records.cd(main, _, alive, (fn) => { pageCleanup = fn; }),
   festival: (main, id, alive) => scout.festival(main, id, alive),

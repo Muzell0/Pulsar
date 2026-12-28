@@ -572,8 +572,8 @@ class Circles:
         self.f.tell({"type": "friends"})
 
 
-def extras(react: bool, start: float | None) -> dict:
-    return {**({"react": True} if react else {}), **({"start": round(start, 1)} if start else {})}
+def extras(react: bool, start: float | None, voice: float | None = None) -> dict:
+    return {**({"voice": round(voice, 1)} if voice else {}), **({"react": True} if react else {}), **({"start": round(start, 1)} if start else {})}
 
 
 def said(text: str, track: dict | None, extra: dict) -> str:

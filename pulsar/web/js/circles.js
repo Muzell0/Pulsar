@@ -59,6 +59,7 @@ export function groupMenu(anchor, g) {
       ...(rest.length ? [{ text: "Add people", icon: "i-plus", run: async () => { const p = await pickPeople({ title: `Add to ${g.name}`, ok: "Add", from: rest }); if (p?.ids.length) patch({ add: p.ids }); } }] : []),
       ...(others.length ? [{ text: "Take someone out", icon: "i-x", sub: () => others.map((m) => ({ text: m.name, run: () => patch({ remove: [m.id] }) })) }] : []),
     ] : []),
+    { text: "Playlist battle", icon: "i-star", run: () => (location.hash = `#/battle/${g.id}`) },
     { sep: true },
     { text: g.mine ? "End this group" : "Leave this group", icon: "i-trash", run: async () => {
       if (!await confirmBox(g.mine ? `End ${g.name}?` : `Leave ${g.name}?`, `${g.mine ? "It ends for everyone in it, and its" : "Its"} messages are deleted from this PC.`, g.mine ? "End it" : "Leave")) return;
