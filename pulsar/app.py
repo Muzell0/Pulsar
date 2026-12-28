@@ -50,6 +50,7 @@ from .past import Past
 from . import pc
 from .places import Places
 from .scrobble import Scrobbler
+from .disc import Rip
 from .scout import Coming
 from .shape import Fixes, Sections
 from .setlists import Setlists
@@ -63,7 +64,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, shape as shape_routes, scout as scout_routes, flow as flow_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, shape as shape_routes, scout as scout_routes, quiz as quiz_routes, flow as flow_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin, trace as tracing
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -108,6 +109,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         trace.note("player", "A song started", song=t.id, source=t.source, speaker=(player.snapshot(False)["output"] or {}).get("name"), private=player.private or None)
         if t.spoken:  # podcasts and audiobooks aren't music: not in your history, stats or what friends see
             return
+        app.state.party.heard(t)
         if not player.private:
             app.state.db.add_history(t, player.played_from(t))
             app.state.places.started()
@@ -305,6 +307,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.whisper = WhisperMaker(db, downloads, settings)
     app.state.lyrics.whisper = app.state.whisper
     app.state.player = player
+    app.state.rip = Rip()
     app.state.coming = Coming(app.state)
     app.state.fixes, app.state.sections = Fixes(app.state.past, player), Sections(app.state.past)
     app.state.people = People(app.state, Profiles(settings.data_dir), db, prefs, lambda changes: save_prefs(settings.data_dir, changes))
@@ -363,6 +366,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(flow_routes.router)
     app.include_router(shape_routes.router)
     app.include_router(scout_routes.router)
+    app.include_router(quiz_routes.router)
     app.include_router(sound_routes.router)  # first: api.py ends with a catch-all for /player/…
     app.include_router(api.router)
     app.include_router(library.router)

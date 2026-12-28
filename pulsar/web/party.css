@@ -42,3 +42,7 @@ img, .blank { flex: none; object-fit: cover; background: rgba(255, 255, 255, .1)
 #say { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); translate: -50% 20px; padding: 13px 20px; border-radius: 12px; background: #fff; color: #111; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity .2s, translate .3s cubic-bezier(.2, .9, .3, 1.2); }
 #say.on { opacity: 1; translate: -50% 0; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.bingo #room > :not(#card) { display: none; } #card h1 { margin: 8px 0 4px; } #card p { margin: 0 0 14px; opacity: .75; }
+#card .grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; } #card button { aspect-ratio: 1; min-width: 0; padding: 5px; border: 0; border-radius: 10px; background: #ffffff14; color: #fff; display: grid; align-content: center; gap: 2px; overflow: hidden; text-align: center; font: inherit; transition: background .2s, scale .2s; }
+#card button:active { scale: .95; } #card button[aria-pressed="true"] { background: #1ed760; color: #08130c; } #card b { font-size: clamp(10px, calc(15vw / var(--n)), 16px); line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } #card small { font-size: clamp(9px, calc(11vw / var(--n)), 12px); opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

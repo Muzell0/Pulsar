@@ -26,7 +26,7 @@ const PAGES = { tournament, higher, blur };
 export const more = (key, fn) => { PAGES[key] = fn; };
 export async function page(main, arg, alive, cleanup) {
   if (PAGES[arg]) return PAGES[arg](main, alive, cleanup);
-  main.innerHTML = `<div class="page look"><h1 class="page-title">Games</h1><p class="lede">All of them use your own music.</p>
+  main.innerHTML = `<div class="page look"><h1 class="page-title">Games</h1><p class="lede">Most of them use your own music.</p>
     <div class="game-doors">${GAMES.map(([to, icon, name, says]) => `<a href="#/${to}"><svg aria-hidden="true"><use href="#${icon}"/></svg><b>${name}</b><small>${says}</small></a>`).join("")}</div></div>`;
 }
 const enough = async (main, title, n, alive) => {

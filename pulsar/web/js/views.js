@@ -26,6 +26,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as records from "./records.js";
 import * as scout from "./scout.js";
 import * as shape from "./shape.js";
 import * as waysToPlay from "./flow.js";
@@ -86,6 +87,7 @@ export function init(context) {
   lore.init({ ctx });
   lines.init({ ctx });
   waysToPlay.init({ TrackList });
+  records.init({ play: ctx.play });
   scout.init({ TrackList, play: ctx.play });
   shape.init({ TrackList, play: ctx.play, go: () => ctx.go() });
   games.init(ctx);
@@ -938,8 +940,9 @@ const PAGES = {
     store.absorb(a.tracks);
     const by = a.artist_id ? `<a href="#/artist/${esc(a.artist_id)}"><b>${esc(a.artists.join(", "))}</b></a>` : `<b>${esc(a.artists.join(", "))}</b>`;
     main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
-      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button></div>`) + `<div id="list"></div>`;
+      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
+    records.mark($("[data-own]", main), a);
     wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a) });
   },
 
@@ -1022,6 +1025,8 @@ const PAGES = {
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
   lines: lines.page,
+  records: (main, _, alive) => records.page(main, _, alive, (fn) => { pageCleanup = fn; }),
+  cd: (main, _, alive) => records.cd(main, _, alive, (fn) => { pageCleanup = fn; }),
   festival: (main, id, alive) => scout.festival(main, id, alive),
   picture: (main) => scout.picture(main),
   globe: (main, _, alive) => scout.globe(main, _, alive, (fn) => { pageCleanup = fn; }),

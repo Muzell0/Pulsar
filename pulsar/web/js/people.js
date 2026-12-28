@@ -360,6 +360,9 @@ async function chatList(main, alive) {
   if (alive()) draw();
 }
 
+/** Friends and groups a message can go to. */
+export const friendsToWrite = () => [...friends.friends.filter((f) => f.state === "friend"), ...(friends.groups ?? [])];
+
 /** "Send to a friend" in a song's menu (main.js). Empty when there's nobody to send it to. */
 export function sendMenu(t) {
   const list = friends.friends.filter((f) => f.state === "friend");

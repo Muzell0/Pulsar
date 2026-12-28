@@ -2,6 +2,7 @@
 // This is the host's side. Their phones show party.html.
 
 import { api, post } from "./api.js";
+import * as store from "./store.js";
 import { art, artists, attempt, confirmBox, copyText, coverHTML, esc, plural, toast } from "./ui.js";
 
 let redraw = null;
@@ -18,6 +19,8 @@ export async function page(main, alive, cleanup) {
         <div><h2>Scan to add songs</h2><p>Guests need to be on the same Wi-Fi. They type a name, search, add songs and vote. They can't see or change anything else.</p>
           <div class="settings-row">${d.url ? `<button class="pill" data-copy>Copy the link</button>` : ""}<button class="ghost" data-end>End the party</button></div>
           <p class="fine">It ends by itself after 12 hours. If a phone can't open the link, allow Pulsar in Windows' firewall for private networks.</p></div></div>
+      ${d.bingo ? `<section class="block bingo-host"><h2>Bingo is on</h2><p>${d.bingo.played} of ${plural(d.bingo.of, "song")} played. ${d.bingo.won.length ? `Bingo for ${esc(d.bingo.won.join(", "))}.` : "Nobody has a full line yet."} Guests see their card, not the song's name.</p><button class="ghost small" data-bingo-off>End bingo</button></section>`
+        : `<section class="block bingo-host"><h2>Music bingo</h2><p>Everyone gets a card of songs on their phone and marks them as they play. It needs 12 songs, and 32 fill a big card.</p><div class="settings-row"><select name="bingo" aria-label="Songs from"><option value="liked">Liked Songs</option>${(store.summary.playlists ?? []).filter((p) => p.count >= 12).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select><button class="ghost small" data-bingo>Deal the cards</button></div></section>`}
       ${d.asking.length ? `<h2 class="shelf-title">Asking for</h2>${d.asking.map((a) => `<div class="party-song">${song(a.track)}<em>${esc(a.name)}</em><button class="pill" data-yes="${esc(a.id)}">Add</button><button class="ghost" data-no="${esc(a.id)}">No</button></div>`).join("")}` : ""}
       <h2 class="shelf-title">What's next</h2>${d.next.map((t) => `<div class="party-song">${song(t)}${t.by ? `<em>${esc(t.by)}</em>` : ""}<strong class="${t.votes < 0 ? "down" : ""}" aria-label="${plural(t.votes, "vote")}">${t.votes > 0 ? "+" : ""}${t.votes || ""}</strong><button class="icon-btn" data-veto="${esc(t.id)}" aria-label="Take out ${esc(t.title)}" title="Take it out"><svg><use href="#i-x"/></svg></button></div>`).join("") || `<p class="empty">Nothing yet. Play something, or wait for the first guest.</p>`}
       <h2 class="shelf-title">${d.guests.length ? `${plural(d.guests.length, "guest")}${here.length < d.guests.length ? `, ${here.length} looking now` : ""}` : "Nobody here yet"}</h2>
@@ -30,7 +33,7 @@ export async function page(main, alive, cleanup) {
         <p class="setting-sub">It takes more than half of the room, and at least two people. A song coming up goes the same way when that many vote against it.</p>
         <label class="field">Songs one guest can have waiting<select name="most">${[1, 2, 3, 5, 10, 20].map((n) => `<option${n === r.most ? " selected" : ""}>${n}</option>`).join("")}</select></label></section></div>`;
   };
-  const load = async () => { clearTimeout(timer); timer = setTimeout(async () => { const r = await api("/api/guests").catch(() => null); if (r && alive()) { d = r; draw(); } }, 150); };
+  const load = async () => { clearTimeout(timer); if (main.contains(document.activeElement?.closest?.("select"))) return; timer = setTimeout(async () => { const r = await api("/api/guests").catch(() => null); if (r && alive()) { d = r; draw(); } }, 150); };
   redraw = load;
   const tick = setInterval(() => { if (d.on && !document.hidden && !main.contains(document.activeElement?.closest?.("select"))) load(); }, 10000);
   cleanup(() => { clearInterval(tick); clearTimeout(timer); redraw = null; });
@@ -41,6 +44,8 @@ export async function page(main, alive, cleanup) {
     const b = e.target.closest("button"), x = b?.dataset;
     if (!b || !main.querySelector(".party")) return;
     if (x.start !== undefined) put({ on: true });
+    else if (x.bingo !== undefined) does(() => post("/api/guests/bingo", { playlist: main.querySelector("[name=bingo]").value }));
+    else if (x.bingoOff !== undefined) does(() => api("/api/guests/bingo", { method: "DELETE" }));
     else if (x.copy !== undefined) copyText(d.url, "Link copied. It works on your Wi-Fi.");
     else if (x.end !== undefined) { if (await confirmBox("End the party?", "The link stops working. The queue stays as it is.", "End it")) put({ on: false }); }
     else if (x.yes || x.no) does(() => post(`/api/guests/asks/${x.yes ?? x.no}?yes=${!!x.yes}`));
@@ -51,7 +56,9 @@ export async function page(main, alive, cleanup) {
 }
 
 export function onEvent(msg) {
+  if (msg.bingo) toast(msg.place === 1 ? `Bingo! ${msg.bingo} has a full line` : `${msg.bingo} has bingo too`);
   if (redraw) return redraw();
+  if (msg.bingo) return;
   const go = { action: "Open", run: () => (location.hash = "#/party") };
   if (msg.asks) toast(`${msg.asks} asks for ${msg.title}`, go);
   else if (msg.added) toast(`${msg.added} added ${msg.title}`, go);

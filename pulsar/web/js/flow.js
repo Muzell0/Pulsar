@@ -26,6 +26,7 @@ const WAYS = [
   ["#/coming", "i-calendar", "Coming soon", "Announced albums, with a countdown"],
   ["#/festival", "i-ticket", "Festival planner", "Paste a lineup, learn it before you go"],
   ["#/picture", "i-image", "Read a picture", "A screenshot of a playlist becomes one"],
+  ["#/records", "i-disc", "Records you own", "Scan a barcode, or copy a CD"],
   ["#/mygenres", "i-tag", "Your genres", "Everything you have, by what it sounds like"],
   ["#/mood", "i-paint", "Pick a mood", "Point at how you feel"],
   ["#/games", "i-dice", "Games", "With your own music"],

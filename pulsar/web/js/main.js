@@ -61,6 +61,8 @@ import * as calm from "./calm.js";
 import * as flow from "./flow.js";
 import * as shape from "./shape.js";
 import * as scout from "./scout.js";
+import * as quiz from "./quiz.js";
+import * as records from "./records.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import { menu as designMenu } from "./designs.js";
@@ -584,6 +586,7 @@ stage.init(() => {
 });
 vinyl.init({ play });
 origins.init({ play, current: () => state?.current });
+quiz.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 guess.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 places.init({ play, speaker: () => !!state?.playing && isOutput() });
 gadgets.init({
@@ -975,6 +978,8 @@ function onEvent(msg) {
     platforms.onIncoming(msg);
   } else if (msg.type === "speaker") {
     around.onSpeaker(msg);
+  } else if (msg.type === "disc") {
+    records.onEvent(msg);
   } else if (msg.type === "out-now") {
     scout.outNow(msg);
   } else if (msg.type === "podcasts") {
