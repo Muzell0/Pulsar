@@ -393,6 +393,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(update.router)
     app.include_router(safe_routes.router)
     app.include_router(themes_routes.router)
+    app.include_router(themes_routes.looks_router)
     app.include_router(people_routes.router)
     app.include_router(sync_routes.router)
     app.include_router(lyrics_routes.router)

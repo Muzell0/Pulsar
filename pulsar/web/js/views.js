@@ -26,6 +26,9 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as worlds from "./worlds.js";
+import * as looks from "./looks.js";
+import * as coverflow from "./coverflow.js";
 import * as gifts from "./gifts.js";
 import * as charts from "./charts.js";
 import * as records from "./records.js";
@@ -463,6 +466,7 @@ export async function render(route) {
   main.classList.remove("with-side");
   main.onclick = main.onchange = main.onsubmit = null;  // people.js listens on the page itself
   const [name, ...rest] = route;
+  worlds.leave(name);
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
   if (name !== "search") main.innerHTML = skeletonHTML();
@@ -652,7 +656,7 @@ const PAGES = {
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <nav class="lib-links" aria-label="More of your library"><a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/timeline">Timeline</a>
-        <a class="ghost small" href="#/shelf">Record shelf</a>
+        <a class="ghost small" href="#/shelf">Record shelf</a><a class="ghost small" href="#/coverflow">Cover Flow</a>
         <a class="ghost small" href="#/tidy">Tidy up</a>
         <a class="ghost small" href="#/import">Import</a></nav>
       </div>
@@ -947,6 +951,7 @@ const PAGES = {
       + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button><button class="ghost" data-act="give">Give to a friend</button></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
     records.mark($("[data-own]", main), a);
+    worlds.enter(a, alive);
     wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a), give: (b) => gifts.giveMenu(b, a, id) });
   },
 
@@ -1034,6 +1039,8 @@ const PAGES = {
   river: (main, _, alive) => charts.river(main, _, alive),
   yearbook: (main, arg, alive) => charts.yearbook(main, arg, alive),
   ask: (main, arg, alive) => charts.ask(main, arg, alive),
+  looks: (main, _, alive) => looks.page(main, alive, (fn) => { pageCleanup = fn; }),
+  coverflow: (main, _, alive) => coverflow.page(main, alive, (fn) => { pageCleanup = fn; }),
   tapes: (main, _, alive) => gifts.tapes(main, alive, (fn) => { pageCleanup = fn; }),
   tape: (main, arg, alive) => gifts.tape(main, arg, alive),
   mixtape: (main, arg, alive) => gifts.makeTape(main, arg, alive),

@@ -37,7 +37,7 @@ export async function shelf(main, alive) {
   draw();
 }
 
-function pull(a, from) {
+export function pull(a, from) {
   const d = openDialog("record-dialog", "record-dialog");
   const whole = String(a.id ?? "").startsWith("MPRE");
   d.innerHTML = `<div class="record-out"><div class="record"><span style="${a.cover ? `background-image:url('${esc(art(a.cover))}')` : ""}"></span></div><div class="record-sleeve">${coverHTML(a.cover)}</div></div>

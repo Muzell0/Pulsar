@@ -156,6 +156,7 @@ function songAccent() {
   root.style.setProperty("--song-on", a.on);
 }
 
+const wallpaper = () => { try { return localStorage.getItem("pulsar.wall"); } catch { return null; } };
 let backCover = null, shownCover = null, front = 0;
 /** The picture behind the panels (Customize > Background). Only loaded when it's used. */
 function backdrop(cover = backCover) {
@@ -163,7 +164,7 @@ function backdrop(cover = backCover) {
   const halo = $("#np-halo");
   halo.hidden = !cover || root.dataset.hide?.includes("halo") || lookNumber("glow") === 0;
   if (!halo.hidden && halo.getAttribute("src") !== cover) halo.src = cover;
-  const box = $("#backdrop"), want = root.dataset.backdrop === "cover" ? cover : null;
+  const box = $("#backdrop"), want = root.dataset.backdrop === "cover" ? cover : root.dataset.backdrop === "picture" ? wallpaper() : null;
   if (want === shownCover) return;
   shownCover = want;
   const imgs = $$("img", box), next = imgs[front ^= 1], old = imgs[front ^ 1];

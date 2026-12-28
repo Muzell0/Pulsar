@@ -10,6 +10,7 @@ import {
   look, setLook, resetLook, useFinish, currentFinish, lookNumber, lookSwitch, lookCode, readLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode, motion,
 } from "./theme.js";
 import * as layout from "./layout.js";
+import { fromPicture } from "./worlds.js";
 import { idleMinutes, setIdle, wall } from "./calm.js";
 
 const CONTRAST = SWITCHES.find((s) => s[0] === "contrast");
@@ -76,6 +77,7 @@ export async function page(main, alive, tabsHTML, head = "") {
       <div class="themes" id="theme-grid"></div>
       <div class="settings-row">
         <button class="ghost" id="edit-colors">Edit colors</button>
+        <button class="ghost" id="from-picture">Design from a picture</button>
         <button class="ghost" id="share-theme">Share this theme</button>
       </div>
       <div id="editor" hidden></div>
@@ -86,7 +88,7 @@ export async function page(main, alive, tabsHTML, head = "") {
     </section>
     <section class="block" id="c-back">
       <h2>Background and light</h2>
-      <p>What's behind the panels. Album cover uses the song that's playing; Aurora drifts in your theme's colors.</p>
+      <p>What's behind the panels. Album cover uses the song that's playing; Aurora drifts in your theme's colors. Your picture is the one you made a design from.</p>
       ${pick(l, "backdrop", "Background")}
       ${slideHTML("glass", "See-through panels")}
       ${slideHTML("glow", "Glow")}
@@ -130,7 +132,7 @@ export async function page(main, alive, tabsHTML, head = "") {
     <section class="block" id="c-send">
       <h2>Send a look</h2>
       <p>Copy everything you picked on this page as a code. Paste it on your phone, or send it to a friend with Pulsar.</p>
-      <div class="settings-row"><button class="pill" id="copy-look">Copy my look</button><button class="ghost" id="paste-look">Use a code</button></div>
+      <div class="settings-row"><a class="pill" href="#/looks">Look gallery</a><button class="ghost" id="copy-look">Copy my look</button><button class="ghost" id="paste-look">Use a code</button></div>
     </section>
     <section class="block" id="c-more">
       <h2>Get themes</h2>
@@ -246,6 +248,7 @@ function wire(main, alive) {
     if (f) whole(() => useFinish(f), `Finish: ${f.name}`);
   });
   $("#surprise", main).addEventListener("click", () => whole(surprise, "A look nobody else has"));
+  $("#from-picture", main).addEventListener("click", () => fromPicture(() => refreshThemes(main)));
   $("#copy-look", main).addEventListener("click", () => copyText(lookCode(), "Look copied. Paste it with Use a code on any Pulsar."));
   $("#paste-look", main).addEventListener("click", async () => {
     const code = await ask({ title: "Use a look", text: "Paste the code. Your own look can be put back with Undo.", placeholder: LOOK_CODE + "…", ok: "Use it" });

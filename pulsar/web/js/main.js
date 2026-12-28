@@ -600,6 +600,7 @@ gadgets.init({
     const all = store.songsOf(r);
     if (all.length) play(store.absorb(all), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
   },
+  seekBy: (d) => attempt(() => post("/api/player/seek", { value: Math.max(0, currentPosition() + d) })),
   jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
 });
 addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
