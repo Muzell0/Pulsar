@@ -35,6 +35,10 @@ from .books import Books
 from .guests import Party
 from .incoming import Incoming
 from .lights import Lights
+from .gaming import GameMusic
+from .hey import Hey
+from .keys import Keys
+from .onair import OnAir
 from .helpers import Helpers
 from .gigs import Gigs
 from .claude import Claude
@@ -64,7 +68,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, shape as shape_routes, scout as scout_routes, quiz as quiz_routes, charts as charts_routes, gifts as gifts_routes, flow as flow_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, shape as shape_routes, scout as scout_routes, quiz as quiz_routes, charts as charts_routes, gifts as gifts_routes, desk as desk_routes, flow as flow_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin, trace as tracing
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -227,7 +231,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             background.append(asyncio.create_task(app.state.updater.background()))
             background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.coming)]
+            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming)]
             if settings.shared:
                 asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
             d = pc.load(settings.data_dir).get("discord") or {}
@@ -281,6 +285,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     downloads.plugins = lambda: app.state.plugins
     app.state.push = Push(settings.data_dir, lambda: app.state.http, lambda: getattr(app.state, "loop", None))
     app.state.lights = Lights(app.state)
+    app.state.keys, app.state.games = Keys(app.state), GameMusic(app.state)
+    app.state.hey = Hey(app.state)
     app.state.books = Books(lambda: app.state.db)
     downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
@@ -311,7 +317,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.coming = Coming(app.state)
     app.state.fixes, app.state.sections = Fixes(app.state.past, player), Sections(app.state.past)
     app.state.people = People(app.state, Profiles(settings.data_dir), db, prefs, lambda changes: save_prefs(settings.data_dir, changes))
-    player.blocked = app.state.people.blocked
+    app.state.onair = OnAir(app.state)
+    player.blocked = lambda t: app.state.people.blocked(t) or app.state.onair.why(t)
     app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, app.state.db, settings)
     app.state.loudness = Loudness(db, downloads, yt, lambda: app.state.http, settings.data_dir)
     loudness_box.append(app.state.loudness)
@@ -393,6 +400,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.include_router(update.router)
     app.include_router(safe_routes.router)
     app.include_router(themes_routes.router)
+    app.include_router(desk_routes.router)
     app.include_router(themes_routes.looks_router)
     app.include_router(people_routes.router)
     app.include_router(sync_routes.router)

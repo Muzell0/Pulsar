@@ -36,6 +36,7 @@ import * as scout from "./scout.js";
 import * as shape from "./shape.js";
 import * as waysToPlay from "./flow.js";
 import * as calm from "./calm.js";
+import * as desk from "./desk.js";
 import * as watch from "./watch.js";
 import * as home from "./home.js";
 import * as checkup from "./checkup.js";
@@ -1303,6 +1304,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="calls-block" hidden><h2>Quiet for calls</h2><div id="calls-body"></div></section>
     <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
     ${watch.settingsHTML()}
+    ${desk.settingsHTML()}
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1416,6 +1418,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   wireEq(main);
   tune.wireSound(main);
   watch.wireSettings(main);
+  desk.wireSettings(main, alive);
   $("#tune-radio", main)?.addEventListener("click", mood.tuneRadio);
   renderAlarm(alive);
   around.wireSettings(main, st, alive);

@@ -167,6 +167,9 @@ async def do(st, text: str, requester: str | None = None) -> str:
     if re.fullmatch(r"(?:(?:start|play|put on|turn on) )?(?:the |my )?dj", low):
         await st.dj.start(requester)
         return "The DJ is on"
+    if m := re.fullmatch(r"(?:turn )?(?:streaming|stream safe|safe for streaming|on air)(?: mode)? (on|off)|(?:turn (on|off)|(start|stop)) (?:streaming|stream safe|safe for streaming)(?: mode)?", low):
+        n = st.onair.set((m[1] or m[2] or m[3]) in ("on", "start"))
+        return f"Only your {n['count']} safe songs play now" if n["on"] else "Every song may play again"
     if re.fullmatch(r"(next|skip|skip this|next song|skip (?:this )?song)", low):
         need()
         p.next(requester)

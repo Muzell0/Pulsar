@@ -1,0 +1,141 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "Pulsar",
+  "Author": "Pulsar",
+  "Description": "Your music on your keys: the live cover, like, skip, volume and playlists.",
+  "Category": "Pulsar",
+  "CategoryIcon": "img/category",
+  "Icon": "img/plugin",
+  "Version": "1.0.0",
+  "SDKVersion": 2,
+  "CodePath": "plugin.html",
+  "URL": "https://github.com/Muzell0/Pulsar",
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "6.0"
+  },
+  "Actions": [
+    {
+      "Name": "Now playing",
+      "UUID": "com.pulsar.music.song",
+      "Icon": "img/song",
+      "Tooltip": "The cover of the song that's on. Press to pause.",
+      "States": [
+        {
+          "Image": "img/song-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Next song",
+      "UUID": "com.pulsar.music.next",
+      "Icon": "img/next",
+      "Tooltip": "Skip to the next song.",
+      "States": [
+        {
+          "Image": "img/next-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Previous song",
+      "UUID": "com.pulsar.music.previous",
+      "Icon": "img/previous",
+      "Tooltip": "Back to the song before.",
+      "States": [
+        {
+          "Image": "img/previous-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Like",
+      "UUID": "com.pulsar.music.like",
+      "Icon": "img/like",
+      "Tooltip": "Save the song that's on to Liked Songs, or take it off.",
+      "States": [
+        {
+          "Image": "img/like-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Play a playlist",
+      "UUID": "com.pulsar.music.list",
+      "Icon": "img/list",
+      "Tooltip": "Shuffle one of your playlists.",
+      "States": [
+        {
+          "Image": "img/list-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true,
+      "PropertyInspectorPath": "pick.html"
+    },
+    {
+      "Name": "Louder",
+      "UUID": "com.pulsar.music.louder",
+      "Icon": "img/louder",
+      "Tooltip": "Turn Pulsar up.",
+      "States": [
+        {
+          "Image": "img/louder-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Quieter",
+      "UUID": "com.pulsar.music.quieter",
+      "Icon": "img/quieter",
+      "Tooltip": "Turn Pulsar down.",
+      "States": [
+        {
+          "Image": "img/quieter-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    },
+    {
+      "Name": "Safe for streaming",
+      "UUID": "com.pulsar.music.air",
+      "Icon": "img/air",
+      "Tooltip": "Only songs you marked as safe play.",
+      "States": [
+        {
+          "Image": "img/air-key",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ],
+      "SupportedInMultiActions": true
+    }
+  ]
+}

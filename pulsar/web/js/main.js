@@ -8,7 +8,7 @@ import * as store from "./store.js";
 import * as safe from "./safe.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
-import { look, rememberThemes, playingFrom } from "./theme.js";
+import { look, motion as moves, rememberThemes, playingFrom } from "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
@@ -66,6 +66,8 @@ import * as records from "./records.js";
 import * as clip from "./clip.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
+import * as desk from "./desk.js";
+import * as gamepad from "./gamepad.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -94,7 +96,7 @@ function pageSource() {
 
 async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
-  if (start !== null && tracks[start]?.blocked) return toast(tracks[start].blocked);
+  if (start !== null && tracks[start]?.blocked) { if (!desk.warn(tracks, start, () => play(tracks, start, opts, message))) toast(tracks[start].blocked); return; }
   opts = { source: pageSource(), ...opts };
   if (tracks.some((t) => t.lookup)) {  // some are only names from another app's history
     const first = tracks[start ?? 0];
@@ -177,6 +179,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     ] }, ...spoken.bookRow(t)]),
     ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
     ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => clip.open(t, state?.current?.id === t.id ? currentPosition() : 0) }] : []),
+    ...(t.spoken ? [] : desk.songRow(t)),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
@@ -578,6 +581,9 @@ command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", (
 flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ play, openLink: views.openLink });
+desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.15 : 1)); } });
+gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
+  search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isOpen() });
 stage.init(() => {
   const t = state?.current, pos = currentPosition(), dur = t?.duration || 1, peaks = t && wave.peaksOf(t.id);
   return {
@@ -997,6 +1003,8 @@ function onEvent(msg) {
     store.refreshLibrary();
   } else if (["gaming", "back", "copied"].includes(msg.type)) {
     watch.onEvent(msg);
+  } else if (msg.type === "onair" || msg.type === "game") {
+    desk.onEvent(msg);
   } else if (msg.type === "countdown") {
     calm.onCountdown(msg);
   } else if (["health", "alarm", "focus"].includes(msg.type)) {

@@ -204,6 +204,8 @@ class Lights:
         self._palette = (t.id, await asyncio.to_thread(colours, raw, t.id))
         return self._palette[1]
 
+    colours_of = _colours  # the keyboard lights use them too (keys.py)
+
     async def _remember(self, lamps) -> None:
         for url, kind in lamps:
             if url in self._before:

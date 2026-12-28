@@ -164,7 +164,7 @@ async def recent(request: Request, limit: int = Query(50, le=500)):
 
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
-    db, blocked = _state(request).db, _state(request).people.blocked
+    db, blocked = _state(request).db, _state(request).player.blocked
     saved, marks, sounds = db.downloaded_ids(), _state(request).songs.all(), _state(request).ear.all()
     out = [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved, **marks.get(t.id, {})} for t in tracks]
     for d in out:

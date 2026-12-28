@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Playlist</title>
+<style>body{margin:0;padding:12px;background:#2d2d2d;color:#d8d8d8;font:12px "Segoe UI",system-ui,sans-serif}label{display:grid;grid-template-columns:80px 1fr;gap:10px;align-items:center}select{background:#3d3d3d;color:#fff;border:0;padding:6px;font:inherit}p{margin:10px 0 0}</style>
+<label>Playlist<select id="list"><option value="">Pick one</option></select></label><p id="note" hidden>Open Pulsar on this PC first, then click this key again.</p>
+<script src="config.js"></script>
+<script>
+function connectElgatoStreamDeckSocket(port, uuid, register, info, action) {
+  const me = JSON.parse(action), now = me.payload.settings || {}, deck = new WebSocket(`ws://127.0.0.1:${port}`), pick = document.getElementById("list");
+  deck.onopen = () => deck.send(JSON.stringify({ event: register, uuid }));
+  fetch(`${PULSAR.at}/api/deck/lists?key=${encodeURIComponent(PULSAR.key)}`).then((r) => r.json()).then((d) => {
+    for (const p of d.lists) pick.add(new Option(p.name, p.id, false, p.id === now.id));
+  }).catch(() => { document.getElementById("note").hidden = false; });
+  pick.onchange = () => deck.send(JSON.stringify({ event: "setSettings", context: uuid, payload: { id: pick.value, name: pick.selectedOptions[0].text } }));
+}
+</script>

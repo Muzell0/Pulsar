@@ -43,7 +43,7 @@ def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
             d["sound"] = heard
         if d["id"] in tired:
             d["resting"] = tired[d["id"]]["until"]
-        if why := st.people.blocked(d):
+        if why := st.player.blocked(d):
             d["blocked"] = why
         out.append(d)
     return out
