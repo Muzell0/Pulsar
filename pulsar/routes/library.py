@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
+from .. import shape
 from ..cache import DownloadError
 from ..offline import KEY, LIMITS
 from ..importers import ImportError_, fetch_spotify_embed, match, parse_export, parse_spotify_url
@@ -34,6 +35,7 @@ def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
+        st.fixes.apply(d)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
         d.update(marks.get(d["id"], {}))
@@ -233,6 +235,9 @@ def get_playlist(pid: str, request: Request):
     p["tracks"] = _decorate(request, p["tracks"])
     for t, (added_at, added_by) in zip(p["tracks"], p.pop("added")):
         t["added_at"], t["added_by"] = added_at or None, added_by
+    p["sections"] = _st(request).sections.runs([t["id"] for t in p["tracks"]], _st(request).sections.raw(pid))
+    p["inside"] = [{**x, "songs": [{**t, "from": {"list": r["list"], "index": r["index"]}} for r, t in zip(x["songs"], _decorate(request, [r["track"] for r in x["songs"]]))]}
+                   for x in shape.inside(_st(request).db, pid)]
     p["since"], p["since_kind"] = since(p)
     p["platform"] = platform_of(p["origin"])
     if shared := _st(request).friends.together.of(pid):
@@ -309,6 +314,9 @@ def move_track(pid: str, body: MoveIn, request: Request):
         _st(request).db.move_in_playlist(pid, body.src, body.dst)
     except IndexError as e:
         raise HTTPException(400, str(e))
+    st = _st(request)
+    if st.sections.raw(pid)["list"]:
+        st.sections.moved(pid, [t.id for t in st.db.playlist(pid)["tracks"]], body.dst)
     return {"ok": True}
 
 

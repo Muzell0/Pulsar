@@ -22,6 +22,7 @@ const WAYS = [
   [() => pathFrom(), "i-link", "From this song to that one", "Your own songs, step by step between two moods"],
   [() => drive(), "i-car", "Fit my drive", "A queue that ends as you arrive, on a song you love"],
   [() => scenes(), "i-image", "Scenes", "Keep a whole moment and bring it back in one tap"],
+  ["#/mygenres", "i-tag", "Your genres", "Everything you have, by what it sounds like"],
   ["#/mood", "i-paint", "Pick a mood", "Point at how you feel"],
   ["#/games", "i-dice", "Games", "With your own music"],
   ["#/breathe", "i-moon", "Breathing", "A few quiet minutes"],

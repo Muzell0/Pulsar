@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
+from . import shape
 from .importers import _norm
 
 NUMBERS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
@@ -126,7 +127,7 @@ async def _what(st, name: str):
         return "your Liked Songs", st.db.likes(), {"href": "#/liked", "title": "Liked Songs", "kind": "Playlist"}
     for wording in dict.fromkeys((plain, name)):  # "gym", or a playlist really called "My gym playlist"
         if p := closest(wording, _playlists(st), 0.78):
-            return p["name"], st.db.playlist(p["id"])["tracks"], {"href": f"#/playlist/{p['id']}", "title": p["name"], "kind": "Playlist"}
+            return p["name"], shape.whole(st.db, p["id"])["tracks"], {"href": f"#/playlist/{p['id']}", "title": p["name"], "kind": "Playlist"}
     title, _, artist = name.partition(" by ")
     likes = st.db.likes()
     if not artist:

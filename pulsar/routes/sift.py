@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import sift, smart
+from .. import shape, sift, smart
 from ..db import song_key
 from ..importers import Wanted
 from ..models import Track
@@ -63,7 +63,7 @@ async def timer(body: TimerIn, request: Request):
     if body.source == "liked":
         tracks = st.db.likes()
     else:
-        pl = st.db.playlist(body.source.split(":", 1)[1])
+        pl = shape.whole(st.db, body.source.split(":", 1)[1])
         tracks = pl["tracks"] if pl else []
     tracks = [t for t in st.rest.without(tracks) if not t.spoken and not st.people.blocked(t)]
     p = st.player

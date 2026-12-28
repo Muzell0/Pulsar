@@ -214,7 +214,7 @@ async function playItem(it, queue = false) {
       location.hash = it.href; // first open loads its songs
       return;
     }
-    tracks = p?.tracks ?? [];
+    tracks = store.songsOf(p);
   } else if (it.kind === "smart") tracks = (await attempt(() => api(`/api/smart/${it.id}`)))?.tracks ?? [];
   else if (it.key === "liked") tracks = (await attempt(() => api("/api/likes")))?.tracks ?? [];
   else if (it.key === "downloads") tracks = (await attempt(() => api("/api/downloads")))?.tracks ?? [];

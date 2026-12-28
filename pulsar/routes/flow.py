@@ -9,7 +9,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import flow
+from .. import flow, shape
 from ..db import song_key
 from ..importers import SearchFailed, Wanted, match
 from ..models import Track
@@ -36,7 +36,7 @@ class DriveIn(BaseModel):
 @router.post("/player/drive")
 async def drive(body: DriveIn, request: Request):
     st = _st(request)
-    pl = None if body.source == "liked" else st.db.playlist(body.source.split(":", 1)[1])
+    pl = None if body.source == "liked" else shape.whole(st.db, body.source.split(":", 1)[1])
     tracks = st.db.likes() if body.source == "liked" else pl["tracks"] if pl else []
     tracks = [t for t in st.rest.without(tracks) if not t.spoken and not st.people.blocked(t)]
     p, marks = st.player, st.songs.all()

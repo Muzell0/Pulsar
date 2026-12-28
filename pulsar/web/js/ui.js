@@ -40,19 +40,19 @@ export function totalTime(tracks) {
 // ---------- toast ----------
 // toast("Saved"), or with a button: toast("Removed from the queue", { action: "Undo", run }).
 let toastTimer;
-export function toast(msg, { action, run } = {}) {
+export function toast(msg, { action, run, actions = action && run ? [[action, run]] : [] } = {}) {
   const el = $("#toast");
   el.textContent = msg;
-  if (action && run) {
+  for (const [words, go] of actions) {
     const b = document.createElement("button");
     b.className = "toast-btn";
-    b.textContent = action;
-    b.addEventListener("click", () => { el.hidden = true; clearTimeout(toastTimer); run(); }, { once: true });
+    b.textContent = words;
+    b.addEventListener("click", () => { el.hidden = true; clearTimeout(toastTimer); go(); }, { once: true });
     el.append(b);
   }
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), Math.max(action ? 6500 : 3400, 1500 + 65 * String(msg).length));  // time to read it, and to reach Undo
+  toastTimer = setTimeout(() => (el.hidden = true), Math.max(actions.length ? 6500 : 3400, 1500 + 65 * String(msg).length));  // time to read it, and to reach Undo
 }
 
 /** Something went wrong and there's something to read or do: stays until you close it, apart from the

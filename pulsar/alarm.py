@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from . import shape
+
 log = logging.getLogger("pulsar.alarm")
 
 FILE = "alarm.json"
@@ -150,7 +152,7 @@ class Alarm:
     def tracks(self) -> list:
         src = self.settings["by_day"].get(str(self.clock().weekday())) or self.settings["source"]
         if src.startswith("playlist:"):
-            p = self.db.playlist(src.split(":", 1)[1])
+            p = shape.whole(self.db, src.split(":", 1)[1])
             return list(p["tracks"]) if p else []
         return self.db.likes()
 

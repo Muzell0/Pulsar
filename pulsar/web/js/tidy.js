@@ -231,6 +231,7 @@ function valueHTML(f, op, v) {
   if (!kind) return "";
   if (kind === "playlist") return opts((store.summary.playlists ?? []).map((p) => [p.id, p.name]));
   if (kind === "tag") return opts((store.summary.tags ?? []).map((t) => [t.tag, t.tag]));
+  if (kind === "genre") return opts(FIELDS.genres.map((g) => [g, g]));
   if (kind === "source") return opts(Object.entries(FROM));
   if (kind === "text") return `<input data-v type="text" value="${esc(v ?? "")}" aria-label="Value" autocomplete="off">`;
   return `<input data-v type="number" min="0" step="${kind === "stars" ? 0.5 : 1}" value="${esc(v ?? { year: new Date().getFullYear(), days: 30, stars: 4 }[kind] ?? 5)}" aria-label="Value"><i>${tail[kind]?.(f, op) ?? ""}</i>`;

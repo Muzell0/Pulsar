@@ -59,6 +59,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as calm from "./calm.js";
 import * as flow from "./flow.js";
+import * as shape from "./shape.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import { menu as designMenu } from "./designs.js";
@@ -142,6 +143,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
     { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
     { text: "Add to playlist", icon: "i-library", sub: () => store.playlistMenu([t]) },
+    ...(t.spoken || t.lookup ? [] : [{ text: "Where does this go?", icon: "i-compass", run: () => shape.where(t) }]),
     ...sift.songRows(t, state),
     ...(t.spoken ? [] : [{ text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) }]),
     ...(t.source !== "local" ? [isSaved
@@ -164,6 +166,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
       ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
+      ...(t.lookup ? [] : [{ text: "Fix its details", icon: "i-paint", run: () => shape.fix(t) }]),
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
@@ -588,7 +591,8 @@ gadgets.init({
   lists: () => (store.summary.playlists ?? []).filter((p) => p.count),
   playList: async (id) => {
     const r = await attempt(() => api(id === "liked" ? "/api/likes" : `/api/playlists/${encodeURIComponent(id)}`));
-    if (r?.tracks?.length) play(store.absorb(r.tracks), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
+    const all = store.songsOf(r);
+    if (all.length) play(store.absorb(all), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
   },
   jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
 });

@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import pc, smart, tidy
+from .. import pc, shape, smart, tidy
 from ..db import _fold
 from ..importers import SearchFailed
 from ..incoming import NoMusic
@@ -184,9 +184,12 @@ def _rules(d: dict) -> dict:
 
 
 @router.get("/smart")
-def smart_fields(request: Request):
+async def smart_fields(request: Request):
     """What a rule can be about."""
-    return {"fields": {k: {"name": n, "ops": ops, "kind": kind} for k, (n, ops, kind) in smart.FIELDS.items()}, "sorts": smart.SORTS}
+    st = _st(request)
+    if st.past.get("artist_genres") is None:
+        st.facts.start("genres")  # so a rule about genres has something to go by
+    return {"fields": {k: {"name": n, "ops": ops, "kind": kind} for k, (n, ops, kind) in smart.FIELDS.items()}, "sorts": smart.SORTS, "genres": sorted(n for n, _ in shape.FAMILIES)}
 
 
 @router.post("/smart/look")

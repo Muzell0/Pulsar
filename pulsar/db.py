@@ -1148,7 +1148,8 @@ class Database:
                     WHERE id NOT LIKE 'local:%' AND EXISTS (SELECT 1 FROM offline_lists WHERE key = 'liked')
                   UNION ALL
                   SELECT i.track_id, i.track, o.added_at, i.pos FROM playlist_items i
-                    JOIN offline_lists o ON o.key = 'playlist:' || i.playlist_id WHERE i.track_id NOT LIKE 'local:%')"""
+                    JOIN playlist_tree w ON w.id = i.playlist_id
+                    JOIN offline_lists o ON o.key = 'playlist:' || w.root WHERE i.track_id NOT LIKE 'local:%')"""
 
     def add_offline_list(self, key: str) -> None:
         with self.conn() as c:
@@ -1221,7 +1222,7 @@ class Database:
     def _list_rows(key: str) -> tuple[str, tuple]:
         if key == "liked":
             return "(SELECT id, track FROM likes WHERE id NOT LIKE 'local:%')", ()
-        return ("(SELECT track_id AS id, track FROM playlist_items WHERE playlist_id = ? AND track_id NOT LIKE 'local:%')",
+        return ("(SELECT track_id AS id, track FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlist_tree WHERE root = ?) AND track_id NOT LIKE 'local:%')",
                 (key.split(":", 1)[1],))
 
     def offline_missing_size(self, key: str) -> tuple[int, float, int]:
@@ -1243,7 +1244,7 @@ class Database:
         """Names of the downloaded playlists that have this song."""
         with self.conn() as c:
             names = [r["name"] for r in c.execute("""SELECT DISTINCT p.name FROM playlists p JOIN offline_lists o ON o.key = 'playlist:' || p.id
-                                                     JOIN playlist_items i ON i.playlist_id = p.id WHERE i.track_id = ?""", (track_id,))]
+                                                     JOIN playlist_tree w ON w.root = p.id JOIN playlist_items i ON i.playlist_id = w.id WHERE i.track_id = ?""", (track_id,))]
             liked = c.execute("""SELECT 1 FROM likes WHERE id = ? AND EXISTS (SELECT 1 FROM offline_lists WHERE key = 'liked')""", (track_id,)).fetchone()
         return (["Liked Songs"] if liked else []) + names
 

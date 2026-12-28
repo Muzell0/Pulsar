@@ -26,6 +26,7 @@ import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as games from "./games.js";
 import * as lines from "./lines.js";
+import * as shape from "./shape.js";
 import * as waysToPlay from "./flow.js";
 import * as calm from "./calm.js";
 import * as watch from "./watch.js";
@@ -84,6 +85,7 @@ export function init(context) {
   lore.init({ ctx });
   lines.init({ ctx });
   waysToPlay.init({ TrackList });
+  shape.init({ TrackList, play: ctx.play, go: () => ctx.go() });
   games.init(ctx);
   story.init({ ctx });
   people.init(ctx);
@@ -176,6 +178,7 @@ class TrackList {
     });
     this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
     this.el.classList.toggle("cols-added-by", !!this.opts.added && !!this.opts.addedBy);
+    this.opts.after?.(this);
     if (select.active(this)) select.mark(this);
   }
 
@@ -195,6 +198,7 @@ class TrackList {
     ctx.trackMenu(anchor, this.tracks[i], {
       at,
       extra: [{ text: "Select songs", icon: "i-check", run: () => select.start(this, i) },
+        ...(this.opts.rowMenu?.(this.idx[i], this) ?? []),
         ...(this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(this.idx[i]) }] : [])],
     });
   }
@@ -796,7 +800,9 @@ const PAGES = {
   async playlist(main, id, alive) {
     const p = await api(`/api/playlists/${encodeURIComponent(id)}`);
     if (!alive()) return;
-    store.absorb(p.tracks);
+    const parts = shape.whole(p), own = parts.own;
+    p.tracks = store.absorb(parts.all);
+    p.count = p.tracks.length;
     lib.touch(`playlist:${id}`);
     const synced = p.origin === "spotify-sync";
     const waiting = synced && p.spotify_loaded === false;  // someone else's playlist, songs not loaded yet
@@ -820,7 +826,7 @@ const PAGES = {
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
-    const cols = { added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative || p.shared ? nameOf : null };
+    const cols = { after: (l) => shape.draw(l, p, parts, reload, !synced), rowMenu: (i, l) => (i < own && l.plain !== false ? [shape.sectionRow(p, i, reload)] : []), added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative || p.shared ? nameOf : null };
     if (waiting) {
       $("#list").innerHTML = p.spotify_load_error
         ? `<p class="empty">${esc(p.spotify_load_error)} <button class="ghost small" id="load-again">Try again</button></p>`
@@ -833,14 +839,15 @@ const PAGES = {
       } : {
         ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
         onRemove: async (i) => {
-          const r = await attempt(() => post(`/api/playlists/${id}/remove`, { index: i }));
+          const from = p.tracks[i].from ?? { list: id, index: i };  // a song from a playlist inside this one
+          const r = await attempt(() => post(`/api/playlists/${from.list}/remove`, { index: from.index }));
           store.refreshLibrary();
           reload();
           if (r) undoToast(`Removed from ${p.name}`, r.undo, () => { store.refreshLibrary(); if (location.hash === `#/playlist/${id}`) reload(); });
         },
         onRemoveMany: async (places) => {
           const undos = [];
-          for (const i of places.sort((a, b) => b - a)) {  // from the end, so the places before stay right
+          for (const i of places.filter((x) => x < own).sort((a, b) => b - a)) {  // from the end, so the places before stay right
             const r = await attempt(() => post(`/api/playlists/${id}/remove`, { index: i }));
             if (!r) break;
             undos.unshift(r.undo);
@@ -852,7 +859,7 @@ const PAGES = {
             redo();
           } });
         },
-        onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
+        onMove: async (src, dst) => { if (src >= own || dst >= own) return toast("Those songs belong to a playlist inside this one. Open it to move them."); await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
       });
       wireListTools(main, list, `playlist.${id}`, { sorts: ["custom", "title", "artist", "album", ...(cols.added ? ["added"] : []), "duration", "stars"] });
     }
@@ -904,6 +911,7 @@ const PAGES = {
         older,
         queueAll,
         { sep: true },
+        { text: "Playlists inside it", icon: "i-folder", run: () => shape.insideDialog(p, reload) },
         { text: "Split it up", icon: "i-cut", run: () => sift.split(id, p.name) },
         { text: "Merge with others", icon: "i-plus", run: () => sift.merge(id) },
         { text: "Seal it until a date", icon: "i-clock", run: () => sift.seal(id, p.name) },
@@ -1012,6 +1020,7 @@ const PAGES = {
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
   lines: lines.page,
+  mygenres: (main, name, alive) => shape.genres(main, name, alive),
   ways: (main) => waysToPlay.ways(main),
   year: (main, y, alive) => waysToPlay.year(main, y, alive),
   swipe: (main, _, alive) => waysToPlay.swipe(main, _, alive, (fn) => { pageCleanup = fn; }),

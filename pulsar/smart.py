@@ -9,6 +9,7 @@ from datetime import datetime
 
 from .db import _fold, song_key
 from .models import Track
+from .shape import genre_of
 
 DAY = 86400
 # field: (what it's called, its choices [(op, words)], what you fill in). The page draws itself from this.
@@ -23,6 +24,7 @@ FIELDS = {
     "tag": ("Tag", [("is", "is"), ("not", "isn't")], "tag"),
     "artist": ("Artist", [("is", "is"), ("not", "isn't"), ("has", "has the words")], "text"),
     "title": ("Title", [("has", "has the words"), ("not", "doesn't have the words")], "text"),
+    "genre": ("Genre", [("is", "is"), ("not", "isn't")], "genre"),
     "list": ("Playlist", [("is", "is in"), ("not", "isn't in")], "playlist"),
     "minutes": ("Length", [("over", "is more than"), ("under", "is less than")], "minutes"),
     "source": ("From", [("is", "is"), ("not", "isn't")], "source"),
@@ -72,7 +74,7 @@ def rows(db, past, songs) -> list[dict]:
     def row(track: dict) -> dict:
         k = song_key(track)
         if k not in out:
-            out[k] = {"track": track, "liked": None, "got": None, "lists": set(), "plays": 0, "first": None, "last": None, "stars": None, "tags": set(), "saved": False}
+            out[k] = {"track": track, "liked": None, "got": None, "lists": set(), "plays": 0, "first": None, "last": None, "stars": None, "tags": set(), "genres": set(), "saved": False}
         return out[k]
     with db.conn() as c:
         for r in c.execute("SELECT playlist_id, track, added_at FROM playlist_items"):
@@ -93,7 +95,9 @@ def rows(db, past, songs) -> list[dict]:
             x["first"] = x["first"] or p.at
             x["last"] = p.at
     marks, saved = songs.all(), db.downloaded_ids()
+    known, fixes = past.get("artist_genres", {}), past.get("fixes", {})
     for x in out.values():
+        x["genres"] = {g.casefold() for g in genre_of(x["track"], known, fixes)}
         m = marks.get(x["track"]["id"]) or {}
         x["stars"], x["tags"], x["saved"] = m.get("stars"), {t.casefold() for t in m.get("tags") or []}, x["track"]["id"] in saved
     return list(out.values())
@@ -120,6 +124,8 @@ def fits(x: dict, rule: list, now: float) -> bool:
         return n > v or (same and n == v) if op == "over" else n < v or (same and n == v)
     if f == "tag":
         return (v.casefold() in x["tags"]) == (op == "is")
+    if f == "genre":
+        return (v.casefold() in x["genres"]) == (op == "is")
     if f == "list":
         return (v in x["lists"]) == (op == "is")
     if f == "source":

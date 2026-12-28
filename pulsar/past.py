@@ -251,6 +251,10 @@ class Past:
             job.update(status="failed", error="Last.fm didn't answer. What came in so far is kept. Try again to get the rest.")
 
     # ---- all of it together ----
+    def forget_kept(self) -> None:
+        """Songs changed in place: read everything again next time."""
+        self._kept = self._ids = None
+
     def plays(self) -> list[Play]:
         """Every play in every app, oldest first."""
         db = self.db()
@@ -265,8 +269,10 @@ class Past:
                     t = json.loads(r["track"])
                     got = seen[r["track"]] = (song_key(t), t.get("title") or "", ((t.get("artists") or [""])[0]), min(t.get("duration") or 0, 900))
                 out.append(Play(r["played_at"], *got, "pulsar", r["track"]))
+            r = c.execute("SELECT value FROM keep_kv WHERE key = 'renamed'").fetchone()
+            renamed = json.loads(r["value"]) if r else {}  # songs whose title or artist you corrected (shape.py)
             for r in c.execute("SELECT app, at, key, title, artist, seconds, yt FROM old_plays"):
-                out.append(Play(r["at"], r["key"], r["title"], r["artist"], r["seconds"] or 200, r["app"], None, r["yt"]))
+                out.append(Play(r["at"], renamed.get(r["key"], r["key"]), r["title"], r["artist"], r["seconds"] or 200, r["app"], None, r["yt"]))
         out.sort(key=lambda p: p.at)
         self._kept = (mark, out)
         return out

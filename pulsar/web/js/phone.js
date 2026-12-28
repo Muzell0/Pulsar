@@ -15,7 +15,7 @@ const mb = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(n ? 1 : 
 async function tracksOf(key) {
   const [kind, id] = [key.split(":")[0], key.slice(key.indexOf(":") + 1)];
   const path = { liked: "/api/likes", downloads: "/api/downloads", playlist: `/api/playlists/${id}`, smart: `/api/smart/${id}` }[kind];
-  return path ? (await api(path)).tracks ?? [] : [];
+  return path ? store.songsOf(await api(path)) : [];
 }
 /** The row in a playlist's menu. */
 export function saveRow(key, name) {
