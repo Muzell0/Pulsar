@@ -1,6 +1,6 @@
 // Keeps the app shell available so Pulsar opens instantly from the home screen.
 // Music and API calls always go to the network (the server is the source of truth).
-const SHELL = "pulsar-shell-v29";
+const SHELL = "pulsar-shell-v30";
 const SONGS = "pulsar-songs";  // songs saved on this phone (js/pocket.js): never thrown away here
 const FILES = [
   "./", "index.html", "styles.css", "manifest.webmanifest", "icon.svg",

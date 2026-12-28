@@ -4,6 +4,7 @@
 import { api, post } from "./api.js";
 import { $, $$, esc, artists, plural, toast, attempt, ask, confirmBox, copyText, coverHTML, openMenu } from "./ui.js";
 import * as store from "./store.js";
+import { luminance } from "./theme.js";
 import { subHead, share } from "./you.js";
 import * as circles from "./circles.js";
 import * as together from "./together.js";
@@ -63,10 +64,10 @@ export async function onEvent(msg) {
 }
 
 // ---------- small pieces ----------
-const hue = (s) => [...s].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 360, 7);
+const hue = (s) => [...s].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 290, 7) + 140;  // past the muddy yellows
 const letter = (name) => esc([...(name || "?")][0].toUpperCase());
 /** A round picture with someone's first letter. Friends get a color from their id, profiles pick theirs. */
-export const avatar = (name, { id = "", color = "" } = {}) => `<span class="avatar" style="--av:${color ? esc(color) : `hsl(${hue(id)} 55% 42%)`}" aria-hidden="true">${name ? letter(name) : `<svg><use href="#i-person"/></svg>`}</span>`;
+export const avatar = (name, { id = "", color = "" } = {}) => `<span class="avatar" style="--av:${color ? esc(color) : `oklch(.52 .14 ${hue(id)})`}${color && luminance(color) > .5 ? ";color:#000" : ""}" aria-hidden="true">${name ? letter(name) : `<svg><use href="#i-person"/></svg>`}</span>`;
 export const profileName = (p, spotifyName = "") => p.name || (p.id === "me" && spotifyName) || (p.id === "me" ? "Your profile" : "Profile");
 
 const DAY = 86400;
@@ -126,10 +127,10 @@ export async function friendsPage(main, _, alive) {
           ${f.song?.id ? `<button class="icon-btn" data-play aria-label="Play ${esc(f.song.title)}"><svg><use href="#i-play"/></svg></button>` : ""}
           ${f.song?.id ? `<button class="icon-btn react-btn" data-react aria-label="React to ${esc(f.song.title)}" title="React" aria-haspopup="menu">${friends.reactions[0]}</button>` : ""}
           <button class="icon-btn" data-more aria-label="More for ${esc(f.name)}" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></div>`).join("")}</div>`
-        : asks.length ? "" : `<p class="empty" style="padding-left:0">No friends here yet. Send someone your code, and paste theirs below.</p>`}
+        : asks.length ? "" : `<p class="empty">No friends here yet. Send someone your code, and paste theirs below.</p>`}
       ${list.length ? `${circles.daysHTML()}
       <div class="shelf-head"><h2 class="shelf-title">Groups</h2><button class="ghost small" id="new-group">New group</button></div>
-      ${d.groups.map(friendRow).join("") || `<p class="empty" style="padding-left:0">A chat with several friends at once, songs and all.</p>`}
+      ${d.groups.map(friendRow).join("") || `<p class="empty">A chat with several friends at once, songs and all.</p>`}
       ${together.sectionHTML(d)}` : ""}
       ${doorHTML()}
       ${weekHTML(list)}
@@ -148,7 +149,7 @@ export async function friendsPage(main, _, alive) {
     if (input) { input.value = typed; if (typing === "friend-code") input.focus(); }
   }
   const PRIVACY = "Notes to friends go through ntfy.sh, a free message service. They're locked on this PC first, so ntfy can see that something was sent, when, and from which internet address, but not what it says.";
-  const off = () => { main.innerHTML = `<div class="page">${subHead("Friends")}<h1 class="page-title">Friends</h1><p class="empty" style="padding-left:0">Friends and messages are off on this profile.</p></div>`; };
+  const off = () => { main.innerHTML = `<div class="page">${subHead("Friends")}<h1 class="page-title">Friends</h1><p class="empty">Friends and messages are off on this profile.</p></div>`; };
   const intro = () => {
     main.innerHTML = `<div class="page friends-page">${subHead("Friends")}<h1 class="page-title">Friends</h1>
       <section class="block intro"><h2>Listen with your friends</h2>
@@ -336,7 +337,7 @@ async function chatList(main, alive) {
   const draw = () => {
     const list = [...friends.friends.filter((f) => f.state === "friend"), ...(friends.groups ?? [])].sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
     main.innerHTML = `<div class="page">${subHead("Messages")}<h1 class="page-title">Messages</h1>
-      ${list.map(friendRow).join("") || `<p class="empty" style="padding-left:0">Messages with friends show up here. <a href="#/friends"><b>${friends.on ? "Add a friend" : "Turn on friends"}</b></a></p>`}</div>`;
+      ${list.map(friendRow).join("") || `<p class="empty">Messages with friends show up here. <a href="#/friends"><b>${friends.on ? "Add a friend" : "Turn on friends"}</b></a></p>`}</div>`;
   };
   if (alive()) draw();
 }
@@ -385,7 +386,7 @@ export async function concertsPage(main, _, alive) {
       ${d.error ? `<p class="status-line bad"><svg><use href="#i-x"/></svg>${esc(d.error)}</p>` : ""}
       ${d.ready ? `<p class="page-sub">Artists you follow or play a lot, within ${d.radius} miles of ${esc(d.place)}. <button class="ghost small" id="check-shows">Check now</button></p>` : ""}
       ${[...months].map(([m, list]) => `<h2 class="shelf-title">${esc(m)}</h2><div class="shows">${list.map((c) => `<div class="show-row">${showHTML(c)}<button class="icon-btn show-cal" data-id="${esc(c.id)}" aria-label="Add ${esc(c.artist)} to your calendar" title="Add to your calendar" aria-haspopup="menu"><svg><use href="#i-calendar"/></svg></button></div>`).join("")}</div>`).join("")
-        || (d.ready ? `<p class="empty" style="padding-left:0">${d.checked ? "Nothing near you right now. Pulsar looks every day and tells you when something comes up." : "Looking…"}</p>` : "")}
+        || (d.ready ? `<p class="empty">${d.checked ? "Nothing near you right now. Pulsar looks every day and tells you when something comes up." : "Looking…"}</p>` : "")}
       <section class="been-to"></section>
       ${kid ? "" : setup}</div>`;
     gigsSection($(".been-to", main));

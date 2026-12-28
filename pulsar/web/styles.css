@@ -50,7 +50,7 @@
 }
 :root[data-theme="soundcloud"] {   /* light pages, orange accent, dark header, like SoundCloud */
   --void: #f2f2f2; --night: #ffffff; --deep: #f2f2f2; --rise: #e6e6e6; --line: #e5e5e5;
-  --star: #333333; --haze: #757575; --beam: #ff5500; --on-beam: #ffffff; --heart: #ff5500;
+  --star: #333333; --haze: #696969; --beam: #ff5500; --on-beam: #ffffff; --heart: #ff5500;
   --display: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
   --body: "Instrument Sans", "Segoe UI", system-ui, Arial, sans-serif;
   --display-weight: 700; --display-spacing: -0.015em;
@@ -66,7 +66,7 @@
 }
 :root[data-theme="applemusic"] {   /* light, the player along the top */
   --void: #f5f5f7; --night: #ffffff; --deep: #f2f2f4; --rise: #e5e5e9; --line: #e2e2e6;
-  --star: #1d1d1f; --haze: #6e6e73; --beam: #fa2d48; --on-beam: #ffffff; --heart: #fa2d48;
+  --star: #1d1d1f; --haze: #66666b; --beam: #fa2d48; --on-beam: #ffffff; --heart: #fa2d48;
   --display: -apple-system, "Segoe UI", system-ui, Arial, sans-serif; --body: -apple-system, "Segoe UI", system-ui, Arial, sans-serif;
   --display-weight: 700; --display-spacing: -0.02em;
   --art-radius: 10px; --beam-show: none; --hero-tint: #d8d8de;
@@ -829,6 +829,8 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .top-search > svg { color: var(--void); }
   .top-search input { color: var(--void); }
   .top-search input::placeholder { color: #535353; }
+  .top-search:is(:hover, :focus-within) { background: var(--star); }  /* it stays light while you type */
+  .top-search input::-webkit-search-cancel-button { filter: grayscale(1) brightness(.5); }
   .main { padding-top: env(safe-area-inset-top); }
   .app[data-tab="search"] .main { padding-top: 0; }
   .tabs {
@@ -1067,8 +1069,8 @@ dialog input:focus { border-color: var(--star); outline: none; }
 .account nav svg { width: 24px; height: 24px; }
 
 @media (min-width: 721px) {
-  .app[data-acts="words"] .actions :is(.big-play, [data-act="shuffle"]) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 128px; height: 40px; padding: 0 20px; border-radius: calc(8px * var(--round)); font-weight: 600; box-shadow: none; }
-  .app[data-acts="words"] .actions :is(.big-play, [data-act="shuffle"]) svg { width: 18px; height: 18px; }
+  .app[data-acts="words"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 128px; height: 40px; padding: 0 20px; border-radius: calc(8px * var(--round)); font-weight: 600; box-shadow: none; }
+  .app[data-acts="words"] .actions :is(.big-play, :is([data-act="shuffle"], [data-act="radio"])) svg { width: 18px; height: 18px; }
   .app[data-acts="words"] .act-word { display: inline; }
 
   .app[data-full], .app[data-full].np-off { grid-template-columns: var(--lib-w, var(--lib-d)) minmax(0, 1fr); grid-template-areas: "top top" "lib main" "bar bar"; }

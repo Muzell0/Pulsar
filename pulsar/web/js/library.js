@@ -245,7 +245,7 @@ export function itemMenu(it) {
   }
   if (it.kind === "artist") {
     return [
-      { text: "Go to artist", run: () => { location.hash = it.href; } },
+      { text: "Go to artist", icon: "i-person", run: () => { location.hash = it.href; } },
       ...pin,
       { sep: true },
       { text: "Unfollow", icon: "i-x", run: () => unfollowArtist(it.id, it.name) },

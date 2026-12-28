@@ -9,6 +9,7 @@
   :root[data-theme="amazon"] .top-nav a { font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
   :root[data-theme="amazon"] .top-nav a[aria-current="page"] { color: var(--beam); }
   :root[data-theme="amazon"] .app .top-search { border-radius: 999px; }
+  :root[data-theme="amazon"] { --page-x: clamp(24px, 5cqi, 80px); }
   :root[data-theme="amazon"] .page { padding: 28px clamp(24px, 5cqi, 80px) 48px; }
   :root[data-theme="amazon"] .shelf { grid-auto-columns: minmax(200px, 246px); }
   :root[data-theme="amazon"] .grid-cards { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }

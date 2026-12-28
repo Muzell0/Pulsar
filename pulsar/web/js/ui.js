@@ -104,11 +104,16 @@ export async function attempt(fn) {
 const menu = () => $("#menu");
 let menuAnchor = null;
 
-export function openMenu(anchor, items, at) {
+/** On a phone a menu is a sheet that slides up from the bottom, like the apps have. `about` puts a song on top of it. */
+export function openMenu(anchor, items, at, about = null) {
   const el = menu();
+  const sheet = matchMedia("(max-width: 720px)").matches;
+  el.classList.toggle("sheet", sheet);
+  el.style.translate = "";
+  el.scrollTop = 0;
   menuAnchor = anchor;
   const anyIcon = items.some((it) => it.icon);  // then every row leaves room for one, so the words line up
-  el.innerHTML = items.map((it, i) => {
+  el.innerHTML = (sheet && about ? `<header>${coverHTML(about.cover)}<span><b>${esc(about.title)}</b><small>${esc(artists(about))}</small></span></header>` : "") + items.map((it, i) => {
     if (it.sep) return "<hr>";
     if (it.label) return `<p>${esc(it.label)}</p>`;
     const role = it.checked !== undefined ? "menuitemradio" : "menuitem";
@@ -117,6 +122,8 @@ export function openMenu(anchor, items, at) {
     return `<button role="${role}" data-i="${i}"${checked} class="${it.cls ?? ""}">${icon}<span>${esc(it.text)}</span></button>`;
   }).join("");
   el.hidden = false;
+  if (sheet) el.style.left = el.style.top = "";
+  else {
   const z = zoom();
   const box = at ?? anchor.getBoundingClientRect();
   const r = { x: box.x / z, y: box.y / z, top: box.top / z, right: box.right / z, bottom: box.bottom / z };
@@ -126,11 +133,12 @@ export function openMenu(anchor, items, at) {
   const top = at ? r.y : r.bottom + 6;
   el.style.left = `${Math.max(8, Math.min(vw - mw - 8, left))}px`;
   el.style.top = `${top + mh + 8 > vh ? Math.max(8, (at ? r.y : r.top) - mh - 6) : top}px`;
+  }
   el.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     const it = items[Number(b.dataset.i)];
-    if (it.sub) return openMenu(anchor, [{ text: "Back", cls: "back", sub: null, run: () => openMenu(anchor, items, at) }, { sep: true }, ...it.sub()], at);
+    if (it.sub) return openMenu(anchor, [{ text: "Back", cls: "back", sub: null, icon: "i-chev-left", run: () => openMenu(anchor, items, at, about) }, { sep: true }, ...it.sub()], at, about);
     closeMenu();
     it.run?.();
   };
@@ -144,8 +152,37 @@ export function closeMenu() {
 
 document.addEventListener("pointerdown", (e) => {
   const el = menu();
-  if (!el.hidden && !el.contains(e.target) && !(menuAnchor && menuAnchor.contains?.(e.target))) closeMenu();
+  if (!el.hidden && !el.contains(e.target) && !(menuAnchor && !el.classList.contains("sheet") && menuAnchor.contains?.(e.target))) {
+    closeMenu();
+    if (el.classList.contains("sheet")) {  // the tap that puts the sheet away does nothing else
+      const eat = (c) => { c.preventDefault(); c.stopPropagation(); };
+      addEventListener("click", eat, { capture: true, once: true });
+      setTimeout(() => removeEventListener("click", eat, { capture: true }), 500);
+    }
+  }
 });
+
+// Drag a sheet down to put it away.
+{
+  let from = null, by = 0;
+  document.addEventListener("touchstart", (e) => { const el = e.target.closest?.("#menu.sheet"); from = el && el.scrollTop <= 0 ? e.touches[0].clientY : null; by = 0; }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (from === null) return;
+    by = Math.max(0, e.touches[0].clientY - from);
+    if (menu().scrollTop > 0) { from = null; by = 0; }
+    if (by) e.preventDefault();
+    menu().style.transition = "none";
+    menu().style.translate = `0 ${by}px`;
+  }, { passive: false });
+  const drop = () => {
+    if (from === null) return;
+    from = null;
+    menu().style.transition = menu().style.translate = "";
+    if (by > 90) closeMenu();
+  };
+  document.addEventListener("touchend", drop);
+  document.addEventListener("touchcancel", drop);
+}
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
 // Up, down, Home, End and the first letter move through an open menu.

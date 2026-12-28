@@ -75,7 +75,7 @@ input[type="range"]:active::-webkit-slider-thumb { scale: 1.25; }
 .burst i:nth-child(1) { rotate: 10deg; } .burst i:nth-child(2) { rotate: 55deg; } .burst i:nth-child(3) { rotate: 100deg; } .burst i:nth-child(4) { rotate: 145deg; }
 .burst i:nth-child(5) { rotate: 190deg; } .burst i:nth-child(6) { rotate: 235deg; } .burst i:nth-child(7) { rotate: 280deg; } .burst i:nth-child(8) { rotate: 325deg; }
 .burst i:nth-child(even) { width: 3px; height: 3px; opacity: .8; }
-#np-like, #bar-like { position: relative; }
+:where(#np-like, #bar-like) { position: relative; }
 @keyframes burst { from { transform: translateX(6px); } 60% { opacity: 1; } to { transform: translateX(22px) scale(.2); opacity: 0; } }
 @keyframes burst-ring { from { transform: scale(.4); } to { transform: scale(1.7); opacity: 0; border-width: 0; } }
 
@@ -139,7 +139,7 @@ dialog:not([open])::backdrop { opacity: 0; }
 :root[data-backdrop] .app .panel:not(.np) { background: var(--pane); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--star) 6%, transparent); }
 :root[data-backdrop] .app .main { background: var(--pane); }
 :root[data-backdrop] .app :is(.block, .create-btn) { background: var(--box); }
-:root[data-backdrop]:not([data-theme="soundcloud"]) .app :is(.top-search:not(:focus-within), .home-btn) { background: var(--box); }
+@media (min-width: 721px) { :root[data-backdrop]:not([data-theme="soundcloud"]) .app :is(.top-search:not(:focus-within), .home-btn) { background: var(--box); } }
 :root[data-backdrop]:not([data-theme="ytmusic"], [data-theme="soundcloud"]) .app .np-card { background: var(--box); }
 :root[data-backdrop] .app .round-btn { background: color-mix(in srgb, var(--night) 45%, transparent); }
 :root[data-backdrop] .app .hero { background: linear-gradient(180deg, color-mix(in srgb, var(--tint, var(--hero-tint)) 62%, transparent), color-mix(in srgb, var(--tint, var(--hero-tint)) 26%, transparent)); }
@@ -314,3 +314,24 @@ dialog:not([open])::backdrop { opacity: 0; }
 :root[data-motion="none"] :is(*, *::before, *::after):not(.spinner, .warn-prog, #btn-update.busy svg) { animation: none !important; transition: none !important; }
 :root[data-motion="none"] .skeleton { opacity: 1; }
 :root[data-motion="none"] ::backdrop { transition: none; }
+
+/* a light design's menus and boxes are white paper, not gray */
+:root[data-light] :is(.menu, dialog:not(.wrapped)) { background: var(--night); }
+
+/* ============ phones: a menu is a sheet ============ */
+.menu.sheet { inset: auto 0 0; z-index: 60; min-width: 0; max-width: none; max-height: min(80dvh, 80vh); padding: 22px 8px calc(14px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; overscroll-behavior: contain;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); transition: opacity var(--t2), translate var(--t3) var(--out), display var(--t3) allow-discrete; }
+.menu.sheet::before { content: ""; position: absolute; top: 9px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 4px; background: color-mix(in srgb, var(--star) 28%, transparent); }
+.menu.sheet[hidden] { scale: 1; translate: 0 100%; }
+@starting-style { .menu.sheet:not([hidden]) { scale: 1; translate: 0 60%; } }
+.menu.sheet button, .menu.sheet p { padding: 13px 14px; gap: 16px; font-size: 16px; border-radius: 10px; }
+.menu.sheet p { font-size: 13px; }
+.menu.sheet button svg { width: 22px; height: 22px; flex: none; }
+.menu.sheet header { display: flex; align-items: center; gap: 12px; padding: 4px 14px 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.menu.sheet header .cover { width: 48px; height: 48px; flex: none; border-radius: calc(4px * var(--round)); }
+.menu.sheet header span { min-width: 0; display: grid; gap: 1px; } .menu.sheet header :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.sheet header small { color: var(--haze); font-size: 14px; }
+@media (max-width: 720px) {
+  .page:has(> .sub-head) > :is(.page-title, .seg) { display: none; }
+  .customize:has(> .sub-head) .jump { top: 66px; }
+}

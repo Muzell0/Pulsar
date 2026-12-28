@@ -50,7 +50,7 @@ async function duplicates(main, alive) {
         ${g.twice.length ? `<p class="setting-sub">Twice in ${esc(g.twice.map((p) => p.name).join(", "))}.</p>` : ""}
         <div class="twin-acts"><button class="ghost small" data-merge>${g.copies.length > 1 ? "Keep the picked one" : "Keep one"}</button><button class="ghost small" data-leave>Leave them both</button></div>
       </section>`).join("")}</div>${d.count > d.groups.length ? `<p class="lede">The first ${d.groups.length}. The rest show up once these are done.</p>` : ""}`
-    : `<p class="empty" style="padding-left:0">No duplicates. Every song in your library is there once.</p>`}</div>`;
+    : `<p class="empty">No duplicates. Every song in your library is there once.</p>`}</div>`;
   $("[data-all]", main)?.addEventListener("click", async () => {
     if (!await confirmBox(`Merge ${plural(d.count, "song")}?`, "Each one keeps the copy at the top of its list: the one from a synced playlist, then a downloaded one. Playlists with a song twice keep it once.", "Merge them")) return;
     const r = await attempt(() => post("/api/tidy/merge", { all: true }));
@@ -96,7 +96,7 @@ async function gone(main, alive) {
         <div class="gone-acts"><button class="pill small" data-use="${i}">Use it</button><button class="ghost small" data-pick="${i}">Others</button></div>`
       : `<div class="gone-song"><span><small>${t.id in found ? "Nothing that's surely the same song" : "Looking for the same song…"}</small></span></div>
         <div class="gone-acts">${t.id in found ? `<button class="ghost small" data-pick="${i}">Look wider</button>` : ""}<button class="ghost small" data-keep="${i}">Leave it</button></div>`}</li>`).join("")}</ul>`
-      : `<p class="empty" style="padding-left:0">${d.checked || d.job?.status === "done" ? "Everything in your library still plays." : "Nothing found so far. A check asks YouTube about every song, which takes a few minutes for a big library."}</p>`;
+      : `<p class="empty">${d.checked || d.job?.status === "done" ? "Everything in your library still plays." : "Nothing found so far. A check asks YouTube about every song, which takes a few minutes for a big library."}</p>`;
   };
   const suggest = async () => {
     for (const t of d.songs) {
@@ -185,8 +185,8 @@ export async function compare(main, arg, alive) {
   $$("select", main).forEach((s) => s.addEventListener("change", go));
   $("[data-flip]", main).addEventListener("click", () => { location.hash = `#/compare/${b || ""}~${a || ""}`; });
   const out = $("[data-out]", main);
-  if (!a || !b) { out.innerHTML = `<p class="empty" style="padding-left:0">Pick two playlists to see what they share.</p>`; return; }
-  if (a === b) { out.innerHTML = `<p class="empty" style="padding-left:0">That's the same playlist twice. Pick another one.</p>`; return; }
+  if (!a || !b) { out.innerHTML = `<p class="empty">Pick two playlists to see what they share.</p>`; return; }
+  if (a === b) { out.innerHTML = `<p class="empty">That's the same playlist twice. Pick another one.</p>`; return; }
   const d = await api(`/api/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
   if (!alive()) return;
   const all = d.both.length + d.only_a.length + d.only_b.length, share = (k) => (d[k].length ? `flex:${Math.max(d[k].length, all / 60)}` : "display:none");

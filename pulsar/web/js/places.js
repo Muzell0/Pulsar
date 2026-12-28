@@ -51,7 +51,7 @@ export async function page(main, alive) {
       <div class="chips flat">${d.places.map((p) => `<button class="chip" data-place="${p.id}" aria-pressed="${p.id === open}">${esc(nameOf(p))} <small>${p.plays}</small></button>`).join("")}</div>
       ${o ? `<div class="settings-row place-head"><h2 class="shelf-title">${esc(nameOf(o))}</h2><button class="ghost small" data-more aria-haspopup="menu">Change</button></div><p class="page-sub">${plural(o.plays, "play")}${o.last ? `, last on ${new Date(o.last * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}` : ""}</p>
         ${o.tracks.length ? `<div class="settings-row"><button class="pill" data-play-all>Play this place</button></div><ol class="look-rows">${o.tracks.map((t, i) => `<li><button data-i="${i}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(artists(t))}</small></span><em>${plural(t.plays, "play")}</em></button></li>`).join("")}</ol>` : ""}`
-        : d.on ? `<p class="empty" style="padding-left:0">Play something and this place shows up.</p>` : ""}</div>`;
+        : d.on ? `<p class="empty">Play something and this place shows up.</p>` : ""}</div>`;
     main.onchange = async (e) => {
       if (e.target.matches("[data-on]") && await attempt(() => api("/api/places", { method: "PUT", body: { on: e.target.checked } }))) draw();
       if (e.target.matches("[data-send]")) {

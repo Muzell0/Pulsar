@@ -48,7 +48,7 @@ export async function look(main, arg, alive) {
   const d = await api(`/api/past/look?year=${/^\d{4}$/.test(arg) ? arg : 0}`);
   if (!alive()) return;
   if (!d.plays) {
-    main.innerHTML = `<div class="page look"><h1 class="page-title">Look back</h1><p class="empty" style="padding-left:0">Play some music and it adds up here. Or bring years of it at once: <a href="#/import"><b>import your Spotify, YouTube or Last.fm history</b></a>.</p></div>`;
+    main.innerHTML = `<div class="page look"><h1 class="page-title">Look back</h1><p class="empty">Play some music and it adds up here. Or bring years of it at once: <a href="#/import"><b>import your Spotify, YouTube or Last.fm history</b></a>.</p></div>`;
     return;
   }
   const s = d.streak, lists = { mile: d.milestones, first: d.firsts, ...Object.fromEntries(d.day.map((x) => [`d${x.year}`, x.tracks])) };
@@ -92,7 +92,7 @@ async function timeMachine(main, when, alive) {
       <div class="marks-act"><button class="pill" data-all>Play</button><button class="ghost" data-save>Save as a playlist</button><button class="ghost" data-pic>Make a picture</button></div>
       <h2 class="shelf-title">Most played</h2>${rowsHTML("top", d.tracks, (t) => plural(t.plays, "play"))}
       ${d.new.length ? `<h2 class="shelf-title">Heard for the first time</h2>${rowsHTML("fresh", d.new, () => "")}${d.new_count > d.new.length ? `<p class="lede">And ${n(d.new_count - d.new.length)} more.</p>` : ""}` : ""}`
-    : `<p class="empty" style="padding-left:0">No music on record for ${name}.</p>`}</div>`;
+    : `<p class="empty">No music on record for ${name}.</p>`}</div>`;
   if (!d.plays) return;
   const page = $(".look", main);
   wire(page, { top: d.tracks, fresh: d.new });

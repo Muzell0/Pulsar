@@ -49,7 +49,7 @@ export function sectionHTML(d) {
     ${on.map(([id, s]) => { const inside = `<span class="blend-pic" aria-hidden="true">${people.avatar("You", { id: "me" })}${people.avatar(nameOf(id), { id })}</span><span><b>You and ${esc(nameOf(id))}</b><small>${words[s]}</small></span>`;
       return s === "on" ? `<a class="friend-row" href="#/mix/blend-${esc(id)}">${inside}</a>` : `<div class="friend-row">${inside}</div>`; }).join("")}
     ${lists.map((s) => `<a class="friend-row" href="#/playlist/${esc(s.playlist)}"><span class="avatar"><svg aria-hidden="true"><use href="#i-list"/></svg></span><span><b>${esc(s.name)}</b><small>${esc(withWho(s))}</small></span></a>`).join("")}
-    ${on.length || lists.length ? "" : `<p class="empty" style="padding-left:0">A daily mix of two tastes, or a playlist everyone adds to.</p>`}`;
+    ${on.length || lists.length ? "" : `<p class="empty">A daily mix of two tastes, or a playlist everyone adds to.</p>`}`;
 }
 export function newMenu(anchor) {
   const blends = people.friends().blends ?? {}, free = pals().filter((f) => !blends[f.id] || blends[f.id] === "wants");

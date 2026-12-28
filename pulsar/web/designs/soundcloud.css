@@ -10,7 +10,7 @@
 :root[data-theme="soundcloud"] .card:hover { background: transparent; }
 :root[data-theme="soundcloud"] .pill { background: var(--beam); color: var(--on-beam); }
 :root[data-theme="soundcloud"] .chip { background: var(--night); border: 1px solid var(--line); }
-:root[data-theme="soundcloud"] .chip:is([aria-pressed="true"], .on) { border-color: var(--beam); color: var(--beam); background: var(--night); }
+:root[data-theme="soundcloud"] .chip:is([aria-pressed="true"], [aria-current="page"], .on) { border-color: var(--beam); color: var(--beam); background: var(--night); }
 :root[data-theme="soundcloud"] .ghost { border-color: var(--line); font-weight: 500; }
 :root[data-theme="soundcloud"] h2.shelf-title { font-size: 22px; font-weight: 600; }
 :root[data-theme="soundcloud"] :is(.play-btn, .big-play) { background: var(--beam); color: var(--on-beam); }

@@ -139,7 +139,7 @@ input[type="range"].looping { --loop: linear-gradient(90deg, transparent var(--l
 
 /* ---- finding things (js/find.js) ---- */
 .cover.surprise { background: linear-gradient(135deg, #ff7a3d, #d83a8f 60%, #6a3df0); color: #fff; }
-button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: inherit; cursor: pointer; }
+button.tile { width: 100%; text-align: left; font-family: inherit; color: inherit; cursor: pointer; }
 .label-card { display: grid; gap: 4px; width: 100%; text-align: left; }
 .label-card .cover { width: 100%; margin-bottom: 8px; }
 .label-card b { font-weight: 500; }
@@ -632,10 +632,10 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 @media (max-width: 720px) { .shelf-wood { --side: 27vw; --gap: 8px; padding: 0 10px; grid-template-columns: repeat(3, 1fr); } .sleeve-name { display: none; } }
 
 /* covers that drift: it grows and slides while the part you see stays where it is */
-:root[data-drift][data-motion="full"]:not([data-art="vinyl"], [data-art="round"]) .orb-art { animation: drift 26s ease-in-out infinite alternate; }
+:root[data-drift][data-motion="full"]:not([data-art="vinyl"], [data-art="round"]) .orb-art { animation: cover-drift 26s ease-in-out infinite alternate; }
 :root[data-drift][data-motion="full"]:not([data-art="vinyl"], [data-art="round"]) .orb:has(.orb-art:not([hidden])) { border-radius: var(--art-radius); box-shadow: 0 14px 40px -8px rgba(0, 0, 0, .55); }
-:root[data-drift][data-motion="full"] .stage-art { animation: drift 26s ease-in-out infinite alternate; }
-@keyframes drift {
+:root[data-drift][data-motion="full"] .stage-art { animation: cover-drift 26s ease-in-out infinite alternate; }
+@keyframes cover-drift {
   0% { transform: none; clip-path: inset(0 round var(--art-radius, 8px)); }
   50% { transform: translate(2.6%, -2%) scale(1.09); clip-path: inset(5.963% 6.514% 2.294% 1.743% round var(--art-radius, 8px)); }
   100% { transform: translate(-3.6%, 3%) scale(1.16); clip-path: inset(4.310% 3.793% 9.483% 10% round var(--art-radius, 8px)); }
@@ -668,7 +668,7 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .skip { position: fixed; top: 8px; left: 50%; translate: -50% -80px; z-index: 99; padding: 10px 18px; border-radius: 999px; background: var(--star); color: var(--void); font-weight: 700; } .skip:focus { translate: -50% 0; }
 :root[data-contrast="on"] { --haze: color-mix(in srgb, var(--star) 86%, var(--void)) !important; --line: color-mix(in srgb, var(--star) 55%, transparent) !important; }
 :root[data-contrast="on"] :focus-visible { outline: 3px solid var(--star); outline-offset: 3px; }
-:root[data-contrast="on"] :is(.chip, .ghost, .panel, .block, .card, .tile, dialog, .menu, input, select, textarea) { border: 1px solid var(--line); }
+:root[data-contrast="on"] :is(.chip, .ghost, .panel, .block, .tile, dialog, .menu, input, select, textarea) { border: 1px solid var(--line); }
 :root[data-contrast="on"] button:disabled { opacity: .6; } :root[data-contrast="on"] .fine, :root[data-contrast="on"] small { opacity: 1; } :root[data-contrast="on"] input[type="range"] { border: 0; }
 
 /* tablets: the song along the top (or the left), the whole lyrics beside the queue (js/nowpage.js) */
@@ -752,7 +752,7 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .ep-foot { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--haze); }
 .ep-foot > span:not(.ep-tools) { white-space: nowrap; }
 .ep-play { background: var(--star); color: var(--void); border-radius: 50%; }
-.ep-play:hover { color: var(--void); transform: scale(1.05); }
+.app .ep-play.ep-play:is(:hover, :focus-visible, :active) { color: var(--void); transform: scale(1.05); }
 .ep-tools { margin-left: auto; display: flex; }
 .ep.heard :is(.cover, .ep-title, .ep-about) { opacity: .6; }
 .ep-bar { display: block; flex: 0 1 140px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -775,7 +775,7 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
   .ep { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; }
   .ep .cover { width: 56px; height: 56px; }
   .ep-foot { gap: 8px; }
-  .ep-foot .ep-bar { flex-basis: 50px; }
+  .ep-foot .ep-bar { display: none; }  /* "20 min left" says it already */
 }
 .find-row input[type="search"] { height: 42px; padding: 0 16px; border: 1px solid transparent; border-radius: 999px; background: var(--deep); color: var(--star); font: inherit; }
 .find-row input[type="search"]::placeholder { color: var(--haze); }
@@ -817,7 +817,7 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 #secure-body .settings-row + .setting-sub { margin-top: 12px; }
 
 /* ---- the DJ (assist.js) ---- */
-.dj-card { display: flex; align-items: center; gap: 16px; padding: 14px 18px; margin: 18px 0 26px; border-radius: 12px; background: var(--rise); transition: background .2s; max-width: 560px; }
+.dj-card { display: flex; align-items: center; gap: 16px; padding: 14px 18px; margin: 18px 0 26px; border-radius: calc(8px * var(--round)); background: var(--rise); transition: background .2s; max-width: 560px; }
 .dj-card:hover { background: color-mix(in srgb, var(--star) 12%, var(--rise)); }
 .dj-card b { font-size: 17px; } .dj-card small { display: block; color: var(--haze); font-size: 14px; }
 .dj-orb { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--beam); display: flex; align-items: center; justify-content: center; gap: 3px; }
@@ -839,3 +839,56 @@ button.tile { width: 100%; text-align: left; font: 700 1em var(--body); color: i
 .plugin-tools { display: flex; gap: 8px; flex: none; }
 .plugin-row .switch { flex: 1; min-width: 0; } .plugin-row .switch small[role="alert"] { color: var(--star); overflow-wrap: anywhere; }
 #plugins-body > .settings-row { margin: 14px 0; }
+
+/* ============ the polish pass: spacing, tap areas and small screens ============ */
+.page .empty { padding-inline: 0; }
+.lost .empty { padding-top: 0; }
+#genres { padding-top: 14px; }
+.spoken .find-row { margin-bottom: 26px; }
+.search-chips + #search-results .page > p { margin: 0; }
+.app h2.shelf-title[data-over-list] { margin: 4px var(--page-x, 26px) 12px; }
+/* some designs have wider pages: everything on them starts at the same line */
+@media (min-width: 721px) {
+  .main > .chips { padding-inline: var(--page-x, 24px); }
+  #search-results .shelf-title { padding-inline: var(--page-x, 24px); } #search-results .page .shelf-title, #search-results .search-head .shelf-title { padding-right: 0; }
+  #search-results .search-head .ghost { margin-right: var(--page-x, 24px); }
+}
+.app .shelf-head .shelf-title { margin: 0 !important; }
+.shelf-title:has(> .shelf-more) { display: flex; align-items: center; flex-wrap: wrap; row-gap: 6px; }
+.lib-page-head { flex-wrap: wrap; row-gap: 12px; } .lib-page-head .page-title { white-space: nowrap; }
+.lib-links { display: flex; flex-wrap: wrap; gap: 8px; } .lib-links .ghost { white-space: nowrap; }
+.act-more { display: contents; }
+.look-doors { grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); }
+.dj-orb.big { margin-bottom: 20px; }
+.marks-page .chips { margin-bottom: 12px; }
+/* a button, a box or a row of them, then the line that explains it */
+.block :is(.settings-row, .pill, .ghost, form, select, input, .chips) + p { margin-top: 12px; }
+.block p.alarm-next { margin: 12px 0 14px !important; }
+.block h2 + :is(.settings-row, .switch, .pill, .ghost) { margin-top: 12px; }
+/* small buttons and links take a finger's worth of space without looking bigger */
+@media (hover: none), (max-width: 720px) {
+  .ghost.small, .shelf-more, .look-back { position: relative; }
+  :is(.ghost.small, .shelf-more, .look-back)::after { content: ""; position: absolute; inset: -9px -5px; }
+}
+@media (max-width: 720px) {
+  .block { border-radius: calc(12px * var(--round)); }
+  .empty { padding-inline: 14px; }
+  :root .app h2.shelf-title[data-over-list] { margin-inline: 14px; }
+  .actions:has(> .act-more) .act-more { display: flex; gap: 8px; order: 20; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
+  .act-more > * { flex: none; }
+  .feed-item { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; } .feed-art .cover { width: 96px; }
+  .feed-acts { flex-wrap: wrap; gap: 6px; } .feed-acts .ghost { padding: 5px 10px; white-space: nowrap; }
+  .look-doors { grid-template-columns: 1fr 1fr; }
+  .look-top .stat-card:nth-child(3):last-child { grid-column: 1 / -1; }
+  .w-years { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .w-years a { padding: 28px 8px; font-size: 30px; text-align: center; }
+  .who-grid { gap: 16px 10px; } .who-grid button { width: 78px; } .who-grid .avatar { width: 72px; height: 72px; font-size: 30px; }
+}
+
+/* a message shows up top while the phone player is open, so it isn't lying on the play button */
+@media (max-width: 720px) { body:has(.app.now-open) .toast { bottom: auto; top: calc(54px + env(safe-area-inset-top)); } }
+.toast { text-wrap: balance; }
+.hero + #list > .empty { padding: 28px var(--page-x, 26px); }
+@media (max-width: 720px) {
+  .hero + #list > .empty { padding: 20px 14px; }
+  .shelf-title .shelf-more ~ .shelf-more { display: none; }  /* it's in the panel behind your picture too */
+}

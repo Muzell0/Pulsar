@@ -67,7 +67,7 @@ export async function labels(main, _, alive) {
       <div data-found></div>
       ${d.labels.length ? `<div class="chips flat">${d.labels.map((l, i) => `<button class="chip" data-label="${i}" aria-haspopup="menu">${esc(l.name)}</button>`).join("")}<button class="chip" data-check>Check now</button></div>
         <h2 class="shelf-title">New from your labels</h2>
-        ${d.releases.length ? `<div class="grid-cards">${d.releases.map((r, i) => `<div class="card"><button class="label-card" data-open="${i}">${coverHTML(r.cover)}<b>${esc(r.title)}</b><small>${esc(r.artist)}</small><small>${esc(r.label)}, ${new Date(`${r.date.length > 7 ? r.date : `${r.date}-01`}T12:00`).toLocaleDateString(undefined, { month: "short", day: r.date.length > 7 ? "numeric" : undefined })}</small></button></div>`).join("")}</div>` : `<p class="empty" style="padding-left:0">Nothing from them in the last four months.</p>`}` : ""}
+        ${d.releases.length ? `<div class="grid-cards">${d.releases.map((r, i) => `<div class="card"><button class="label-card" data-open="${i}">${coverHTML(r.cover)}<b>${esc(r.title)}</b><small>${esc(r.artist)}</small><small>${esc(r.label)}, ${new Date(`${r.date.length > 7 ? r.date : `${r.date}-01`}T12:00`).toLocaleDateString(undefined, { month: "short", day: r.date.length > 7 ? "numeric" : undefined })}</small></button></div>`).join("")}</div>` : `<p class="empty">Nothing from them in the last four months.</p>`}` : ""}
       <p class="setting-sub">From MusicBrainz, which people fill in by hand, so small labels can be a little behind.</p></div>`;
     $$(".label-card img", main).forEach((i) => i.addEventListener("error", () => i.remove()));
     $("form", main).addEventListener("submit", async (e) => {

@@ -10,7 +10,7 @@
 :root[data-theme="ytmusic"] .card .cover.round { border-radius: 50%; }
 :root[data-theme="ytmusic"] .chip { border-radius: calc(8px * var(--round)); background: rgba(255, 255, 255, .1); padding: 8px 12px; }
 :root[data-theme="ytmusic"] .chip:hover { background: rgba(255, 255, 255, .18); }
-:root[data-theme="ytmusic"] .chip:is([aria-pressed="true"], .on) { background: var(--star); color: var(--void); }
+:root[data-theme="ytmusic"] .chip:is([aria-pressed="true"], [aria-current="page"], .on) { background: var(--star); color: var(--void); }
 :root[data-theme="ytmusic"] .greeting { display: none; }
 :root[data-theme="ytmusic"] .moods { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; margin-bottom: 20px; min-height: 38px; }
 :root[data-theme="ytmusic"] .moods::-webkit-scrollbar { display: none; }
@@ -89,6 +89,7 @@
   :root[data-theme="ytmusic"] .lib .lib-item[aria-current="page"] .li-name { color: var(--star); }
 
   /* pages: a comfortable width, no shortcut tiles (they're in the menu) */
+  :root[data-theme="ytmusic"] { --page-x: clamp(24px, 6cqi, 100px); }
   :root[data-theme="ytmusic"] .page { padding: 20px clamp(24px, 6cqi, 100px) 48px; }
   :root[data-theme="ytmusic"] .greeting-row, :root[data-theme="ytmusic"] .tiles { display: none; }
 
