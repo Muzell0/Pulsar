@@ -11,7 +11,7 @@ if os.path.exists("pulsar/history.json"):  # Settings > Version history (install
     datas.append(("pulsar/history.json", "pulsar"))
 if os.path.exists("pulsar/build.json"):  # which build this is (pulsar/updater.py)
     datas.append(("pulsar/build.json", "pulsar"))
-for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen", "cryptography", "sudachipy", *(["tzdata"] if sys.platform == "win32" else [])):
+for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen", "cryptography", "sudachipy", "anthropic", *(["tzdata"] if sys.platform == "win32" else [])):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

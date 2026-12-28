@@ -31,6 +31,7 @@ import * as looks from "./looks.js";
 import * as coverflow from "./coverflow.js";
 import * as cards from "./cards.js";
 import * as run from "./run.js";
+import * as meaning from "./meaning.js";
 import * as day from "./day.js";
 import * as ears from "./ears.js";
 import * as blind from "./blind.js";
@@ -99,6 +100,7 @@ export function init(context) {
   sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   lore.init({ ctx });
   lines.init({ ctx });
+  meaning.init({ ctx });
   waysToPlay.init({ TrackList });
   records.init({ play: ctx.play });
   charts.init({ play: ctx.play });
@@ -894,6 +896,7 @@ const PAGES = {
     if (!synced) $(".hero h1", main).addEventListener("click", rename);
     const queueAll = { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) };
     const cover = { text: "Change the cover", icon: "i-paint", run: () => marks.pickCover(p, reload) };
+    const named = { text: "Ideas for a name and cover", icon: "i-chat", run: () => meaning.suggest(p, reload) };
     const older = { text: "How it changed over time", icon: "i-clock", run: () => marks.showHistory(p, reload) };
     const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
     const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
@@ -927,6 +930,7 @@ const PAGES = {
         { text: "Rename", run: rename },
         { text: p.description ? "Edit description" : "Add a description", run: describe },
         cover,
+        named,
         older,
         queueAll,
         { sep: true },
@@ -1051,6 +1055,7 @@ const PAGES = {
   cards: (main, _, alive) => cards.page(main, alive),
   run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
   intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
+  words: (main, arg, alive) => meaning.page(main, arg, alive),
   day: (main, arg, alive) => day.page(main, arg, alive),
   ears: (main, _, alive) => ears.page(main, alive, (fn) => { pageCleanup = fn; }),
   blind: (main, _, alive) => blind.blind(main, alive, (fn) => { pageCleanup = fn; }),
@@ -1322,6 +1327,7 @@ PAGES.settings = async function settings(main, arg, alive) {
     ${desk.settingsHTML()}
     ${sharein.settingsHTML()}
     ${day.settingsHTML()}
+    ${meaning.settingsHTML()}
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1449,7 +1455,7 @@ PAGES.settings = async function settings(main, arg, alive) {
   pc.drawPc();
   scrobbleBlock();
   pc.drawSiri(st);
-  sharein.draw(st); day.drawHome();
+  sharein.draw(st); day.drawHome(); meaning.drawKey();
   $("#tour-open")?.addEventListener("click", () => tour.open());
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
@@ -1837,10 +1843,12 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     main.innerHTML = wrap(head(sourceNote) + `<div class="lyrics" id="lyrics">${data.lines.map((l, i) =>
       l.text ? `<p class="lyric" data-i="${i}" data-t="${l.t}">${esc(l.text)}</p>` : `<p class="lyric gap" data-i="${i}" data-t="${l.t}"></p>`).join("")}</div>`);
     followAlong(main, data.lines, alive);
+    meaning.wire(main, t);
     words.spell(t.id, $$(".lyric", main), data.lines.map((l) => l.text));
   } else if (data.status === "plain") {
     main.innerHTML = wrap(head(`${sourceNote}. These aren't timed.`) + `<div class="lyrics plain">${(data.plain || "").split("\n").map((l) =>
       `<p class="lyric">${esc(l) || "&nbsp;"}</p>`).join("")}</div>`);
+    meaning.wire(main, t);
     words.spell(t.id, $$(".lyric", main), (data.plain || "").split("\n"));
   } else if (data.status === "instrumental") {
     main.innerHTML = wrap(head(esc(artists(t))) + `<div class="lyrics-empty"><h2>It's an instrumental</h2><p>No words in this one. Enjoy it.</p></div>`);
@@ -1869,6 +1877,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
       { text: "Copy the lyrics", icon: "i-link", run: () => words.copyLines(said) },
       ...(data.lines?.length ? [{ text: karaoke.on() ? "Karaoke is on" : "Karaoke", icon: "i-mic", sub: () => [{ text: "Light up each word", checked: karaoke.on(), run: () => { karaoke.set(!karaoke.on()); ctx.go(); } }, karaoke.voiceRow()] }] : []),
       words.translateRow(() => ctx.go()),
+      ...meaning.rows(),
       { text: "Fix the timing", icon: "i-clock", run: () => fixTiming(t, data, said) },
       ...(words.canSpell(said) ? [{ text: words.spellingOn() ? "Hide sing-along spelling" : "Show sing-along spelling", icon: "i-mic", run: async () => { if (await words.toggleSpelling(data.lines?.length ? data.lines.map((l) => l.text) : (data.plain || "").split("\n"))) ctx.go(); } }] : []),
       { sep: true }] : []),
