@@ -360,6 +360,15 @@ class YouTubeSource:
             "related": [c for c in (card(i, "artist") for i in (a.get("related") or {}).get("results") or []) if c],
         }
 
+    async def discography(self, channel_id: str) -> dict:
+        """The artist with every album, not only the ones on their page."""
+        a = await self._call("Loading that artist", self.ytm.get_artist, channel_id)
+        part = a.get("albums") or {}
+        rows = part.get("results") or []
+        if part.get("browseId") and part.get("params"):
+            rows = await self._call("Loading their albums", self.ytm.get_artist_albums, part["browseId"], part["params"], limit=None) or rows
+        return {"name": a.get("name") or "", "cover": _big_image(a.get("thumbnails")), "albums": [c for c in (card(i, "album") for i in rows) if c]}
+
     async def album(self, browse_id: str) -> dict:
         a = await self._call("Loading that album", self.ytm.get_album, browse_id)
         thumbs = a.get("thumbnails")

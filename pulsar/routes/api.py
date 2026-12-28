@@ -122,6 +122,7 @@ async def likes(request: Request):
 async def like(track: Track, request: Request):
     _state(request).db.like(track)
     _state(request).player._changed()
+    _state(request).friends.circles.heard(track, liked=True)
     return {"ok": True}
 
 

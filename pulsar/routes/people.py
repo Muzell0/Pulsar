@@ -280,6 +280,17 @@ async def taste(fid: str, request: Request):
     return f.circles.taste(fid)
 
 
+class FiveIn(BaseModel):
+    tracks: list[Track] = Field(max_length=5)
+
+
+@router.put("/friends/me/five")
+@_said_no
+async def set_five(body: FiveIn, request: Request):
+    """The songs that sum you up, on your page for friends."""
+    return {"five": _friends(request).circles.set_five(body.tracks)}
+
+
 # ---- Blend and shared playlists (together.py) ----
 class ShareIn(BaseModel):
     playlist: str = Field(max_length=40)

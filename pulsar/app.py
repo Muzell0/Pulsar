@@ -59,7 +59,7 @@ from .lyrics import Lyrics
 from .updater import Updater
 from .spotify_playback import SpotifyPlayback
 from .whisper import WhisperMaker
-from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
+from .routes import api, around as around_routes, credits as credits_routes, debug as debug_routes, diagnostics as diagnostics_routes, discover, extras as extras_routes, guests as guests_routes, spoken as spoken_routes, keep as keep_routes, find, library, past as past_routes, lyrics as lyrics_routes, people as people_routes, phone as phone_routes, assistants as helper_routes, plugins as plugin_routes, platforms as platforms_routes, settings as settings_routes, pc as pc_routes, safe as safe_routes, sift as sift_routes, lore as lore_routes, songs as songs_routes, spotify as spotify_routes, stream, sync as sync_routes, themes as themes_routes, sound as sound_routes, tidy as tidy_routes, update
 from . import signin, trace as tracing
 from .sources import local, tools
 from .sources.soundcloud import SoundCloudSource
@@ -349,6 +349,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
                 "can_update": here and up.mode in ("git", "exe")}  # updates install only on this computer
 
     app.include_router(sift_routes.router)
+    app.include_router(lore_routes.router)
     app.include_router(sound_routes.router)  # first: api.py ends with a catch-all for /player/…
     app.include_router(api.router)
     app.include_router(library.router)

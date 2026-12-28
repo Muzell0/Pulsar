@@ -445,4 +445,5 @@ do. Their terms of service may not allow apps like this, so use it for yourself,
 family, and not to make money.
 
 Fonts: Figtree, Unbounded, Instrument Sans, Manrope, Plus Jakarta Sans, Outfit, Space Grotesk, Fraunces
-and JetBrains Mono, all under the SIL Open Font License (`pulsar/web/fonts`).
+and JetBrains Mono, all under the SIL Open Font License (`pulsar/web/fonts`). The world map is drawn from
+[Natural Earth](https://www.naturalearthdata.com) data (public domain), by way of world-atlas (ISC).

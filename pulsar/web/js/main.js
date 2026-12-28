@@ -56,6 +56,7 @@ import * as tour from "./tour.js";
 import * as trace from "./trace.js";
 import * as debug from "./debug.js";
 import * as sift from "./sift.js";
+import * as lore from "./lore.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -153,6 +154,7 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     ...(t.album_id ? [{ text: "Go to album", icon: "i-disc", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
     ...(t.spoken ? spoken.trackRows(t) : [{ text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
+      { text: "The story of this song", icon: "i-book", run: () => lore.open(t) },
       { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
@@ -940,6 +942,7 @@ function onEvent(msg) {
     if (isOutput() && state.playing && state.current && !state.external) trace.wanted(state.current.id);
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
+    if (prev?.current?.id !== state.current?.id && state.playing) people.sameTime(state.current);
     access.songChanged(state.current, state.playing);
     assist.onState(state);
     video.follow(state);

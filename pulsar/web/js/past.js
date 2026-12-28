@@ -5,6 +5,7 @@ import { api, post } from "./api.js";
 import * as store from "./store.js";
 import { $, $$, esc, art, artists, ask, attempt, confirmBox, coverHTML, openDialog, plural, toast } from "./ui.js";
 import { readable } from "./tint.js";
+import { editGoals } from "./lore.js";
 
 let kit;  // { ctx, TrackList }
 export const init = (k) => { kit = k; };
@@ -56,7 +57,7 @@ export async function look(main, arg, alive) {
   main.innerHTML = `<div class="page look">
     <h1 class="page-title">Look back</h1>
     <p class="lede">${plural(d.plays, "play")} since ${at(d.since)}. <a href="#/import">Add another app's history</a> or see <a href="#/apps">what each app gets used for</a>.</p>
-    <div class="look-doors"><a href="#/wrapped/${d.years[0]}"><b>Wrapped ${d.years[0]}</b><small>Your year as a story</small></a><a href="#/places"><b>Where you were</b><small>The songs of each place</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a></div>
+    <div class="look-doors"><a href="#/wrapped/${d.years[0]}"><b>Wrapped ${d.years[0]}</b><small>Your year as a story</small></a><a href="#/places"><b>Where you were</b><small>The songs of each place</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a><a href="#/trophies"><b>Trophies</b><small>What it all adds up to</small></a><a href="#/world"><b>Your world map</b><small>Where your artists are from</small></a><a href="#/games"><b>Games</b><small>Play with your own music</small></a><button data-goals><b>Goals</b><small>Rings that fill on Home</small></button></div>
     <div class="look-top">
       <div class="stat-card"><span class="stat-name">Streak</span><strong class="stat-big">${n(s.now)}</strong><small>${s.now ? `${s.now === 1 ? "day" : "days in a row"} with music${s.played_today ? "" : ". Play something today to keep it"}` : "Play something today to start one"}</small></div>
       <div class="stat-card"><span class="stat-name">Longest streak</span><strong class="stat-big">${n(s.best)}</strong><small>days in a row${s.best_end ? `, up to ${at(new Date(`${s.best_end}T12:00`) / 1000)}` : ""}</small></div>
@@ -73,6 +74,7 @@ export async function look(main, arg, alive) {
     <h2 class="shelf-title">First and last</h2><p class="lede">Your most played songs, and when each one started.</p>
     ${rowsHTML("first", d.firsts, (t) => `${plural(t.plays, "play")}<small>${at(t.first)} to ${at(t.last)}</small>`)}
   </div>`;
+  $("[data-goals]", main).onclick = () => editGoals();
   wire($(".look", main), lists);
   $(".cal", main).addEventListener("click", (e) => { const b = e.target.closest("[data-day]"); if (b) location.hash = `#/look/${b.dataset.day}`; });
   const box = $(".cal", main);  // this year: today is at the right end

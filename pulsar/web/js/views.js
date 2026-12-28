@@ -23,6 +23,8 @@ import * as safe from "./safe.js";
 import * as trace from "./trace.js";
 import * as debug from "./debug.js";
 import * as sift from "./sift.js";
+import * as lore from "./lore.js";
+import * as games from "./games.js";
 import * as checkup from "./checkup.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
@@ -74,6 +76,8 @@ export function init(context) {
   find.init({ ctx });
   tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
+  lore.init({ ctx });
+  games.init(ctx);
   story.init({ ctx });
   people.init(ctx);
   select.init(context);
@@ -492,6 +496,7 @@ const PAGES = {
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
       <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${recentCards.length ? assist.cardHTML() : ""}
+      <section id="goals"></section>
       <section id="today"></section>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
@@ -514,6 +519,8 @@ const PAGES = {
       wireShelves(box);
     };
     sift.today($("#today", main), alive);
+    lore.drawGoals($("#goals", main), alive);
+    lore.news();
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => drop("#made-for-you", "Made for you", mixes)).catch(() => {});
@@ -962,7 +969,7 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
@@ -991,6 +998,11 @@ const PAGES = {
   debug: (main, arg, alive) => debug.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
   picks: (main, arg, alive) => sift.picks(main, arg, alive),
   deep: (main, id, alive) => sift.deep(main, id, alive),
+  story: (main, id, alive) => lore.story(main, id, alive),
+  trophies: (main, _, alive) => lore.trophies(main, _, alive),
+  world: (main, _, alive) => lore.world(main, _, alive),
+  discography: (main, id, alive) => lore.discography(main, id, alive),
+  games: (main, arg, alive) => games.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
   capsules: (main, _, alive) => sift.capsules(main, _, alive),
   checkup: (main, _, alive) => checkup.page(main, _, alive),
   labels: (main, arg, alive) => find.labels(main, arg, alive),

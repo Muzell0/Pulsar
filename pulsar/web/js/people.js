@@ -57,9 +57,11 @@ export async function onEvent(msg) {
   if (msg.picked) { toast(`${msg.picked}'s song of the day: ${msg.text}`, { action: "Show", run: () => (location.hash = "#/friends") }); await circles.loadDays(); }
   together.onEvent(msg);
   if (msg.taste) return circles.onTaste(msg.taste);
+  if (msg.played) toast(msg.liked ? `${msg.played} liked ${msg.title}, the song you sent` : `${msg.played} played ${msg.title}, the song you sent`);
   if (msg.asked) toast(`${msg.asked} wants to be friends`, { action: "Show", run: () => (location.hash = "#/friends") });
   if (msg.joined) toast(`You and ${msg.joined} are friends now`);
   await loadFriends();
+  sameTime();
   if (onScreen("friends") || (open?.kind === "chat" && open.alive())) open.draw();
 }
 
@@ -105,6 +107,20 @@ function friendRow(f) {
 }
 
 // ---------- friends ----------
+// Playing the same artist as a friend, right now: a small spark on the cover, once for each time.
+const sparked = new Set();
+export function sameTime(t = ctx?.current()) {
+  if (!t || t.spoken || !friends.on) return;
+  const mine = (t.artists?.[0] ?? "").toLowerCase();
+  for (const f of friends.friends) {
+    if (!mine || !f.live || (f.song?.artists?.[0] ?? "").toLowerCase() !== mine || sparked.has(`${f.id}${f.at}`)) continue;
+    sparked.add(`${f.id}${f.at}`);
+    document.body.classList.add("same-time");
+    setTimeout(() => document.body.classList.remove("same-time"), 5200);
+    toast(f.song.id === t.id ? `You and ${f.name} are playing the same song right now` : `You and ${f.name} are both playing ${t.artists[0]} right now`, { action: "Say hi", run: () => (location.hash = `#/messages/${f.id}`) });
+  }
+}
+
 export async function friendsPage(main, _, alive) {
   open = { kind: "friends", alive, draw: () => draw() };
   await Promise.all([loadFriends(), circles.loadDays()]);
@@ -128,7 +144,7 @@ export async function friendsPage(main, _, alive) {
           ${f.song?.id ? `<button class="icon-btn react-btn" data-react aria-label="React to ${esc(f.song.title)}" title="React" aria-haspopup="menu">${friends.reactions[0]}</button>` : ""}
           <button class="icon-btn" data-more aria-label="More for ${esc(f.name)}" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></div>`).join("")}</div>`
         : asks.length ? "" : `<p class="empty">No friends here yet. Send someone your code, and paste theirs below.</p>`}
-      ${list.length ? `${circles.daysHTML()}
+      ${list.length ? `${circles.daysHTML()}${circles.fivesHTML(d, list)}
       <div class="shelf-head"><h2 class="shelf-title">Groups</h2><button class="ghost small" id="new-group">New group</button></div>
       ${d.groups.map(friendRow).join("") || `<p class="empty">A chat with several friends at once, songs and all.</p>`}
       ${together.sectionHTML(d)}` : ""}
@@ -175,6 +191,8 @@ export async function friendsPage(main, _, alive) {
   main.onclick = async (e) => {
     const b = e.target.closest("button");
     if (b?.id === "new-group") return circles.newGroup();
+    if (b?.id === "pick-five") return circles.pickFive(async () => { await loadFriends(); if (alive()) draw(); });
+    if (b?.dataset.five !== undefined) return circles.playFive(b.dataset.five);
     if (b?.id === "pick-day") return circles.pickDay();
     if (b?.dataset.daySong !== undefined) return circles.playDay(b.dataset.id);
     if (b && await together.onClick(b)) return;
@@ -286,7 +304,7 @@ export async function messagesPage(main, id, alive) {
       return `${!p || m.at - p.at > 3600 ? `<time>${stamp(m.at)}</time>` : ""}<div class="msg${m.mine ? " mine" : ""}${m.react ? " react" : ""}" data-i="${i}">
         ${gid && !m.mine && p?.who !== m.who ? `<small>${esc(m.name)}</small>` : ""}
         ${t ? `<button class="msg-song" data-song${t.id ? "" : " disabled"}>${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${m.start ? `From ${circles.clock(m.start)} • ` : ""}${esc(artists(t))}</small></span>${t.id ? `<svg aria-hidden="true"><use href="#i-play"/></svg>` : ""}</button>` : ""}
-        ${m.text ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}</div>`;
+        ${m.text ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}${m.mine && m.heard ? `<small class="heard">${m.liked ? `<svg aria-hidden="true"><use href="#i-heart"/></svg>` : ""}${esc(f.name)} ${m.liked ? "liked it" : "played it"} ${esc(ago(m.heard))}</small>` : ""}</div>`;
     }).join("") || `<p class="empty">Say hi to ${esc(f.name)}. You can send songs too: use the note button here, or a song's menu.</p>`);
     if (html === drawn) return;
     const atEnd = !drawn || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
