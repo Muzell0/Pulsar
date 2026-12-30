@@ -23,6 +23,8 @@ import traceback
 import weakref
 from pathlib import Path
 
+from . import memory
+
 log = logging.getLogger("pulsar.trace")
 
 KEEP = 5000                 # events in memory
@@ -311,7 +313,7 @@ class Trace:
 
     def system(self) -> dict:
         return {"pulsar": self.version, "system": f"{platform.system()} {platform.release()} {platform.version()}"[:120], "python": platform.python_version(),
-                "app": "installed" if getattr(sys, "frozen", False) else "source", "memory_mb": memory_mb(), "threads": threading.active_count(),
+                "app": "installed" if getattr(sys, "frozen", False) else "source", "memory_mb": memory_mb(), "memory": memory.used(), "threads": threading.active_count(),
                 "up_minutes": round((self.clock() - self.started) / 60)}
 
     def report(self, extra: dict | None = None) -> str:

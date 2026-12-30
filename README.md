@@ -19,6 +19,10 @@ at the top right (on Home on a phone) makes it look like another music app inste
 
 - **Home:** your pins, Recently played, YouTube Music's shelves, **New from artists you follow**, and
   your listening stats. Shelves have arrows that scroll a screenful at a time.
+- **Player page** (the ••• menu, or `#/player`; F fills the screen): 31 player looks, from a dark star and a
+  fish tank to a boombox, and 15 lyric styles that fill in word by word. V goes to the next one.
+- **Nebula** (Settings > Customize): the whole app takes on the colors of the cover that's playing, with the
+  song big on Home inside a ring that moves with the sound. Both parts have their own switch too.
 - **Listening stats:** each week's minutes, top song, top artist and songs that were new to you, next to
   the weeks before it, plus 4 weeks, 6 months and all time. Share a week as text.
 - **Recents:** what you played, by day and by the playlist or album you played it from.

@@ -3,7 +3,7 @@
 
 import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiError } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, pic, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
 import * as safe from "./safe.js";
 import * as views from "./views.js";
@@ -16,6 +16,7 @@ import { tintOf } from "./tint.js";
 import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
+import * as aura from "./aura.js";
 import * as gadgets from "./gadgets.js";
 import * as wave from "./wave.js";
 import * as vinyl from "./vinyl.js";
@@ -594,15 +595,17 @@ blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?
 let loudWas = null;  // what the volume was before a workout turned it down
 run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
 gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
-  search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isOpen() });
+  search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isFull() });
 stage.init(() => {
   const t = state?.current, pos = currentPosition(), dur = t?.duration || 1, peaks = t && wave.peaksOf(t.id);
   return {
     bins: engine.spectrum(), pos, playing: !!state?.playing, bpm: t?.sound?.bpm ?? 118,
     loud: peaks ? (peaks[Math.min(peaks.length - 1, Math.floor((pos / dur) * peaks.length))] ?? 50) / 100 : 0.55,
-    hue: Number(/hsl\((\d+)/.exec(app.style.getPropertyValue("--song-tint"))?.[1] ?? 210),
+    dur, hue: Number(/hsl\((\d+)/.exec(app.style.getPropertyValue("--song-tint"))?.[1] ?? 210),
   };
-});
+}, (t) => attempt(() => post("/api/player/seek", { value: t })));
+aura.init({ state: () => state, hear: () => stage.heard(), surprise: () => find.surprise() });
+views.usePlayer({ dock: (box) => stage.dock(box, () => stage.draw(state)), undock: stage.undock });
 vinyl.init({ play });
 origins.init({ play, current: () => state?.current });
 quiz.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
@@ -774,12 +777,12 @@ function renderQueue(stay = false) {
   const more = s.queue.length - to;
   queueEl.classList.toggle("show-past", behind > 0);
   const past = before ? `<li class="q-label">Before this queue</li>${before.map((t, i) => `<li class="q-item q-old" data-old="${i}">
-      ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
+      ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
       <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub"><span>${esc(artists(t))}</span></div></div></li>`).join("")}`
     : `<li><button class="q-more" data-past>${from ? `Show what played before (${from.toLocaleString()})` : "Show what played before this queue"}</button></li>`;
   queueEl.innerHTML = past + s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
-      ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
+      ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
       <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub">${why(i) === "smart" ? '<i class="spark" title="Added by smart shuffle">✦</i>' : ""}<span>${esc(artists(t))}</span></div></div>
       <button class="icon-btn" data-act="remove" aria-label="Remove ${esc(t.title)} from the queue"><svg><use href="#i-x"/></svg></button>
     </li>`).join("") + (more > 0 ? `<li class="q-empty">and ${more.toLocaleString()} more</li>` : "");
@@ -855,6 +858,8 @@ function render(prev) {
 
   for (const [input] of seekers) { input.max = t?.duration || 1; input.disabled = !t; }
   renderQueue();
+  aura.follow(s.external && !t ? null : t);
+  aura.drawCard();
   stage.draw(s);
   car.draw(s);
   ambient.follow(!!s?.playing);
@@ -882,7 +887,7 @@ function syncLikeButtons() {
   $("#np-like").setAttribute("aria-pressed", on);
   $("#bar-like").setAttribute("aria-pressed", on);
 }
-store.onChange((what) => { if (what === "likes") syncLikeButtons(); });
+store.onChange((what) => { if (what === "likes") { syncLikeButtons(); aura.drawCard(); } });
 
 video.setClock(() => currentPosition());
 function currentPosition() {
@@ -961,8 +966,8 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "n") $("#btn-next").click();
   else if (e.key === "p") $("#btn-prev").click();
   else if (e.key === "f") stage.toggle(() => stage.draw(state));
-  else if (e.key === "v" && stage.isOpen()) stage.nextScene();
-  else if (e.key === "Escape") { if (stage.isOpen()) stage.close(); else if (app.classList.contains("queue-open")) app.classList.remove("queue-open"); else if (nowpage.isOpen()) closeNow(); }
+  else if (e.key.toLowerCase() === "v" && stage.isOpen()) stage.nextScene(e.shiftKey);
+  else if (e.key === "Escape") { if (stage.isFull()) stage.close(); else if (app.classList.contains("queue-open")) app.classList.remove("queue-open"); else if (nowpage.isOpen()) closeNow(); }
   else if (e.key === "l") store.toggleLike(state?.current);
 });
 
@@ -1110,9 +1115,11 @@ upBtn.addEventListener("click", async () => {
 });
 
 // Spotify's ••• menu: what the other designs have as buttons along the top.
+setTimeout(() => state?.current && aura.offer(toast), 20000);  // once ever, and only while something plays
 $("#btn-dots").addEventListener("click", (e) => openMenu(e.currentTarget, [
   { text: "Change the design", icon: "i-paint", run: () => designMenu($("#btn-dots")) },
   { text: "Import music", icon: "i-import", run: () => (location.hash = "#/import") },
+  { text: "Player page", icon: "i-disc", run: () => (location.hash = "#/player") },
   { text: "Full screen", icon: "i-full", run: () => stage.toggle(() => stage.draw(state)) },
   { text: "Mini player", icon: "i-mini", run: pc.mini },
   { text: "Type a command (Ctrl + K)", icon: "i-search", run: command.open },

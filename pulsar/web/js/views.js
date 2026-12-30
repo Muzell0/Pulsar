@@ -5,8 +5,10 @@ import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
   coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
+  pic,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
+import * as aura from "./aura.js";
 import { enableSwipe, SWIPES } from "./swipe.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
@@ -496,7 +498,14 @@ export async function render(route) {
   renderLibraryList();
 }
 
+let player = { dock() {}, undock() {} };
+export const usePlayer = (p) => { player = p; };
 const PAGES = {
+  async player(main) {  // the player, big (stage.js)
+    main.innerHTML = `<div class="now-page"></div>`;
+    pageCleanup = () => player.undock();
+    await player.dock($(".now-page", main));
+  },
   async home(main, _, alive) {
     const data = await api("/api/home");
     if (!alive()) return;
@@ -543,6 +552,7 @@ const PAGES = {
     </div>`;
     wireCards(main, cardLists);
     drawMoods(main, alive);
+    aura.home($(".page", main), greeting());
     if (shell().waves) homeSide(main, data.recent, alive);
     if (shell().flow) flow(main, alive);
     $("[data-surprise]", main)?.addEventListener("click", find.surprise);
@@ -1358,7 +1368,7 @@ PAGES.settings = async function settings(main, arg, alive) {
       <h2>Keyboard shortcuts</h2>
       <dl class="keys">
         ${[["Space", "Play or pause"], ["Ctrl + Right / Left", "Next or previous song"], ["Shift + Right / Left", "Jump 5 seconds"],
-          ["Ctrl + Up / Down", "Volume"], ["Ctrl + K", "Type what you want, like \"shuffle gym\""], ["/ or Ctrl + L", "Search"], ["L", "Like the song that's playing"], ["F", "Full screen"], ["Ctrl or Shift + Click", "Pick several songs"], ["N / P", "Next or previous song"]]
+          ["Ctrl + Up / Down", "Volume"], ["Ctrl + K", "Type what you want, like \"shuffle gym\""], ["/ or Ctrl + L", "Search"], ["L", "Like the song that's playing"], ["F", "Full screen"], ["V", "The next player or lyric style (Shift + V goes back)"], ["Ctrl or Shift + Click", "Pick several songs"], ["N / P", "Next or previous song"]]
           .map(([k, what]) => `<div><dt>${k.split(" ").map((w) => (/^(\+|\/|or)$/.test(w) ? w : `<kbd>${w}</kbd>`)).join(" ")}</dt><dd>${what}</dd></div>`).join("")}
       </dl>
     </section>
@@ -1876,6 +1886,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
   const said = data.lines?.length ? data.lines.map((l) => l.text) : (data.plain || "").split("\n").filter((l) => l.trim());
   $("[data-act=lyrics-more]", main)?.addEventListener("click", (e) => ctx.menu(e.currentTarget, [
     ...(said.length ? [
+      { text: "Lyric styles", icon: "i-paint", run: () => { try { localStorage.setItem("pulsar.scene", localStorage.getItem("pulsar.scene.words") || "cine:beside"); } catch {} location.hash = "#/player"; } },
       { text: "Fill a screen with them", icon: "i-full", run: words.wall },
       ...(matchMedia("(pointer: coarse)").matches ? [] : [{ text: "Float them", icon: "i-desktop", sub: floatRows }]),
       { text: "Pick lines to keep or share", icon: "i-heart", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now")), data.lines?.map((l) => l.t)) },
@@ -2098,7 +2109,7 @@ async function homeSide(main, recent, alive) {
   const side = document.createElement("aside");
   side.className = "home-side";
   side.innerHTML = lists.map(([, href, title, tracks], n) => `<section><h2><span>${esc(title)}</span><a href="${href}">View all</a></h2>${tracks.map((t, i) => `<button class="side-song" data-list="${n}" data-i="${i}" aria-label="Play ${esc(t.title)}">
-    ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<span class="thumb blank"><svg><use href="#i-pulsar"/></svg></span>`}
+    ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<span class="thumb blank"><svg><use href="#i-pulsar"/></svg></span>`}
     <span class="r-main"><span class="r-sub"><span>${esc(artists(t))}</span></span><span class="r-title">${esc(t.title)}</span></span></button>`).join("")}</section>`).join("");
   side.addEventListener("click", (e) => {
     const b = e.target.closest(".side-song");
@@ -2179,7 +2190,7 @@ async function suggestFor(main, id, list, alive) {
       if (!left.length) return load();
       box.innerHTML = `<div class="search-head"><div><h2 class="shelf-title">Recommended</h2><p class="fine">Songs that go with what's in this playlist</p></div><button class="ghost small" data-more>Refresh</button></div>
         ${left.map((t, i) => `<div class="suggest-row" data-i="${i}">
-          <button class="suggest-song" data-play aria-label="Play ${esc(t.title)}">${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<span class="thumb blank"><svg><use href="#i-pulsar"/></svg></span>`}
+          <button class="suggest-song" data-play aria-label="Play ${esc(t.title)}">${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<span class="thumb blank"><svg><use href="#i-pulsar"/></svg></span>`}
             <span class="r-main"><span class="r-title">${esc(t.title)}</span><span class="r-sub"><span>${esc(artists(t))}</span></span></span></button>
           <button class="ghost small" data-add aria-label="Add ${esc(t.title)}">Add</button></div>`).join("")}`;
     };

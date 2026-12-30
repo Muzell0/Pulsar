@@ -21,6 +21,21 @@ export function art(url) {
   return t ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}` : url;
 }
 
+// Covers come in several sizes, and the browser takes the one that fits: a 544 pixel picture in a 40 pixel
+// row costs over a megabyte of memory each time.
+const SIZES = [
+  [/^(https:\/\/[\w-]+\.(?:googleusercontent|ggpht)\.com\/.+=)w\d+-h\d+(.*)$/, (m) => [120, 226, 360, 544].map((n) => [`${m[1]}w${n}-h${n}${m[2]}`, n])],
+  [/^(https:\/\/i\d?\.sndcdn\.com\/.+-)t500x500(\.\w+.*)$/, (m) => [["large", 100], ["t300x300", 300], ["t500x500", 500]].map(([s, n]) => [m[1] + s + m[2], n])],
+  [/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:b273|1e02|4851)(\w+)$/, (m) => [["4851", 64], ["1e02", 300], ["b273", 640]].map(([s, n]) => [m[1] + s + m[2], n])],
+  [/^(https:\/\/i\.ytimg\.com\/vi\/[\w-]+\/)hqdefault\.jpg$/, (m) => [["mqdefault", 320], ["hqdefault", 480]].map(([s, n]) => [`${m[1]}${s}.jpg`, n])],
+];
+export const sizesOf = (url) => { for (const [re, all] of SIZES) { const m = re.exec(url ?? ""); if (m) return all(m); } return null; };
+/** The address of a cover for an <img loading="lazy">, in every size there is. */
+export function pic(url) {
+  const all = sizesOf(url);
+  return `src="${esc(art(url))}"${all ? ` srcset="${all.map(([u, n]) => `${esc(u)} ${n}w`).join(", ")}" sizes="auto, 200px"` : ""}`;
+}
+
 export const skeletonHTML = (rows = 7) => `<div class="skeleton" role="status" aria-busy="true" aria-label="Loading">${"<i></i>".repeat(rows)}</div>`;
 
 export function clock(s) {
@@ -266,8 +281,8 @@ export function coverHTML(urls, { kind, round = false, cls = "" } = {}) {
   if (kind === "marks") return `<div class="cover marks ${cls}"><svg><use href="#i-star"/></svg></div>`;
   if (kind === "podcasts" || kind === "books") return `<div class="cover ${kind} ${cls}"><svg><use href="#${kind === "books" ? "i-book" : "i-mic"}"/></svg></div>`;
   if (kind === "local") return `<div class="cover local ${cls}"><svg><use href="#i-folder"/></svg></div>`;
-  if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img src="${esc(art(u))}" alt="" loading="lazy">`).join("")}</div>`;
-  if (list.length) return `<div class="cover${r} ${cls}"><img src="${esc(art(list[0]))}" alt="" loading="lazy"></div>`;
+  if (list.length >= 4) return `<div class="cover mosaic ${cls}">${list.slice(0, 4).map((u) => `<img ${pic(u)} alt="" loading="lazy">`).join("")}</div>`;
+  if (list.length) return `<div class="cover${r} ${cls}"><img ${pic(list[0])} alt="" loading="lazy"></div>`;
   return `<div class="cover${r} ${cls}"><svg><use href="#i-pulsar"/></svg></div>`;
 }
 
@@ -288,7 +303,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
   // addedBy: null to hide the column, else a function turning a Spotify user id into a name
   const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
   const rows = tracks.map((t, i) => {
-    const thumb = t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
+    const thumb = t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
     const isSaved = saved?.has(t.id) || t.downloaded;
     const src = isSaved
       ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`

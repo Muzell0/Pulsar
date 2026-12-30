@@ -1,56 +1,122 @@
-// Full screen (the F key, or the button at the right of the player bar): the cover big over
-// its own colors, the line being sung, and what's next. Esc or F closes it.
+// The player, big: on its own page (#/player) or over the whole screen (the F key, or the button at the right of the
+// player bar). What fills it is yours to pick: the cover, a little world around it (players.js), something drawn
+// from the music (scenes.js), an old player (gadgets.js), or the words in one of many styles (cinema.js).
 
-import { $, art, artists, clock, openMenu } from "./ui.js";
-import { currentLine } from "./nowlyrics.js";
-import { SCENES, play } from "./scenes.js";
+import { $, $$, art, artists, clock, esc, openDialog, sizesOf } from "./ui.js";
+import { current as lyricsOf, currentLine } from "./nowlyrics.js";
+import { SCENES, bands, play } from "./scenes.js";
 import { GADGETS, open as openGadget } from "./gadgets.js";
+import { motion } from "./theme.js";
+import * as aura from "./aura.js";
+import * as store from "./store.js";
 
-let el = null, idle, hear = () => ({}), stopScene = null, gadget = null, last = null;
-export const init = (ask) => { hear = ask; };
+let el = null, idle, hear = () => ({}), again = () => {}, seek = () => {}, last = null, page = null;
+let stopScene = null, gadget = null, words = null, wordsFor = "", looks = null, styles = null;
+export const heard = () => hear();
+export const init = (ask, go) => { hear = ask; seek = go; };
 
-const KEY = "pulsar.scene";
-const scene = () => { try { const s = localStorage.getItem(KEY); return SCENES[s] || GADGETS[s] ? s : ""; } catch { return ""; } };
-/** The cover, something that moves with the music, or an old player. */
+// ---------- what fills it ----------
+const KEY = "pulsar.scene", WORDS = "cine:";
+const isWords = (id) => id.startsWith(WORDS);
+/** Every choice on one side, in order: [id, name]. */
+const list = (side) => (side === "words" ? Object.entries(styles?.STYLES ?? {}).map(([k, s]) => [WORDS + k, s.name])
+  : [["", "Cover"], ...Object.entries(looks?.LOOKS ?? {}).map(([k, [n]]) => [k, n]), ...Object.entries(SCENES).map(([k, [n]]) => [k, n]), ...Object.entries(GADGETS).map(([k, g]) => [k, g.name])]);
+const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+function scene() {
+  const id = kept() ?? (page ? `${WORDS}beside` : "");
+  return list(isWords(id) ? "words" : "players").some(([x]) => x === id) ? id : "";
+}
+const load = async () => { [looks, styles] = await Promise.all([looks ?? import("./players.js"), styles ?? import("./cinema.js")]); };
 function pick(id) {
-  try { localStorage.setItem(KEY, id); } catch {}
+  try { localStorage.setItem(KEY, id); localStorage.setItem(`${KEY}.${isWords(id) ? "words" : "players"}`, id); } catch {}
   show();
   if (last) draw(last);
 }
+const step = (by) => { const all = list(isWords(scene()) ? "words" : "players"), at = all.findIndex(([id]) => id === scene()); pick(all[(at + by + all.length) % all.length][0]); };
+/** V: the next one. Shift+V: the one before. */
+export const nextScene = (back = false) => step(back ? -1 : 1);
+
+let next = [], nextFor = "";
+/** What a look draws with: the song, its colors and the covers that come after it. */
+function facts() {
+  const h = hear(), a = aura.current(), t = last?.current;
+  return { cover: a.cover, colors: a.colors, next, pos: h.pos, dur: h.dur, title: t?.title ?? "", artist: t ? artists(t) : "" };
+}
+const small = (url) => { const all = sizesOf(url); return all ? all[Math.min(1, all.length - 1)][0] : url; };
+const upNext = (state, n) => [...new Set((state?.queue ?? []).slice((state?.index ?? 0) + 1).map((t) => t.cover).filter((c) => c && c !== state.current?.cover))].slice(0, n);
+function loadNext(state) {
+  const want = upNext(state, 7), key = want.join();
+  if (key === nextFor) return;
+  nextFor = key;
+  Promise.all(want.map((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = art(small(u)); }))).then((all) => { if (nextFor === key) next = all.filter(Boolean); });
+}
+
 function show() {
   stopScene?.();
   gadget?.stop();
-  stopScene = gadget = null;
-  const id = isOpen() ? scene() : "", canvas = $(".stage-canvas", el), box = $(".stage-gadget", el);
-  el.dataset.kind = SCENES[id] ? "scene" : GADGETS[id] ? "gadget" : "";
-  canvas.hidden = !SCENES[id];
+  words?.stop();
+  stopScene = gadget = words = null;
+  wordsFor = "";
+  if (!el) return;
+  const id = isOpen() ? scene() : "", canvas = $(".stage-canvas", el), box = $(".stage-gadget", el), cine = $(".cine", el);
+  const look = looks?.LOOKS[id], drawn = !!(SCENES[id] || look);
+  el.dataset.kind = isWords(id) ? "words" : drawn ? "scene" : GADGETS[id] ? "gadget" : "";
+  el.dataset.view = id;
+  look ? (el.dataset.own = "") : delete el.dataset.own;
+  canvas.hidden = !drawn;
   box.hidden = !GADGETS[id];
+  cine.hidden = !isWords(id);
   if (SCENES[id]) stopScene = play(canvas, id, hear);
-  if (GADGETS[id]) { gadget = openGadget(box, id, hear); }
-  if (isOpen()) window.dispatchEvent(new Event("pulsar:buttons"));
-  $(".stage-pick span", el).textContent = SCENES[id]?.[0] ?? GADGETS[id]?.name ?? "Cover";
+  if (look) stopScene = play(canvas, id, hear, () => { const one = look[1](); return (g, w, h, b, dt) => one(g, w, h, b, dt, facts()); });
+  if (GADGETS[id]) gadget = openGadget(box, id, hear);
+  if (isWords(id)) words = styles.show(cine, id.slice(WORDS.length), hear, { seek, small, calm: motion() !== "full" });
+  if (!isOpen()) return;
+  window.dispatchEvent(new Event("pulsar:buttons"));
+  const side = isWords(id) ? "words" : "players", all = list(side);
+  $(".stage-pick span", el).textContent = all.find(([x]) => x === id)?.[1] ?? "Cover";
+  $$("[data-side]", el).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.side === side)));
+  $(".stage-dots div", el).innerHTML = all.map(([x, n]) => `<button type="button" data-view="${x}" aria-label="${esc(n)}" title="${esc(n)}"${x === id ? ' aria-current="true"' : ""}></button>`).join("");
 }
-const scenesMenu = () => {
-  const now = scene(), row = (id, text) => ({ text, checked: id === now, run: () => pick(id) });
-  return [row("", "Cover"), { label: "Moves with the music" }, ...Object.entries(SCENES).map(([k, [n]]) => row(k, n)), { label: "Old players" }, ...Object.entries(GADGETS).map(([k, g]) => row(k, g.name))];
-};
-/** Opens the menu of them. */
-export const choose = () => setTimeout(() => isOpen() && $(".stage-pick", el).click(), 250);
-/** V: the next one. */
-export function nextScene() {
-  const all = ["", ...Object.keys(SCENES), ...Object.keys(GADGETS)];
-  pick(all[(all.indexOf(scene()) + 1) % all.length]);
+
+// ---------- all of them at once ----------
+export async function choose() {
+  await load();
+  const d = openDialog("stage-all", "stage-all"), now = scene();
+  const tile = ([id, name], cls = "") => `<button type="button" class="view-tile ${cls}" data-view="${id}"${id === now ? ' aria-current="true"' : ""}>`;
+  const wordTile = ([id, name]) => `${tile([id, name], "for-words")}<span class="view-pic cine-${id.slice(5)}"><b>${esc(styles.STYLES[id.slice(5)].sample ?? "la la")}</b></span><small>${esc(name)}</small></button>`;
+  const lookTile = ([id, name]) => `${tile([id, name])}<span class="view-pic">${SCENES[id] || looks.LOOKS[id] ? `<canvas width="240" height="150" data-paint="${id}"></canvas>` : `<img alt="" src="${esc(last?.current?.cover ? art(small(last.current.cover)) : "")}"${last?.current?.cover ? "" : " hidden"}>${GADGETS[id] ? '<i></i>' : ""}`}</span><small>${esc(name)}</small></button>`;
+  const players = list("players"), old = players.filter(([id]) => GADGETS[id]);
+  d.innerHTML = `<div class="view-head"><h2>What fills the player</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+    <h3>Lyrics</h3><div class="view-grid">${list("words").map(wordTile).join("")}</div>
+    <h3>Players</h3><div class="view-grid">${players.filter(([id]) => !GADGETS[id]).map(lookTile).join("")}</div>
+    <h3>Old players</h3><div class="view-grid">${old.map(lookTile).join("")}</div>`;
+  d.onclick = (e) => { const b = e.target.closest("[data-view]"); if (b) { d.close(); pick(b.dataset.view); } else if (e.target === d || e.target.closest("[data-close]")) d.close(); };
+  d.showModal();
+  $("[aria-current]", d)?.scrollIntoView({ block: "center" });
+  // real pictures of each, a few moments in, one after the other so the list opens at once
+  const level = new Float32Array(32), x = facts();
+  for (const c of $$("canvas", d)) {
+    await new Promise((ok) => setTimeout(ok));
+    if (!d.open) return;
+    const id = c.dataset.paint, one = (looks.LOOKS[id] ?? SCENES[id])[1](), g = c.getContext("2d");
+    for (let i = 0; i < 45; i++) { bands(null, { loud: 0.7, pos: i / 15, bpm: 120 }, level); one(g, 240, 150, level, 1 / 15, SCENES[id] ? aura.current().colors[0].h : { ...x, pos: 60, dur: 200 }); }
+  }
 }
 
 const HTML = `
   <img class="stage-back" alt="" aria-hidden="true">
   <canvas class="stage-canvas" hidden aria-hidden="true"></canvas>
   <div class="stage-gadget" hidden></div>
-  <button class="stage-pick" aria-haspopup="menu" title="What fills the screen (V)"><svg aria-hidden="true"><use href="#i-pulsar"/></svg><span>Cover</span></button>
+  <div class="cine" hidden></div>
+  <div class="stage-top">
+    <div class="stage-side" role="group" aria-label="What fills the screen"><button type="button" data-side="players" aria-pressed="true">Player</button><button type="button" data-side="words" aria-pressed="false">Lyrics</button></div>
+    <button class="stage-pick" aria-haspopup="dialog" title="All of them (V is the next one)"><svg aria-hidden="true"><use href="#i-pulsar"/></svg><span>Cover</span></button>
+  </div>
+  <button class="icon-btn stage-big" aria-label="Fill the screen" title="Fill the screen (F)"><svg><use href="#i-full"/></svg></button>
   <button class="icon-btn stage-x" aria-label="Close full screen" title="Close (Esc)"><svg><use href="#i-x"/></svg></button>
   <div class="stage-song">
     <img class="stage-art" alt="">
-    <div class="stage-text"><h2></h2><p class="stage-artist"></p><p class="stage-line" aria-live="off"></p></div>
+    <div class="stage-text"><h2></h2><p class="stage-artist"></p><button class="icon-btn stage-like" aria-label="Like" aria-pressed="false"><svg><use href="#i-heart"/></svg></button><p class="stage-line" aria-live="off"></p></div>
   </div>
   <div class="stage-foot">
     <div class="stage-progress"><span></span><div><i></i></div><span></span></div>
@@ -62,27 +128,44 @@ const HTML = `
       <button class="icon-btn" data-ctl="repeat" aria-label="Repeat" data-mode="off"><svg><use href="#i-repeat"/></svg><i class="one">1</i></button>
     </div>
     <p class="stage-next"></p>
-  </div>`;
+  </div>
+  <div class="stage-dots"><button class="icon-btn" data-step="-1" aria-label="The one before" title="The one before (Shift+V)"><svg><use href="#i-chev-left"/></svg></button><div></div><button class="icon-btn" data-step="1" aria-label="The next one" title="The next one (V)"><svg><use href="#i-chev-right"/></svg></button></div>`;
 
-export const isOpen = () => !!el && !el.hidden;
+export const isOpen = () => !!el && !el.hidden && el.isConnected;
+/** Over everything, not just on its page. */
+export const isFull = () => isOpen() && !el.classList.contains("docked");
 
 export function draw(state) {
-  if (!isOpen()) return;
   last = state;
+  if (!isOpen()) return;
   gadget?.draw(state);
-  const t = state?.current, next = state?.queue?.[state.index + 1];
+  loadNext(state);
+  const t = state?.current, after = state?.queue?.[state.index + 1];
   for (const img of [$(".stage-back", el), $(".stage-art", el)]) {
     img.hidden = !t?.cover;
-    if (t?.cover) img.src = art(t.cover);
+    if (t?.cover && img.dataset.of !== t.cover) { img.dataset.of = t.cover; img.src = art(t.cover); }
   }
   $("h2", el).textContent = t?.title ?? "Nothing playing";
   $(".stage-artist", el).textContent = t ? artists(t) : "";
-  $(".stage-next", el).textContent = next ? `Next: ${next.title} by ${artists(next)}` : "";
+  $(".stage-next", el).textContent = after ? `Next: ${after.title} by ${artists(after)}` : "";
+  $(".stage-like", el).hidden = !t;
+  $(".stage-like", el).setAttribute("aria-pressed", String(!!t && store.liked.has(t.id)));
+  sing();
+}
+/** Gives the lyric style its words, once they're there. */
+function sing() {
+  if (!words) return;
+  const t = last?.current, got = t ? lyricsOf(t.id) : { status: "none" }, key = `${t?.id}:${got ? got.status : "?"}`;
+  if (key === wordsFor) return;
+  wordsFor = key;
+  words.song(t, got?.status === "synced" ? got.lines : null, upNext(last, 12));
+  $(".cine", el).dataset.note = !t || !got || got.status === "synced" ? "" : got.status === "instrumental" ? "An instrumental, so there's nothing to sing" : got.status === "plain" ? "These lyrics have no timing, so the words can't follow the song" : "No lyrics for this one yet";
 }
 
 export function tick(pos, dur) {
   if (!isOpen()) return;
   gadget?.tick(pos, dur);
+  sing();
   const [a, b] = el.querySelectorAll(".stage-progress span");
   a.textContent = clock(pos);
   b.textContent = clock(dur);
@@ -91,34 +174,78 @@ export function tick(pos, dur) {
   if (line.textContent !== text) line.textContent = text;
 }
 
-/** `redraw` fills it in from the player's state (main.js has that). */
-export function toggle(redraw) {
-  if (isOpen()) return close();
-  if (!el) {
-    el = document.createElement("div");
-    el.className = "stage";
-    el.setAttribute("role", "dialog");
-    el.setAttribute("aria-label", "Full screen player");
-    el.innerHTML = HTML;
-    $(".app").append(el);
-    $(".stage-x", el).addEventListener("click", close);
-    $(".stage-pick", el).addEventListener("click", (e) => openMenu(e.currentTarget, scenesMenu()));
-    const wake = () => { el.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => el.classList.add("idle"), 3500); };
-    el.addEventListener("pointermove", wake);
-    el.addEventListener("pointerdown", wake);
-  }
+function build() {
+  if (el) return;
+  el = document.createElement("div");
+  el.className = "stage";
+  el.innerHTML = HTML;
+  $(".stage-x", el).addEventListener("click", close);
+  $(".stage-pick", el).addEventListener("click", choose);
+  $(".stage-big", el).addEventListener("click", () => toggle(again));
+  $(".stage-like", el).addEventListener("click", () => store.toggleLike(last?.current));
+  $(".stage-progress div", el).addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(), dur = last?.current?.duration; if (dur) seek(((e.clientX - r.left) / r.width) * dur); });
+  el.addEventListener("click", (e) => {
+    const by = e.target.closest("[data-step]"), dot = e.target.closest(".stage-dots [data-view]"), side = e.target.closest("[data-side]")?.dataset.side;
+    if (by) step(Number(by.dataset.step));
+    if (dot) pick(dot.dataset.view);
+    if (side) { let was = null; try { was = localStorage.getItem(`${KEY}.${side}`); } catch {} pick(list(side).some(([x]) => x === was) ? was : side === "words" ? `${WORDS}beside` : ""); }
+  });
+  store.onChange((what) => { if (what === "likes" && isOpen()) $(".stage-like", el).setAttribute("aria-pressed", String(!!last?.current && store.liked.has(last.current.id))); });
+  const wake = () => { el.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => el.classList.add("idle"), 3500); };
+  el.addEventListener("pointermove", wake);
+  el.addEventListener("pointerdown", wake);
+}
+let hid = false;  // the panel at the right says the same things, so the page takes its place
+function wide(on) {
+  const c = $(".app").classList;
+  if (on && !c.contains("np-off")) { hid = true; c.add("np-off"); }
+  if (!on && hid) { hid = false; c.remove("np-off"); }
+}
+function place(full) {
+  build();
+  el.classList.toggle("docked", !full);
+  full ? el.setAttribute("role", "dialog") : el.removeAttribute("role");
+  el.setAttribute("aria-label", full ? "Full screen player" : "Player");
+  (full ? $(".app") : page).append(el);
+  wide(!!page);
   el.hidden = false;
   el.classList.remove("idle");
+}
+/** The page #/player: the same player, inside the window. `redraw` fills it in from the player's state. */
+export async function dock(box, redraw) {
+  await load();
+  if (!box.isConnected) return;
+  page = box;
+  again = redraw;
+  if (!isFull()) place(false);
+  show();
+  redraw();
+}
+/** You left the page. */
+export function undock() {
+  page = null;
+  wide(false);
+  if (el && !isFull()) { el.hidden = true; show(); el.remove(); }
+}
+
+/** Over the whole screen, or back. */
+export async function toggle(redraw) {
+  if (isFull()) return close();
+  again = redraw;
   // Phones and the desktop window may refuse real full screen; filling the window still works.
   document.documentElement.requestFullscreen?.().catch(() => {});
+  await load();
+  place(true);
   show();
   redraw();
 }
 
 export function close() {
-  if (!isOpen()) return;
+  if (!isFull()) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (page?.isConnected) { place(false); show(); return again(); }
   el.hidden = true;
   show();
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) close(); });
+addEventListener("pulsar:theme", () => { if (words) { show(); if (last) draw(last); } });  // more or less movement

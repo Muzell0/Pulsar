@@ -159,8 +159,8 @@ function pulsar() {
 export const SCENES = { stars: ["Star field", stars], tunnel: ["Waveform tunnel", tunnel], liquid: ["Liquid", liquid], pulsar: ["Pulsar", pulsar] };
 
 /** Runs a scene in a canvas. ask(): { bins, loud, pos, bpm, playing, hue }. Returns stop(). */
-export function play(canvas, id, ask) {
-  const draw = SCENES[id][1](), g = canvas.getContext("2d", { alpha: false }), level = new Float32Array(32);
+export function play(canvas, id, ask, make = SCENES[id][1]) {  // make: one from players.js
+  const draw = make(), g = canvas.getContext("2d", { alpha: false }), level = new Float32Array(32);
   let on = true, last = performance.now(), hue = null, slow = 0, sharp = Math.min(1.5, devicePixelRatio || 1);
   const step = (now) => {
     if (!on) return;
