@@ -52,6 +52,10 @@ class UpdateError(Exception):
     pass
 
 
+class WrongFingerprint(UpdateError):
+    pass
+
+
 @dataclass
 class UpdateStatus:
     mode: str = "none"          # git | exe | none
@@ -99,7 +103,7 @@ class Updater:
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
         try:
             r = subprocess.run(
-                [self.git, *args], cwd=self.root, capture_output=True, text=True,
+                [self.git, *args], cwd=self.root, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=timeout, env=env, creationflags=NO_WINDOW,
             )
         except subprocess.TimeoutExpired:
@@ -213,7 +217,7 @@ class Updater:
             raise UpdateError("The download was cut off. Check your internet connection and try again.")
         if h.hexdigest() != want.lower():
             part.unlink(missing_ok=True)
-            raise UpdateError("The downloaded installer doesn't match GitHub's fingerprint, so Pulsar deleted it. Try again.")
+            raise WrongFingerprint("The downloaded installer doesn't match GitHub's fingerprint, so Pulsar deleted it. Try again.")
         os.replace(part, dest)
         dest.with_suffix(".sha256").write_text(want.lower())
         self._tidy_versions()
@@ -412,12 +416,18 @@ class Updater:
                 "commit": self.status.commit, "will_restart": bool(self.restart and before != after)}
 
     def _apply_release(self) -> dict:
-        if not self._release:
-            self._check_release()
+        self._check_release()  # always: a newer build may have replaced the one that was found hours ago
         if not self._release:
             return {"updated": False, "files": 0, "installed_packages": False, "commit": self.status.commit, "will_restart": False}
+        try:
+            self.pending_installer = self._download_release()
+        except WrongFingerprint:  # a new build went up in the middle of this: look again, once
+            old = self._release["digest"]
+            self._check_release()
+            if not self._release or self._release["digest"] == old:
+                raise
+            self.pending_installer = self._download_release()
         version = self._release["version"]
-        self.pending_installer = self._download_release()
         # Pulsar closes, the installer runs, and it opens the new version (see desktop.py).
         return {"updated": True, "files": 0, "installed_packages": False, "commit": f"v{version}",
                 "will_restart": bool(self.restart)}

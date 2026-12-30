@@ -94,6 +94,28 @@ def test_quitting_installs_without_reopening(up, monkeypatch, tmp_path):
     assert "/NOLAUNCH" in started[0]
 
 
+def _site(monkeypatch, up, builds):
+    """GitHub, where each look at latest.json shows the next build. The setup is always the newest one's."""
+    left = list(builds)
+    monkeypatch.setattr(up, "_get_json", lambda url: release(left[0][0], hashlib.sha256((left.pop(0) if len(left) > 1 else left[0])[1]).hexdigest()))
+    monkeypatch.setattr(updater.httpx, "stream", lambda *a, **k: FakeStream(builds[-1][1]))
+
+
+def test_a_build_that_was_replaced_since_the_last_check_still_installs(up, monkeypatch):
+    _site(monkeypatch, up, [("98.0.0", b"MZ old"), ("99.0.0", b"MZ new")])
+    asyncio.run(up.check())
+    assert up.status.latest == "98.0.0"
+    assert asyncio.run(up.apply())["commit"] == "v99.0.0"
+    assert up.pending_installer.read_bytes() == b"MZ new"
+
+
+def test_a_build_that_goes_up_during_the_download_is_looked_at_again(up, monkeypatch):
+    _site(monkeypatch, up, [("97.0.0", b"MZ older"), ("98.0.0", b"MZ old"), ("99.0.0", b"MZ new")])
+    asyncio.run(up.check())
+    assert asyncio.run(up.apply())["commit"] == "v99.0.0"
+    assert up.pending_installer.read_bytes() == b"MZ new"
+
+
 @pytest.mark.parametrize("digest,message", [
     ("0" * 64, "doesn't match"),
     (None, "no fingerprint"),
