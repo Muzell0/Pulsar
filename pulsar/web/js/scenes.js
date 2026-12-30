@@ -161,13 +161,15 @@ export const SCENES = { stars: ["Star field", stars], tunnel: ["Waveform tunnel"
 /** Runs a scene in a canvas. ask(): { bins, loud, pos, bpm, playing, hue }. Returns stop(). */
 export function play(canvas, id, ask, make = SCENES[id][1]) {  // make: one from players.js
   const draw = make(), g = canvas.getContext("2d", { alpha: false }), level = new Float32Array(32);
-  let on = true, last = performance.now(), hue = null, slow = 0, sharp = Math.min(1.5, devicePixelRatio || 1);
+  let on = true, set = 0, of = "", left = 0, last = performance.now() - 500, hue = null, slow = 0, sharp = Math.min(1.5, devicePixelRatio || 1);
   const step = (now) => {
     if (!on) return;
     requestAnimationFrame(step);
     if (document.hidden) { last = now; return; }
+    const still = (document.documentElement.dataset.motion ?? "full") !== "full";  // less movement: a picture, looked at again twice a second for a new song
+    if (still && now - last < 500) return;
     const dt = Math.min(0.05, (now - last) / 1000), w = canvas.clientWidth, h = canvas.clientHeight;
-    slow = slow * 0.95 + (now - last > 30 ? 0.05 : 0);  // a slow computer gets a softer picture, not a jerky one
+    slow = slow * 0.95 + (!still && now - last > 30 ? 0.05 : 0);  // a slow computer gets a softer picture, not a jerky one
     if (slow > 0.6 && sharp > 0.6) { sharp *= 0.8; slow = 0; }
     last = now;
     if (!w || !h) return;
@@ -176,6 +178,16 @@ export function play(canvas, id, ask, make = SCENES[id][1]) {  // make: one from
     const a = ask();
     hue = hue == null ? a.hue : hue + ((((a.hue - hue) % 360) + 540) % 360 - 180) * 0.03;
     bands(a.bins, a, level);
+    if (still) {
+      const key = `${W}:${H}:${Math.round(a.hue)}:${a.dur}`;
+      if (key !== of) { of = key; left = 4; hue = a.hue; }  // a few times, for a cover that's still loading
+      if (!left) return;
+      left--;
+      level.fill(0.3);
+      for (; set < 40; set++) draw(g, W, H, level, 0.05, hue);
+      return draw(g, W, H, level, 0, hue);
+    }
+    of = "";
     draw(g, W, H, level, a.playing ? dt : dt * 0.15, hue);
   };
   requestAnimationFrame(step);
