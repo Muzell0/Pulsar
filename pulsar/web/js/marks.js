@@ -3,7 +3,7 @@
 
 import { api, post } from "./api.js";
 import * as store from "./store.js";
-import { $, $$, esc, art, ask, attempt, confirmBox, openDialog, plural, starsHTML, toast, undoToast } from "./ui.js";
+import { $, $$, esc, art, pic, ask, attempt, confirmBox, openDialog, plural, starsHTML, toast, undoToast } from "./ui.js";
 
 const day = (d, o = { month: "long", day: "numeric", year: "numeric" }) => new Date(typeof d === "number" ? d * 1000 : `${d}T12:00`).toLocaleDateString(undefined, o);
 const closers = (d) => $$("[data-close]", d).forEach((b) => b.addEventListener("click", () => d.close(b.dataset.close)));
@@ -170,7 +170,7 @@ export function pickCover(p, done) {
   const songs = [...new Map(p.tracks.filter((t) => t.cover).map((t) => [t.cover, t])).values()].slice(0, 24);
   d.innerHTML = `<h2>Playlist cover</h2>
     <h3>With its name on it</h3><div class="cover-picks" data-looks></div>
-    ${songs.length ? `<h3>From a song</h3><div class="cover-picks">${songs.map((t, i) => `<button data-song="${i}" aria-label="The cover of ${esc(t.title)}"><img src="${esc(art(t.cover))}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
+    ${songs.length ? `<h3>From a song</h3><div class="cover-picks">${songs.map((t, i) => `<button data-song="${i}" aria-label="The cover of ${esc(t.title)}"><img ${pic(t.cover)} alt="" loading="lazy"></button>`).join("")}</div>` : ""}
     <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
     <div class="dialog-actions">${p.cover ? `<button class="ghost" data-own>Use its own covers</button>` : ""}<button class="ghost" data-close="">Cancel</button><button class="pill" data-file>Upload a picture</button></div>`;
   LOOKS.forEach((l, i) => { const b = Object.assign(document.createElement("button"), { ariaLabel: `Colors ${i + 1}` }); b.append(gradient(l, p.name)); b.dataset.look = i; $("[data-looks]", d).append(b); });

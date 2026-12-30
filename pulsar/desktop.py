@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-from . import __version__, helpers, jumplist, safe
+from . import __version__, helpers, jumplist, memory, safe
 from .config import load_settings, move_old_install, save_settings
 from . import pc
 from .diagnostics import setup_logging
@@ -545,6 +545,12 @@ def _own_titlebar(window, controls: WindowApi) -> None:
 
             def on_its_thread():
                 bar.attach(int(form.Handle.ToInt64()))
+                if not getattr(controls, "_resting", False):
+                    controls._resting = True
+                    try:  # out of sight, it needs less memory
+                        memory.look_after(window)
+                    except Exception as e:
+                        log.debug("The window keeps its memory while hidden: %s", e)
                 try:  # lets the page mark where the window can be dragged (app-region in styles.css)
                     form.webview.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
                 except Exception as e:

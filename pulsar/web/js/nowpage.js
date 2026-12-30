@@ -3,7 +3,7 @@
 // The cover, song title and queue are the same elements the side panel uses.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, art, artists } from "./ui.js";
+import { $, $$, esc, art, pic, artists } from "./ui.js";
 import { spell } from "./words.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as karaoke from "./karaoke.js";
@@ -125,7 +125,7 @@ async function drawSimilar() {
     if (tab !== "related") return;
   }
   box.innerHTML = similar.tracks.length ? `<ol class="queue-like">${similar.tracks.map((t, i) => `<li class="q-item" data-similar="${i}">
-      ${t.cover ? `<img class="thumb" src="${esc(art(t.cover))}" alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
+      ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
       <button class="r-main" aria-label="Play ${esc(t.title)}"><span class="r-title">${esc(t.title)}</span><span class="r-sub"><span>${esc(artists(t))}</span></span></button>
       <button class="icon-btn" data-add aria-label="Add ${esc(t.title)} to the queue" title="Add to queue"><svg><use href="#i-plus"/></svg></button></li>`).join("")}</ol>`
     : note(similar.error ? `Couldn't get similar songs: ${esc(similar.error)}` : "Nothing similar turned up for this one.");

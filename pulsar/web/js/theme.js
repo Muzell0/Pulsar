@@ -125,6 +125,8 @@ export const SWITCHES = [
   ["beat", "Covers move with the beat", "The cover and its glow in Now playing pulse with the music. Works when this device is the speaker.", false],
   ["drift", "Moving covers", "The big cover drifts slowly, like a camera moving over it.", false],
   ["contrast", "Stronger contrast", "Brighter small text, visible edges on buttons and panels, and a thick outline on what the keyboard is on.", false],
+  ["flood", "The whole app in the cover's colors", "Panels, buttons and the player take on the colors of the song that's playing, and change over smoothly with the next one.", false],
+  ["banner", "What's playing, big on Home", "The song at the top of Home, with its cover in a ring that moves with the sound.", false],
   ["tilt", "Covers tilt under your mouse", "They lean toward the pointer and catch the light.", true],
   ["worlds", "Album worlds", "Open an album and Pulsar takes on its colors, letters and texture until you leave.", true],
 ];
@@ -143,6 +145,7 @@ const BACKDROPS = { pulsar: "aurora", midnight: "cover" };  // themes that come 
 // One click for a whole feel. Each starts from the default finish; your theme and design stay.
 export const FINISHES = [
   { id: "faithful", name: "True to the app", hint: "What your design does by itself", look: {} },
+  { id: "nebula", name: "Nebula", hint: "Everything in the cover's colors, alive with the music", look: { flood: true, banner: true, backdrop: "aurora", glass: 50, glow: 80, round: 1.6, art: "rounded", bar: "float", seek: "glow", lyrics: "focus", accent: "song", beat: true } },
   { id: "luxe", name: "Luxe", hint: "Glass, album light, floating player", look: { backdrop: "cover", glass: 45, glow: 85, round: 1.7, art: "rounded", bar: "float", hero: "art", lyrics: "focus", accent: "song" } },
   { id: "crisp", name: "Crisp", hint: "Tight, sharp and quick", look: { backdrop: "plain", glow: 15, round: 0.5, density: "compact", seek: "thin", speed: 150, font: "manrope", hero: "plain" } },
   { id: "neon", name: "Neon", hint: "Aurora, moves with the beat", look: { backdrop: "aurora", glass: 55, glow: 100, accent: "song", seek: "glow", beat: true, font: "space-grotesk", bar: "float" } },
@@ -153,7 +156,7 @@ export const FINISHES = [
 
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
-  beat: null, drift: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
+  beat: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
 const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
 
 export function look() {
@@ -281,7 +284,15 @@ export function applyTheme(preview = null) {
   wearing = worn();
   const r = resolve(wearing ? { ...l, theme: wearing, accent: l.accent === "song" ? "song" : "" } : l, preview);
   if (!preview) write(LOOK_CSS, r);
-  paint(over && !preview ? dressed(l) : r);
+  paint(preview ? r : over ? dressed(l) : song ? resolve({ ...l, accent: "" }, song) : r);
+}
+// The colors of the song that's playing, when the whole app wears them (aura.js). Never saved.
+let song = null;
+export function wearSong(colors) {
+  if (JSON.stringify(colors) === JSON.stringify(song)) return;
+  song = colors;
+  document.documentElement.toggleAttribute("data-flood", !!colors);
+  applyTheme();
 }
 // ---- something worn for a while and never saved: an album's world, or a look you're trying on ----
 let over = null;

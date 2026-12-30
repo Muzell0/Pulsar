@@ -62,7 +62,7 @@ export async function page(main, arg, alive, done) {
     return;
   }
   if (tab === "devices") {
-    body.innerHTML = `<section class="block"><h2>This PC</h2><p>Pulsar ${esc(y.pulsar)} (${esc(y.app)}), ${esc(y.system)}<br>Python ${esc(y.python)}${y.memory_mb ? `, ${y.memory_mb} MB of memory` : ""}, ${y.threads} threads, running for ${y.up_minutes < 90 ? `${y.up_minutes} min` : `${Math.round(y.up_minutes / 60)} h`}</p></section>
+    body.innerHTML = `<section class="block"><h2>This PC</h2><p>Pulsar ${esc(y.pulsar)} (${esc(y.app)}), ${esc(y.system)}<br>Python ${esc(y.python)}${y.memory ? "" : y.memory_mb ? `, ${y.memory_mb} MB of memory` : ""}, ${y.threads} threads, running for ${y.up_minutes < 90 ? `${y.up_minutes} min` : `${Math.round(y.up_minutes / 60)} h`}${y.memory ? `<br>Memory: <b>${y.memory.total} MB</b>${y.memory.window ? `. Pulsar itself is ${y.memory.program} and the web engine that draws its window is ${y.memory.window}. The window gives some back 20 seconds after you hide or minimize it.` : "."}` : ""}</p></section>
       ${d.devices.map((v) => { const c = d.checks.find((x) => x.name === v.name); return `<section class="block"><h2>${esc(v.name)}<small>${ago(v.seen)}</small></h2>
         <p>${v.starts ? `Songs usually start in ${ms(v.starts.usual)}, the slowest took ${ms(v.starts.worst)}.` : "No songs started here since Pulsar opened."}${v.about.installed ? " On the home screen." : ""}${v.about.secure ? "" : " Opened without the secure link."}</p>
         ${c ? `<ul class="check-list">${c.results.map((r) => `<li data-state="${r.state}"><i></i><span><b>${esc(r.name)}</b>${r.detail ? `<small>${esc(r.detail)}</small>` : ""}</span></li>`).join("")}</ul>` : ""}
