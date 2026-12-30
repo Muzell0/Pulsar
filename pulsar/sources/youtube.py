@@ -26,6 +26,8 @@ FORMATS = {
     "compat": "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio",
     "best": "bestaudio/best",
 }
+# Data saver: about a third of the data. Apple devices only play AAC, whose small version not every song has.
+SMALL = {"aac": "bestaudio[ext=m4a][abr<=70]/worstaudio[ext=m4a]/" + FORMATS["compat"], "opus": "bestaudio[acodec=opus][abr<=72]/bestaudio[acodec=opus][abr<=55]/worstaudio[abr>=45]/bestaudio"}
 EXPIRY_MARGIN = 10 * 60  # re-resolve 10 minutes before YouTube's own expiry
 DEFAULT_TTL = 5 * 60 * 60
 
@@ -249,6 +251,7 @@ class YouTubeSource:
         # through yt-dlp's downloader (into the cache) instead, for this session.
         self.download_mode = False
         self.health = None  # told how each song went (health.py)
+        self.about: dict[str, dict] = {}  # {track id: the text under the video, its chapters}
 
     # ---- search ----------------------------------------------------------
     @property
@@ -360,6 +363,15 @@ class YouTubeSource:
             "related": [c for c in (card(i, "artist") for i in (a.get("related") or {}).get("results") or []) if c],
         }
 
+    async def discography(self, channel_id: str) -> dict:
+        """The artist with every album, not only the ones on their page."""
+        a = await self._call("Loading that artist", self.ytm.get_artist, channel_id)
+        part = a.get("albums") or {}
+        rows = part.get("results") or []
+        if part.get("browseId") and part.get("params"):
+            rows = await self._call("Loading their albums", self.ytm.get_artist_albums, part["browseId"], part["params"], limit=None) or rows
+        return {"name": a.get("name") or "", "cover": _big_image(a.get("thumbnails")), "albums": [c for c in (card(i, "album") for i in rows) if c]}
+
     async def album(self, browse_id: str) -> dict:
         a = await self._call("Loading that album", self.ytm.get_album, browse_id)
         thumbs = a.get("thumbnails")
@@ -381,6 +393,7 @@ class YouTubeSource:
             "artists": [x.get("name") for x in artists if x.get("name")],
             "artist_id": next((x["id"] for x in artists if x.get("id")), None),
             "cover": _big_image(thumbs),
+            "description": a.get("description") or "",
             "tracks": [t.model_dump() for t in tracks],
         }
 
@@ -414,15 +427,51 @@ class YouTubeSource:
             url=f"https://www.youtube.com/watch?v={d['videoId']}",
         )
 
+    async def details(self, track_id: str) -> dict:
+        """The text under a video and its chapters. Playing it already brought them along."""
+        if track_id not in self.about:
+            await asyncio.to_thread(self._resolve_blocking, track_id)
+        return self.about.get(track_id) or {"description": "", "chapters": []}
+
+    async def charts(self, country: str, name: str = "") -> dict:
+        """What a country listens to: {"tracks", "artists", "about": the playlist's name}. A country without its own chart gets the best playlist about it."""
+        def look() -> tuple[dict, list[dict]]:
+            c = self.ytm.get_charts(country)
+            own = country in ((c.get("countries") or {}).get("options") or [])
+            lists = [x for k in ("daily", "weekly", "videos") for x in c.get(k) or []] if own else []
+            if not lists and name:
+                lists = self.ytm.search(f"Top songs {name}", filter="featured_playlists", limit=5) or self.ytm.search(f"{name} top hits", filter="community_playlists", limit=5)
+            return {"artists": c.get("artists") or [] if own else []}, lists
+        c, lists = await self._call("Asking what they play there", look)
+        ids = [(x.get("playlistId") or x.get("browseId") or "").removeprefix("VL") for x in lists]
+        p = await self.playlist(ids[0], limit=100) if ids and ids[0] else {"name": "", "tracks": []}
+        return {"about": p["name"], "tracks": p["tracks"], "artists": [{"type": "artist", "id": a["browseId"], "title": a.get("title") or "", "subtitle": "Artist", "cover": _big_image(a.get("thumbnails"))} for a in c["artists"][:20] if a.get("browseId")]}
+
+    async def hits(self, year: int) -> list[Track]:
+        """What was big in a year, from YouTube Music's own playlists about it."""
+        def look() -> list[str]:
+            ids = []
+            for kind in ("featured_playlists", "community_playlists"):
+                rows = self.ytm.search(f"{year} hits", filter=kind, limit=10)
+                ids += [(r.get("browseId") or "").removeprefix("VL") for r in rows if str(year) in (r.get("title") or "")]
+                if ids:
+                    break
+            return [i for i in ids if i]
+        ids = await self._call(f"Looking for {year}", look)
+        lists = await asyncio.gather(*(self.playlist(i, limit=100) for i in ids[:3]), return_exceptions=True)
+        return [Track(**t) for x in lists if not isinstance(x, BaseException) for t in x["tracks"]]
+
     # ---- streams ---------------------------------------------------------
-    async def resolve(self, track_id: str, force: bool = False) -> ResolvedStream:
+    async def resolve(self, track_id: str, force: bool = False, small: str = "") -> ResolvedStream:
+        """small: "aac" or "opus" for a smaller stream (data saver)."""
+        song, track_id = track_id, f"{track_id}|{small}" if small else track_id
         cached = self._cache.get(track_id)
         if cached and not force and cached.expires_at > time.time():
             return cached
         # Browsers often fire two range requests at once; resolve only once.
         task = self._inflight.get(track_id)
         if task is None:
-            task = asyncio.create_task(asyncio.to_thread(self._resolve_blocking, track_id))
+            task = asyncio.create_task(asyncio.to_thread(self._resolve_blocking, song, *([SMALL[small]] if small else [])))
             self._inflight[track_id] = task
         try:
             stream = await task
@@ -454,14 +503,15 @@ class YouTubeSource:
         asyncio.create_task(_go())
 
     def forget(self, track_id: str) -> None:
-        self._cache.pop(track_id, None)
+        for k in (track_id, f"{track_id}|aac", f"{track_id}|opus"):
+            self._cache.pop(k, None)
 
-    def _resolve_blocking(self, track_id: str) -> ResolvedStream:
+    def _resolve_blocking(self, track_id: str, wanted: str | None = None) -> ResolvedStream:
         import yt_dlp
 
         vid = _yt_id(track_id)
         collect = _Collect()
-        opts = {**ydl_base_options(), "format": self.format, "skip_download": True,
+        opts = {**ydl_base_options(), "format": wanted or self.format, "skip_download": True,
                 "logger": collect, "no_warnings": False}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -472,6 +522,10 @@ class YouTubeSource:
         if collect.warnings:
             log.info("yt-dlp warnings for %s: %s", vid, " / ".join(collect.warnings))
 
+        self.about[track_id] = {"description": (info.get("description") or "")[:20_000],
+                                "chapters": [{"start": float(c.get("start_time") or 0), "title": str(c.get("title") or "")[:200]} for c in info.get("chapters") or []]}
+        while len(self.about) > 200:
+            self.about.pop(next(iter(self.about)), None)
         url = info.get("url")
         if not url:
             raise SourceError(f"No playable audio stream found for {vid}")

@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from . import shape
+
 log = logging.getLogger("pulsar.alarm")
 
 FILE = "alarm.json"
@@ -23,7 +25,8 @@ TICK = 15                # seconds between looks at the clock
 GRACE = 10 * 60          # an alarm missed by up to this long (PC was asleep) still goes off
 START_VOLUME = 0.05
 RISE_STEPS = 24
-DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9}
+DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9, "light": False, "show": False}
+DAWN = 20               # minutes before the alarm that the wake-up light starts
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
 
@@ -33,6 +36,8 @@ def clean(raw: dict | None) -> dict:
     out = dict(DEFAULT)
     out["on"] = bool(a.get("on"))
     out["time"] = a["time"] if isinstance(a.get("time"), str) and TIME_RE.match(a["time"]) else DEFAULT["time"]
+    out["light"] = bool(a.get("light"))
+    out["show"] = bool(a.get("show"))
     days = a.get("days")
     out["days"] = sorted({int(d) for d in days if str(d).isdigit() and 0 <= int(d) <= 6}) if isinstance(days, list) else DEFAULT["days"]
     src = a.get("source")
@@ -91,6 +96,8 @@ class Alarm:
         self._rise: asyncio.Task | None = None
         self.ringing: dt.datetime | None = None        # since when
         self.again_at: dt.datetime | None = None       # snoozed until
+        self.morning = None                            # day.py: async (songs) -> (songs with something said between them, source)
+        self.lights = lambda: None                     # people.py: the lights in this home
 
     def load(self) -> dict:
         try:
@@ -136,6 +143,8 @@ class Alarm:
         if self.ringing and rising:
             self.player.set_volume(self.settings["volume"])
         self.ringing = self.again_at = None
+        if lights := self.lights():
+            lights.dawn_over()
         self._tell()
 
     def _hush(self) -> None:
@@ -145,7 +154,7 @@ class Alarm:
     def tracks(self) -> list:
         src = self.settings["by_day"].get(str(self.clock().weekday())) or self.settings["source"]
         if src.startswith("playlist:"):
-            p = self.db.playlist(src.split(":", 1)[1])
+            p = shape.whole(self.db, src.split(":", 1)[1])
             return list(p["tracks"]) if p else []
         return self.db.likes()
 
@@ -168,7 +177,14 @@ class Alarm:
         self.player.set_volume(START_VOLUME if rise > 0 else target)
         tracks = list(tracks)
         random.shuffle(tracks)
-        self.player.play(tracks, start=0)
+        more = {}
+        if self.settings["show"] and self.morning and not self.ringing:
+            try:
+                tracks, more["source"] = await self.morning(tracks, rise > 0)
+                more["shuffle"] = False  # the words belong to an order
+            except Exception as e:  # waking you up matters more
+                log.warning("The morning show: %s", e)
+        self.player.play(tracks, start=0, **more)
         log.info("Alarm: playing %d songs", len(tracks))
         self.ringing = self.clock()
         self._tell()
@@ -185,9 +201,25 @@ class Alarm:
                 return  # you paused it: you're up
             self.player.set_volume(START_VOLUME + (target - START_VOLUME) * step / RISE_STEPS)
 
+    async def dawn(self) -> None:
+        """The lights come up over the last twenty minutes before the alarm."""
+        lights, now = self.lights(), self.clock()
+        if not lights or not self.settings["light"]:
+            return
+        nxt = next_time(self.settings, now)
+        left = (nxt - now).total_seconds() / 60 if nxt else None
+        if left is not None and left <= DAWN:
+            await lights.sunrise(1 - left / DAWN)
+        elif self.ringing:
+            await lights.sunrise(1)
+
     async def background(self) -> None:
         while True:
             try:
+                try:
+                    await self.dawn()
+                except Exception as e:
+                    log.info("The wake-up light: %s", e)
                 if due(self.settings, self.clock()):
                     await self.fire()
                 elif self.again_at and self.clock() >= self.again_at:

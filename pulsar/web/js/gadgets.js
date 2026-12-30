@@ -1,4 +1,4 @@
-// Old players, as the full-screen player (stage.js): a record player, a cassette, an iPod with a wheel you can
+// Old players, as the full-screen player (stage.js): a record player, a jukebox (press B7), a boombox, a Walkman, a reel-to-reel, a cassette, an iPod with a wheel you can
 // turn, Winamp, a car stereo and a Zune. Every button on them works. Styles are in gadgets.css.
 
 import { $, $$, art, artists, clock, esc } from "./ui.js";
@@ -170,7 +170,96 @@ const zune = {
   tick(el, pos, dur) { set(el, "[data-time]", `${clock(pos)} / ${clock(dur)}`); $(".g-zune-foot i", el).style.width = `${dur ? (pos / dur) * 100 : 0}%`; },
 };
 
-export const GADGETS = { turntable, cassette, ipod, winamp, car, zune };
+const LETTERS = "ABCDEFGH";
+const jukebox = {
+  name: "Jukebox",
+  html: `<div class="g-juke"><div class="g-arch"><i></i><i></i><i></i></div><div class="g-juke-top"><img data-art alt=""><div class="g-juke-spin"><img data-art alt=""></div><div class="g-juke-now"><b data-title></b><span data-artist></span></div></div>
+    <div class="g-strips"></div><div class="g-juke-pick"><div class="g-juke-read" aria-live="polite">-- </div><div class="g-juke-keys">${[...LETTERS].map((x) => `<button data-juke="${x}">${x}</button>`).join("")}${[1, 2, 3, 4, 5, 6, 7, 8].map((x) => `<button data-juke="${x}">${x}</button>`).join("")}</div></div>
+    <div class="g-juke-foot">${keys()}</div></div>`,
+  wire(el) {
+    let letter = "";
+    const say = (text) => ($(".g-juke-read", el).textContent = text);
+    const press = (k) => {
+      if (LETTERS.includes(k)) { letter = k; el.dataset.page = LETTERS.indexOf(k) >> 1; this.strips(el); return say(`${k}-`); }
+      if (!letter) return;
+      const i = LETTERS.indexOf(letter) * 8 + Number(k) - 1, t = (this.songs ?? [])[i];
+      say(`${letter}${k}`);
+      letter = "";
+      if (t) ctx.jump(i); else setTimeout(() => say("--"), 700);
+    };
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-juke]")?.dataset.juke, at = e.target.closest("[data-at]")?.dataset.at;
+      if (b) press(b);
+      if (at) { say(`${LETTERS[at >> 3]}${(at % 8) + 1}`); ctx.jump(Number(at)); }
+    });
+    this.keys && removeEventListener("keydown", this.keys, true);
+    this.keys = (e) => {
+      if (!el.isConnected) return removeEventListener("keydown", this.keys, true);
+      const k = e.key.toUpperCase();
+      if (e.ctrlKey || e.metaKey || e.altKey || !(LETTERS.includes(k) && k.length === 1 && k !== "F" || (letter && /^[1-8]$/.test(k)))) return;
+      e.preventDefault(); e.stopPropagation(); press(k);
+    };
+    addEventListener("keydown", this.keys, true);
+  },
+  strips(el) {
+    const page = Number(el.dataset.page ?? 0), from = page * 16;
+    $(".g-strips", el).innerHTML = Array.from({ length: 16 }, (_, i) => from + i).map((i) => { const t = this.songs[i]; return `<button data-at="${i}" class="${i === this.at ? "on" : ""}"${t ? "" : " disabled"}><em>${LETTERS[i >> 3]}${(i % 8) + 1}</em><span><b>${esc(t?.title ?? "")}</b><small>${esc(t ? artists(t) : "")}</small></span></button>`; }).join("");
+  },
+  draw(el, t, s) {
+    const at = s?.index ?? 0, new_ = this.at !== at || !el.dataset.page;
+    this.songs = (s?.queue ?? []).slice(0, 64); this.at = at;
+    if (new_ && at < 64) { el.dataset.page = at >> 4; $(".g-juke-read", el).textContent = t ? `${LETTERS[at >> 3]}${(at % 8) + 1}` : "--"; }
+    this.strips(el);
+  },
+};
+
+const boombox = {
+  name: "Boombox",
+  html: `<div class="g-boom"><i class="g-handle"></i><div class="g-boom-top"><button class="g-boom-dial" data-vol aria-label="Volume: turn it"></button><div class="g-vus"><canvas width="300" height="40"></canvas></div><div class="g-tuner" data-seek role="slider" aria-label="Seek"><i></i><span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span></div></div>
+    <div class="g-cone l"><i></i></div><div class="g-cone r"><i></i></div>
+    <div class="g-boom-deck"><div class="g-boom-tape"><img data-art alt=""><b data-title></b><span data-artist></span><div><i class="g-cog"></i><i class="g-cog"></i></div></div><div class="g-boom-keys">${keys()}<button data-ctl="shuffle" aria-label="Shuffle"><svg><use href="#i-shuffle"/></svg></button></div></div></div>`,
+  wire(el) { turn($("[data-vol]", el), louder); slide($("[data-seek]", el), (x, done) => done && ctx.seek(x)); },
+  tick(el, pos, dur) { $(".g-tuner i", el).style.left = `${4 + (dur ? pos / dur : 0) * 92}%`; $(".g-boom-dial", el).style.setProperty("--turn", ctx.volume()); },
+  level: new Float32Array(32),
+  frame(el, a) {
+    const b = bands(a.bins, a, this.level), low = (b[0] + b[1] + b[2]) / 3, c = $("canvas", el), g = c.getContext("2d");
+    el.style.setProperty("--thump", motionless() ? 0 : low.toFixed(3));
+    g.clearRect(0, 0, 300, 40);
+    for (const [row, v] of [[0, b[4]], [1, b[14]]]) for (let i = 0; i < 25; i++) { g.fillStyle = i < Math.round(v * 28) ? (i > 19 ? "#ff4a35" : i > 14 ? "#ffc83d" : "#48e06a") : "rgb(255 255 255 / .08)"; g.fillRect(i * 12, row * 21 + 3, 9, 14); }
+  },
+};
+
+const walkman = {
+  name: "Walkman",
+  html: `<div class="g-walk"><div class="g-walk-side">${keys()}</div><b class="g-walk-name">PULSAR</b><small class="g-walk-sub">STEREO CASSETTE PLAYER</small>
+    <div class="g-walk-door"><div class="g-walk-tape"><p><b data-title></b><span data-artist></span></p><div class="g-window"><div class="g-reel l"><i></i></div><div class="g-reel r"><i></i></div></div></div></div>
+    <div class="g-walk-foot"><span data-time></span><div class="g-walk-vol" data-vol role="slider" aria-label="Volume"><i></i></div><em class="g-walk-led">BATT</em></div></div>`,
+  wire: (el) => slide($("[data-vol]", el), (x) => ctx.setVolume(x)),
+  tick(el, pos, dur) { cassette.tick(el, pos, dur); $(".g-walk-vol i", el).style.left = `${ctx.volume() * 100}%`; },
+};
+
+const reel = {
+  name: "Reel-to-reel",
+  html: `<div class="g-r2r"><div class="g-spool l"><i></i></div><div class="g-spool r"><i></i></div><svg class="g-ribbon" viewBox="0 0 620 330"><path/></svg><div class="g-heads"><i></i><i></i><i></i></div>
+    <div class="g-r2r-foot"><div class="g-vu"><i></i><span>VU</span></div><div class="g-r2r-mid"><b data-title></b><span data-artist></span><div class="g-r2r-count" data-count>0000</div><div class="g-r2r-keys">${keys()}</div></div><div class="g-vu"><i></i><span>VU</span></div></div></div>`,
+  wire: (el) => turn($(".g-spool.r", el), (d) => ctx.seekBy?.(d * 30)),
+  tick(el, pos, dur) {
+    const p = dur ? pos / dur : 0, l = 0.44 + Math.sqrt(1 - p) * 0.5, r = 0.44 + Math.sqrt(p) * 0.5, el2 = $(".g-r2r", el);
+    el2.style.setProperty("--l", l); el2.style.setProperty("--r", r);
+    set(el, "[data-count]", String(Math.floor(pos * 1.9)).padStart(4, "0"));
+    // the tape leaves each reel where a straight line to the heads just touches it
+    const touch = (cx, px, R, side) => { const dx = cx - px, dy = 150 - 306, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx) + side * Math.asin(R / d), n = Math.sqrt(d * d - R * R); return `${px + Math.cos(a) * n} ${306 + Math.sin(a) * n}`; };
+    $(".g-ribbon path", el).setAttribute("d", `M${touch(160, 244, 124 * l, -1)} L244 306 L376 306 L${touch(460, 376, 124 * r, 1)}`);
+  },
+  level: new Float32Array(32), needles: [0, 0],
+  frame(el, a) {
+    const b = bands(a.bins, a, this.level);
+    $$(".g-vu i", el).forEach((n, i) => { const v = Math.min(1, (i ? b[10] + b[12] : b[3] + b[6]) * 0.6); this.needles[i] += (v - this.needles[i]) * (v > this.needles[i] ? 0.25 : 0.08); n.style.rotate = `${-46 + this.needles[i] * 92}deg`; });
+  },
+};
+const motionless = () => document.documentElement.dataset.motion === "none";
+
+export const GADGETS = { turntable, jukebox, boombox, walkman, reel, cassette, ipod, winamp, car, zune };
 
 /** Puts one in `box`. ask(): the same as scenes.js. Returns { draw(state), tick(pos, dur), stop() }. */
 export function open(box, id, ask) {

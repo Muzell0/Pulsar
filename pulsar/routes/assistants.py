@@ -75,7 +75,7 @@ async def talk(key: str, request: Request):
 @router.get("/api/dj")
 def dj(request: Request, id: str = ""):
     d = request.app.state.dj
-    return {"on": d.on, "line": d.lines.get(id) if d.on else None}
+    return {"on": d.on, "line": d.line(id)}
 
 
 @router.post("/api/dj/start")

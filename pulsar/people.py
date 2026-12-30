@@ -82,6 +82,8 @@ class People:
         me.importer = Importer(db, st.youtube)
         me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir), settings=st.settings)
         me.alarm = Alarm(folder, st.player, db)
+        me.alarm.morning = lambda tracks, quiet: st.day.morning(tracks, quiet)
+        me.alarm.lights = lambda: getattr(st, "lights", None) if pid == self.profiles.active_id else None
         me.offline = Offline(db, st.downloads, lambda: st.settings.audio_quality, self._prefs.get("offline"), self._save_prefs,
                              lambda: st.player.current.id if st.player.current else None)
         if pid != OWNER:
@@ -187,7 +189,7 @@ class People:
 # What a kid profile can't do. Everything else that changes something is their own library or the player.
 _KEPT_FROM_KIDS = ("/api/settings", "/api/update", "/api/profiles", "/api/sync/peer", "/api/sync/remote", "/api/spotify/",
                    "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms", "/api/tidal", "/api/incoming",
-                   "/api/backups", "/api/helpers", "/api/scrobble", "/api/restart", "/api/secure", "/api/claude", "/api/plugins", "/api/pc/hotkeys", "/api/pc/discord")
+                   "/api/backups", "/api/shop", "/api/copies", "/api/move", "/api/space", "/api/helpers", "/api/scrobble", "/api/restart", "/api/debug/report", "/api/secure", "/api/claude", "/api/brain", "/api/plugins", "/api/pc/hotkeys", "/api/pc/discord")
 _FINE_FOR_KIDS = ("/api/profiles/switch", "/api/spotify/load/", "/api/spotify/sync")
 
 

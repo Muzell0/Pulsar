@@ -62,3 +62,15 @@ async def import_theme(body: ImportBody, request: Request):
         return {"themes": await read_import(body.text, body.url)}
     except ThemeError as e:
         raise HTTPException(400, str(e))
+
+
+looks_router = APIRouter()
+
+
+@looks_router.get("/api/looks")
+async def looks(request: Request):
+    from ..looks import Looks
+    st = request.app.state
+    if not hasattr(st, "looks"):
+        st.looks = Looks(st)
+    return {"looks": await st.looks.all()}

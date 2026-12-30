@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ..headphones import HeadphoneError
@@ -233,3 +234,63 @@ async def save_version(body: VersionBody, request: Request):
     row = await asyncio.to_thread(local.read_tags, out, out.stat().st_mtime)
     st.db.upsert_local([row])
     return {"track": _decorate(request, [st.db.local_track(row["id"])])[0]}
+
+
+# ---- a bit of a song to listen to closely (js/ears.js, js/blind.js) ----
+class ClipBody(BaseModel):
+    track: Track
+    at: float = Field(default=30, ge=0, le=36000)
+    long: float = Field(default=12, ge=3, le=40)
+    kbps: list[int] = Field(default=[0], min_length=1, max_length=2)  # 0: as it is. Otherwise squeezed to that first
+
+
+@router.post("/sound/clip")
+async def clip(body: ClipBody, request: Request):
+    """The same seconds of a song, as it is or squeezed to a smaller size and back, one after the other in one WAV:
+    whatever you hear then comes from the squeezing and nothing else."""
+    import tempfile
+    st, ffmpeg = _st(request), ffmpeg_path()
+    if not ffmpeg:
+        raise HTTPException(409, "This needs ffmpeg, which isn't on this PC. Settings > Troubleshooting says how to get it.")
+    if any(k and k not in (32, 48, 64, 96, 128) for k in body.kbps):
+        raise HTTPException(400, "Pick one of the sizes")
+    path, temp = await st.loudness.audio(body.track)
+    if not path:
+        raise HTTPException(409, "Pulsar can't get at that song's audio. Download it first, then try again.")
+    at = max(0.0, min(body.at, (body.track.duration or 36000) - body.long))
+    n = round(44100 * body.long)
+
+    def run(*cmd) -> bytes:
+        r = subprocess.run([ffmpeg, "-v", "error", *cmd], capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode(errors="replace").strip()[-200:])
+        return r.stdout
+
+    def make() -> bytes:
+        cut, raw = ["-ss", f"{at:.2f}", "-t", f"{body.long:.2f}", "-i", path, "-vn", "-ac", "2", "-ar", "44100"], ["-f", "s16le", "-c:a", "pcm_s16le", "-"]
+        out = b""
+        with tempfile.TemporaryDirectory() as d:
+            for k in body.kbps:
+                if k:
+                    small = os.path.join(d, f"{k}.webm")
+                    run("-y", *cut, "-ar", "48000", "-c:a", "libopus", "-b:a", f"{k}k", small)
+                    pcm = run("-i", small, "-ac", "2", "-ar", "44100", *raw)
+                else:
+                    pcm = run(*cut, *raw)
+                out += pcm[:n * 4].ljust(n * 4, b"\0")
+        import io
+        import wave
+        w = io.BytesIO()
+        with wave.open(w, "wb") as f:
+            f.setnchannels(2)
+            f.setsampwidth(2)
+            f.setframerate(44100)
+            f.writeframes(out)
+        return w.getvalue()
+    try:
+        return Response(await asyncio.to_thread(make), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    except (RuntimeError, subprocess.TimeoutExpired, OSError) as e:
+        raise HTTPException(500, f"ffmpeg couldn't read that song: {str(e)[:200]}")
+    finally:
+        if temp:
+            os.remove(path)

@@ -14,7 +14,7 @@
 // cuts the music out when it goes through Web Audio, and won't change a player's volume.
 
 import { api, post, streamUrl } from "./api.js";
-import { PRELOAD_LEAD, fadeLength, shouldPreload, shouldStartFade, fadeGains, upNext } from "./crossfade.js";
+import { PRELOAD_LEAD, fadeLength, shouldPreload, shouldStartFade, fadeGains, softPause, upNext } from "./crossfade.js";
 import { gainDb, dbToGain, lateOk } from "./loudness.js";
 import { eqFor, filterSpecs, preampDb } from "./eq.js";
 import { buildSound, loadSound } from "./sound.js";
@@ -23,6 +23,7 @@ const REPORT_EVERY_MS = 5000;
 const FADE_STEP_MS = 50;
 const HAVE_CURRENT_DATA = 2, HAVE_FUTURE_DATA = 3;
 const LOUDNESS_RETRY_MS = 3000, LOUDNESS_TRIES = 6;  // while a song is still being measured
+const SOFT_MS = 450;     // pausing and playing fade this long
 const EDGE_WATCH = 0.6;  // seconds before a set end or loop point: from here a timer catches it exactly
 const EASE_STEPS = 40;   // quarters of a second a beat-matched song takes to find its own tempo again
 const MISSED_MIX = 6;    // you jumped past the spot where the beats would have lined up: fade like this instead
@@ -43,6 +44,7 @@ export class Engine {
     this.trackId = null;
     this.active = false;
     this.wantPlaying = false;
+    this.gate = 1;           // fades to 0 on pause and back on play
     this.switching = false;
     this.lastReport = 0;
     this.volume = 1;         // the volume the server asked for
@@ -148,6 +150,7 @@ export class Engine {
     }
     this.next = upNext(state);
     this.active = isOutput;
+    this.effects?.talk(!!state.current?.spoken);
     if (!isOutput || !state.current) {
       this.wantPlaying = false;
       this.stopFade();
@@ -205,6 +208,7 @@ export class Engine {
       }
     }
 
+    if (!stale && (state.current.id !== this.gated || seekTo !== undefined)) { this.gated = state.current.id; if (state.playing) this.openGate(); }
     this.volume = state.volume;
     this.applyVolume();
     if (!stale) {
@@ -214,11 +218,39 @@ export class Engine {
     if (stale) return;
     this.wantPlaying = state.playing;
     const a = this.audio;
-    if (state.playing && a.paused) this.play();
-    else if (!state.playing) {
-      if (!a.paused) a.pause();
-      this.stopFade();
-    }
+    if (state.playing) this.start(a);
+    else this.softStop(a);
+  }
+
+  // ---------- fading on pause ----------
+  openGate() { clearInterval(this.gateTimer); this.gateTimer = null; this.gate = 1; }
+  slide(to, done) {
+    clearInterval(this.gateTimer);
+    const from = this.gate, t0 = performance.now(), ms = SOFT_MS * Math.abs(to - from);
+    this.gateTo = to;
+    this.gateTimer = setInterval(() => {
+      const k = ms ? Math.min(1, (performance.now() - t0) / ms) : 1;
+      this.gate = from + (to - from) * k;
+      this.applyVolume();
+      if (k < 1) return;
+      clearInterval(this.gateTimer);
+      this.gateTimer = null;
+      done?.();
+    }, 16);
+  }
+  start(a) {
+    if (a.paused) {
+      if (this.canFade && softPause() && a.currentTime > 1 && this.gate === 0) this.slide(1); else this.openGate();
+      this.applyVolume();
+      this.play();
+    } else if (this.gateTimer && this.gateTo === 0) this.slide(1);  // you changed your mind halfway
+  }
+  softStop(a) {
+    const stop = () => { if (!a.paused) a.pause(); this.stopFade(); };
+    if (this.gateTimer && this.gateTo === 0) return;
+    if (a.paused || this.fading || !this.canFade || !softPause() || document.hidden) { stop(); return; }
+    const at = a.currentTime;
+    this.slide(0, () => { if (this.wantPlaying || a !== this.audio) return this.openGate(); stop(); if (this.canSeek(at, a)) a.currentTime = at; });
   }
 
   // Where to start a song: where it already is, or where it was set to begin.
@@ -258,11 +290,8 @@ export class Engine {
   setPlaying(want) {
     if (!this.active || !this.audio.getAttribute("src")) return;
     this.wantPlaying = want;
-    if (want && this.audio.paused) this.play();
-    else if (!want) {
-      if (!this.audio.paused) this.audio.pause();
-      this.stopFade();
-    }
+    if (want) this.start(this.audio);
+    else this.softStop(this.audio);
   }
 
   // The volume the server (or the sleep timer's fade-out) wants. A crossfade works on top of it.
@@ -277,6 +306,12 @@ export class Engine {
     this.applyVolume();
   }
 
+  /** Never louder than this on this device, whatever the volume says. */
+  setCap(c) {
+    this.cap = c;
+    this.applyVolume();
+  }
+
   /** Which speaker this device plays on: an id from the browser, or "" for its own choice. */
   async useSpeaker(id) {
     this.speaker = id;
@@ -284,7 +319,8 @@ export class Engine {
   }
 
   applyVolume() {
-    const v = Math.max(0, Math.min(1, Number(this.volume) || 0)) * (this.quiet ?? 1);
+    let v = Math.max(0, Math.min(1, Number(this.volume) || 0)) * (this.quiet ?? 1) * this.gate;
+    if (v > (this.cap ?? 1)) v = this.cap;  // "never louder than" (ears.js)
     this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
     if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
   }
@@ -533,6 +569,7 @@ export class Engine {
       [this.preamp, ...this.filters].reduce((a, b) => (a.connect(b), b));
       this.effects = buildSound(this.ctx, loadSound());
       if (this.pitch) this.effects.pitch(this.pitch);
+      this.effects.talk(!!this.state?.current?.spoken);
       this.filters.at(-1).connect(this.effects.input);
       this.effects.output.connect(this.analyser);
       for (const el of this.players()) {

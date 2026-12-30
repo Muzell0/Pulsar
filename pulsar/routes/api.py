@@ -20,6 +20,7 @@ from ..models import Track
 from ..sources import local
 from ..sources.soundcloud import SoundCloudError
 from ..sources.youtube import SourceError
+from .settings import _is_local
 
 router = APIRouter(prefix="/api")
 
@@ -122,6 +123,7 @@ async def likes(request: Request):
 async def like(track: Track, request: Request):
     _state(request).db.like(track)
     _state(request).player._changed()
+    _state(request).friends.circles.heard(track, liked=True)
     return {"ok": True}
 
 
@@ -162,7 +164,7 @@ async def recent(request: Request, limit: int = Query(50, le=500)):
 
 
 def _with_likes(request: Request, tracks: list[Track]) -> list[dict]:
-    db, blocked = _state(request).db, _state(request).people.blocked
+    db, blocked = _state(request).db, _state(request).player.blocked
     saved, marks, sounds = db.downloaded_ids(), _state(request).songs.all(), _state(request).ear.all()
     out = [{**t.model_dump(), "liked": db.is_liked(t), "downloaded": t.id in saved, **marks.get(t.id, {})} for t in tracks]
     for d in out:
@@ -446,6 +448,8 @@ class AlarmBody(BaseModel):
     rise_minutes: float | None = Field(default=None, ge=0, le=30)
     by_day: dict[str, str] | None = Field(default=None, max_length=7)  # {"0": "playlist:<id>"}: Monday's own music
     snooze_minutes: int | None = Field(default=None, ge=1, le=60)
+    light: bool | None = None  # the lights come up before it
+    show: bool | None = None  # the weather, your day and new releases between the first songs
 
 
 @router.get("/alarm")
@@ -644,7 +648,7 @@ def _say(t: Track, mode: str, has_output: bool) -> str:
 async def events(request: Request, client: str = "", name: str = Query("Browser", max_length=60), watch: bool = False):
     player = _state(request).player
     client = client[:64] or uuid.uuid4().hex
-    c = player.watch(client) if watch else player.connect(client, name)
+    c = player.watch(client) if watch else player.connect(client, name, _is_local(request))
 
     async def gen():
         try:

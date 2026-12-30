@@ -152,7 +152,7 @@ def test_alarm_goes_off_once_on_its_days():
 def test_alarm_settings_are_cleaned():
     c = clean({"on": "yes", "time": "25:99", "days": [9, 1, "2", -1], "source": "http://evil", "volume": 7, "rise_minutes": -3})
     assert c == {"on": True, "time": "07:30", "days": [1, 2], "source": "liked", "volume": 1.0, "rise_minutes": 0.0,
-                 "by_day": {}, "snooze_minutes": 9}
+                 "by_day": {}, "snooze_minutes": 9, "light": False, "show": False}
 
 
 def test_alarm_plays_liked_songs_rising(client, monkeypatch):
@@ -208,7 +208,7 @@ def test_stella_new_releases_and_alarm(client, monkeypatch):
 def main_css():
     from pathlib import Path
     web = Path(__file__).resolve().parents[1] / "pulsar" / "web"
-    files = [web / f"{n}.css" for n in ("styles", "polish", "extras", "gadgets")] + sorted((web / "designs").glob("*.css"))
+    files = [web / f"{n}.css" for n in ("styles", "polish", "extras", "gadgets", "more")] + sorted((web / "designs").glob("*.css"))
     return {f.name: f.read_text(encoding="utf-8") for f in files}
 
 

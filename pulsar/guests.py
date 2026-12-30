@@ -13,6 +13,7 @@ import uuid
 from typing import Callable
 
 from .models import Track
+from .quiz import Bingo
 
 LASTS = 12 * 3600
 MAX_GUESTS = 60
@@ -39,6 +40,7 @@ class Party:
         self.asking: list[dict] = []           # waiting for the host's yes
         self.skips: tuple[str, set] = ("", set())
         self._found: dict[str, Track] = {}
+        self.bingo: Bingo | None = None
         self.out: set[str] = set()             # names the host took out
 
     # ---- the host ----
@@ -89,6 +91,38 @@ class Party:
                 self.asking = [a for a in self.asking if a["by"] != gid]
                 for v in self.votes.values():
                     v.pop(gid, None)
+
+    # ---- bingo ----
+    def start_bingo(self, tracks: list[Track], source: dict | None = None) -> None:
+        """Everyone gets a card, and the songs start playing in a mixed order."""
+        try:
+            self.bingo = Bingo([t for t in tracks if not self.player.blocked(t)])
+        except ValueError as e:
+            raise PartyError(str(e))
+        self.player.play(self.bingo.songs, start=0, shuffle=False, source=source)
+
+    def heard(self, track: Track) -> None:
+        if self.on and self.bingo:
+            self.bingo.played.add(track.id)
+
+    def mark(self, g: dict, at: int) -> dict:
+        if not self.bingo:
+            raise PartyError("The bingo is over")
+        try:
+            won = self.bingo.mark(g["id"], at)
+        except ValueError as e:
+            raise PartyError(str(e))
+        if won:
+            self.bingo.won.append(g["name"])
+            self.tell({"type": "guests", "bingo": g["name"], "place": len(self.bingo.won)})
+        return {"said": "Bingo!" if won else ""}
+
+    def _card(self, g: dict) -> dict | None:
+        b = self.bingo
+        if not b:
+            return None
+        names, marks = {t.id: t for t in b.songs}, b.marks
+        return {"size": b.size, "won": b.won, "songs": [{"title": names[x].title, "artist": (names[x].artists or [""])[0], "on": i in marks[g["id"]]} if x else {"title": "Free", "artist": "", "on": True} for i, x in enumerate(b.card(g["id"]))]}
 
     # ---- guests ----
     def check(self, code: str) -> None:
@@ -230,6 +264,8 @@ class Party:
 
     def for_guest(self, g: dict) -> dict:
         now = self.player.current
+        if self.bingo:  # knowing the song is the game, so the phone doesn't say it
+            return {"name": g["name"], "bingo": self._card(g), "now": None, "playing": self.player.playing, "next": [], "asking": [], "ask": False, "skip": {"on": False, "votes": 0, "of": 0, "mine": False}, "guests": len(self.guests)}
         return {"name": g["name"], "now": self.shown(now) if now else None, "playing": self.player.playing, "next": self.songs(g["id"]),
                 "asking": [self.shown(a["track"]) for a in self.asking if a["by"] == g["id"]], "ask": self.rules["ask"],
                 "skip": {"on": self.rules["skip"] and bool(now), "votes": len(self.skips[1]) if now and self.skips[0] == now.id else 0, "of": self._most(),
@@ -240,6 +276,6 @@ class Party:
         if not self.running():
             return {"on": False, "rules": self.rules}
         now = time.time()
-        return {"on": True, "code": self.code, "rules": self.rules, "next": self.songs(),
+        return {"on": True, "code": self.code, "rules": self.rules, "next": self.songs(), "bingo": self.bingo and {"won": self.bingo.won, "played": len(self.bingo.played), "of": len(self.bingo.songs)},
                 "guests": [{"id": g["id"], "name": g["name"], "here": now - g["seen"] < HERE} for g in self.guests.values()],
                 "asking": [{"id": a["id"], "name": a["name"], "track": self.shown(a["track"])} for a in self.asking]}

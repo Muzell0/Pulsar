@@ -119,6 +119,7 @@ class PickIn(BaseModel):
 class Circles:
     def __init__(self, friends):
         self.f = friends
+        self.on = None  # (the song on now, since when), until it's been told
 
     @property
     def db(self):
@@ -271,6 +272,10 @@ class Circles:
             self._left(f, note)
         elif k == "taste":
             self._taste_from(f, note)
+        elif k == "heard":
+            self._they_heard(f, note)
+        elif k == "five":
+            self._five_from(f, note)
         else:
             return False
         self.f._confirm(f["id"], note)
@@ -487,8 +492,88 @@ class Circles:
         self.f.tell({"type": "friends", "taste": f["id"]})
 
 
-def extras(react: bool, start: float | None) -> dict:
-    return {**({"react": True} if react else {}), **({"start": round(start, 1)} if start else {})}
+    # ---- "they played it", and the five songs that sum you up ----
+    def kv(self, key: str, default=None):
+        with self.db.conn() as c:
+            r = c.execute("SELECT value FROM keep_kv WHERE key = ?", (key,)).fetchone()
+        return json.loads(r["value"]) if r else {} if default is None else default
+
+    def _put(self, key: str, value) -> None:
+        with self.db.conn() as c:
+            c.execute("INSERT OR REPLACE INTO keep_kv (key, value) VALUES (?, ?)", (key, json.dumps(value)))
+
+    def playing(self, track) -> None:
+        self.on = (track, time.time())
+
+    def tick(self) -> None:
+        """Now and then: a song that's been on for a while counts as played."""
+        if self.on and time.time() - self.on[1] >= 20:
+            track, at = self.on
+            self.on = None
+            self.heard(track, at)
+
+    def heard(self, track, at: float | None = None, liked: bool = False) -> int:
+        """Tell whoever sent you this song that you played it, or liked it. Only when you share what you listen to."""
+        if not self.f.me or not self.f.me["share"]:
+            return 0
+        from .db import song_key  # db reads this file while it loads
+        told = self.kv("told")
+        key, n = song_key(track), 0
+        with self.db.conn() as c:
+            rows = c.execute("SELECT id, friend_id, track FROM messages WHERE mine = 0 AND track IS NOT NULL AND at > ? ORDER BY at DESC LIMIT 400", (time.time() - 120 * 86400,)).fetchall()
+        for r in rows:
+            if song_key(json.loads(r["track"])) != key or told.get(r["id"], 0) >= (2 if liked else 1):
+                continue
+            self.f._send(r["friend_id"], {"k": "heard", "id": r["id"], "at": at or time.time(), "liked": liked})
+            told[r["id"]] = 2 if liked else 1
+            n += 1
+        if n:
+            self._put("told", dict(list(told.items())[-500:]))
+        return n
+
+    def _they_heard(self, f: dict, note: dict) -> None:
+        with self.db.conn() as c:
+            m = c.execute("SELECT m.track, x.data FROM messages m LEFT JOIN message_extra x ON x.id = m.id WHERE m.id = ? AND m.friend_id = ? AND m.mine = 1", (str(note.get("id"))[:80], f["id"])).fetchone()
+            if not m or not m["track"]:
+                return
+            data = json.loads(m["data"]) if m["data"] else {}
+            before = (data.get("heard"), data.get("liked"))
+            try:
+                data["heard"] = data.get("heard") or min(float(note["at"]), time.time())
+            except (KeyError, TypeError, ValueError):
+                return
+            data["liked"] = bool(note.get("liked")) or bool(data.get("liked"))
+            c.execute("INSERT OR REPLACE INTO message_extra (id, data) VALUES (?, ?)", (note["id"], json.dumps(data)))
+        if before != (data["heard"], data["liked"]):
+            self.f.tell({"type": "friends", "chat": f["id"], "played": f["name"], "title": json.loads(m["track"])["title"], "liked": data["liked"]})
+
+    def set_five(self, tracks: list) -> list[dict]:
+        from .friends import slim
+        self.f._on()
+        five = [{**slim(t), "cover": t.cover} for t in tracks[:5]]  # your own page shows any cover; friends get slim ones
+        self._put("top_five", five)
+        self.send_five([f["id"] for f in self.f._all("friend")])
+        return five
+
+    def send_five(self, fids: list[str]) -> None:
+        from .friends import slim
+        from .models import Track
+        if five := self.kv("top_five", []):
+            for fid in fids:
+                self.f._send(fid, {"k": "five", "songs": [slim(Track(**{"source": "youtube", **s})) for s in five]})
+
+    def _five_from(self, f: dict, note: dict) -> None:
+        from .friends import SongIn
+        try:
+            songs = [SongIn(**s).track() for s in note["songs"][:5]]
+        except (KeyError, TypeError, ValidationError):
+            return
+        self._put("fives", {**self.kv("fives"), f["id"]: songs})
+        self.f.tell({"type": "friends"})
+
+
+def extras(react: bool, start: float | None, voice: float | None = None) -> dict:
+    return {**({"voice": round(voice, 1)} if voice else {}), **({"react": True} if react else {}), **({"start": round(start, 1)} if start else {})}
 
 
 def said(text: str, track: dict | None, extra: dict) -> str:

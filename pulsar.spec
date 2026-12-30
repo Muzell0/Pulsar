@@ -9,7 +9,9 @@ from PyInstaller.utils.hooks import collect_all
 datas, binaries, hiddenimports = [("pulsar/web", "pulsar/web")], [], ["pulsar.desktop", "pulsar.taskbar", "pulsar.titlebar", "pulsar.jumplist", "pulsar.hotkeys"]
 if os.path.exists("pulsar/history.json"):  # Settings > Version history (installer/make_history.py)
     datas.append(("pulsar/history.json", "pulsar"))
-for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen", "cryptography", "sudachipy"):
+if os.path.exists("pulsar/build.json"):  # which build this is (pulsar/updater.py)
+    datas.append(("pulsar/build.json", "pulsar"))
+for pkg in ("yt_dlp", "yt_dlp_ejs", "ytmusicapi", "webview", "pystray", "uvicorn", "qrcode", "mutagen", "cryptography", "sudachipy", "anthropic", *(["tzdata"] if sys.platform == "win32" else [])):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

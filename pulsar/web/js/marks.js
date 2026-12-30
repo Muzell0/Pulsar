@@ -139,7 +139,7 @@ const SIZE = 640;
 const canvas = () => Object.assign(document.createElement("canvas"), { width: SIZE, height: SIZE });
 const LOOKS = [["#ff5f6d", "#ffc371"], ["#1ed760", "#0b6b6b"], ["#7f5af0", "#ff5d8f"], ["#2193b0", "#6dd5ed"], ["#141e30", "#4f8cff"], ["#f7971e", "#d6249f"], ["#0f0f12", "#5a5a68"], ["#c6ffdd", "#f7797d"]];
 
-function gradient([a, b], name) {
+export function gradient([a, b], name, symbol = "") {
   const c = canvas(), g = c.getContext("2d");
   const fill = g.createLinearGradient(0, 0, SIZE, SIZE);
   fill.addColorStop(0, a); fill.addColorStop(1, b);
@@ -152,6 +152,7 @@ function gradient([a, b], name) {
   let size = 104, lines = [];
   const wrap = () => { lines = []; for (const w of name.split(/\s+/)) { const next = lines.length ? `${lines.at(-1)} ${w}` : w; if (lines.length && g.measureText(next).width <= SIZE - 96) lines[lines.length - 1] = next; else lines.push(w); } };
   for (; size > 34; size -= 6) { g.font = `800 ${size}px ${family}`; wrap(); if (lines.length * size * 1.05 < SIZE * 0.62 && lines.every((l) => g.measureText(l).width <= SIZE - 96)) break; }
+  if (symbol) { g.save(); g.font = "150px sans-serif"; g.textBaseline = "top"; g.fillText(symbol, 44, 52); g.restore(); }
   lines.forEach((l, i) => g.fillText(l, 48, SIZE - 52 - (lines.length - 1 - i) * size * 1.05));
   return c;
 }

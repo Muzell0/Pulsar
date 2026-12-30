@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from . import books, keep, places, podcasts, sound, together, translate
+from . import books, brain, keep, places, podcasts, sound, together, translate, vocab
 from .models import Track
 
 SCHEMA = """
@@ -273,7 +273,7 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA + vocab.SCHEMA + brain.SCHEMA)
             self._migrate(c)
             if shared:  # without its own, a table's name means the one in the attached database
                 for table in SHARED:
@@ -284,7 +284,7 @@ class Database:
         """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
         with self.conn() as c:
             c.executescript(SCHEMA)
-            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA)
+            c.executescript(keep.SCHEMA + sound.SCHEMA + translate.SCHEMA + places.SCHEMA + together.SCHEMA + podcasts.SCHEMA + books.SCHEMA + vocab.SCHEMA + brain.SCHEMA)
             self._migrate(c)
             if self.shared:
                 for table in SHARED:
@@ -1148,7 +1148,8 @@ class Database:
                     WHERE id NOT LIKE 'local:%' AND EXISTS (SELECT 1 FROM offline_lists WHERE key = 'liked')
                   UNION ALL
                   SELECT i.track_id, i.track, o.added_at, i.pos FROM playlist_items i
-                    JOIN offline_lists o ON o.key = 'playlist:' || i.playlist_id WHERE i.track_id NOT LIKE 'local:%')"""
+                    JOIN playlist_tree w ON w.id = i.playlist_id
+                    JOIN offline_lists o ON o.key = 'playlist:' || w.root WHERE i.track_id NOT LIKE 'local:%')"""
 
     def add_offline_list(self, key: str) -> None:
         with self.conn() as c:
@@ -1221,7 +1222,7 @@ class Database:
     def _list_rows(key: str) -> tuple[str, tuple]:
         if key == "liked":
             return "(SELECT id, track FROM likes WHERE id NOT LIKE 'local:%')", ()
-        return ("(SELECT track_id AS id, track FROM playlist_items WHERE playlist_id = ? AND track_id NOT LIKE 'local:%')",
+        return ("(SELECT track_id AS id, track FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlist_tree WHERE root = ?) AND track_id NOT LIKE 'local:%')",
                 (key.split(":", 1)[1],))
 
     def offline_missing_size(self, key: str) -> tuple[int, float, int]:
@@ -1243,7 +1244,7 @@ class Database:
         """Names of the downloaded playlists that have this song."""
         with self.conn() as c:
             names = [r["name"] for r in c.execute("""SELECT DISTINCT p.name FROM playlists p JOIN offline_lists o ON o.key = 'playlist:' || p.id
-                                                     JOIN playlist_items i ON i.playlist_id = p.id WHERE i.track_id = ?""", (track_id,))]
+                                                     JOIN playlist_tree w ON w.root = p.id JOIN playlist_items i ON i.playlist_id = w.id WHERE i.track_id = ?""", (track_id,))]
             liked = c.execute("""SELECT 1 FROM likes WHERE id = ? AND EXISTS (SELECT 1 FROM offline_lists WHERE key = 'liked')""", (track_id,)).fetchone()
         return (["Liked Songs"] if liked else []) + names
 
@@ -1438,6 +1439,11 @@ class Database:
 
     def radio_filter(self, tracks: list[Track]) -> list[Track]:
         """Radio without the songs and artists you said not to play there."""
+        with self.conn() as c:
+            r = c.execute("SELECT value FROM keep_kv WHERE key = 'rest'").fetchone()
+        resting = {i for i, x in json.loads(r["value"]).items() if x["until"] > time.time()} if r else ()  # sift.Rest
+        if resting:
+            tracks = [t for t in tracks if t.id not in resting]
         hidden = self.radio_hidden()
         if not hidden:
             return tracks

@@ -45,6 +45,9 @@ export async function refreshLibrary() {
   if (s) { summary = s; emit("library"); }
 }
 
+/** All of a playlist, with the ones inside it. */
+export const songsOf = (p) => [...(p?.tracks ?? []), ...(p?.inside ?? []).flatMap((x) => x.songs)];
+export const hooks = { liked: null };  // shape.js: which playlist it would fit in
 export async function toggleLike(t) {
   t = await real(t);
   if (!t) return;
@@ -61,7 +64,7 @@ export async function toggleLike(t) {
       emit("likes");
       refreshLibrary();
     });
-  } else toast("Added to Liked Songs");
+  } else { toast("Added to Liked Songs"); hooks.liked?.(t); }
   refreshLibrary();
 }
 

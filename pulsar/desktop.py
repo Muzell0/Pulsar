@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import uvicorn
 
-from . import __version__, helpers, jumplist
+from . import __version__, helpers, jumplist, safe
 from .config import load_settings, move_old_install, save_settings
 from . import pc
 from .diagnostics import setup_logging
@@ -190,6 +190,8 @@ def main() -> None:
         except httpx.HTTPError:
             pass  # it isn't running
         return
+    if safe.arrive(settings.data_dir, settings.path):  # everything from your old PC, set ready before the restart
+        settings = load_settings()
     helpers.activate(settings.data_dir)  # a newer yt-dlp, before anything uses it
     from .app import create_app
     if moved:
@@ -204,7 +206,13 @@ def main() -> None:
         return _in_browser(settings, local)
     import webview  # pywebview
     _let_it_play()
-    page = jumplist.page_from(sys.argv)
+    page, files = jumplist.page_from(sys.argv), jumplist.files_from(sys.argv)
+    if files and not _port_free(settings.host, settings.port):  # a song was opened from its folder while Pulsar is open
+        try:
+            if httpx.post(f"{local}/api/pc/open", json={"paths": files}, timeout=15).json().get("shown"):
+                return
+        except Exception as e:
+            log.info("Couldn't reach the open Pulsar: %s", e)
     if page and not _port_free(settings.host, settings.port):  # a playlist picked from the taskbar while Pulsar is open
         try:
             if httpx.post(f"{local}/api/pc/show", json={"page": page, "play": True}, timeout=5).json().get("shown"):
@@ -224,10 +232,10 @@ def main() -> None:
         config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning")
         server = uvicorn.Server(config)
         threading.Thread(target=server.run, name="pulsar-server", daemon=True).start()
-        for _ in range(100):  # wait up to ~10 s for the server
-            if _already_running(local):
+        for _ in range(1000):  # wait up to ~10 s for the server
+            if server.started or server.should_exit:
                 break
-            time.sleep(0.1)
+            time.sleep(0.01)
     elif not _already_running(local):
         webview.create_window("Pulsar", html=f"<body style='background:{BG};color:#eeeaff;font-family:sans-serif;padding:24px'>"
                               f"Port {settings.port} is used by another program. Change <b>port</b> in pulsar.toml.</body>")
@@ -261,7 +269,7 @@ def main() -> None:
 
     if app is not None:
         app.state.desktop = desk = Desk(webview, window, local, settings, app)
-        window.events.shown += lambda: desk.ready(page)
+        window.events.shown += lambda: desk.ready(page, files)
     tray = _start_tray(window, local, quitting, settings.data_dir, on_quit=lambda: app and app.state.desktop.close_all())
     _start_taskbar(window, local, quitting, settings.data_dir, app)
 
@@ -290,6 +298,10 @@ def main() -> None:
 
     _mac_manners(window, quitting)
 
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True  # saving a picture, a spreadsheet or the file for a new PC asks where
+    except (AttributeError, KeyError, TypeError):
+        pass  # an older pywebview has no such setting
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
     if app is not None:
@@ -301,7 +313,7 @@ def main() -> None:
     if app is None:
         return
     up = app.state.updater
-    if settings.auto_update and up.status.behind and not quitting_for_restart.is_set():
+    if settings.auto_update and up.status.behind and not up.status.held and not quitting_for_restart.is_set():
         try:  # like Singularity: a waiting update installs as Pulsar closes
             up._apply_blocking()
             log.info("Installed the waiting update on quit.")
@@ -323,13 +335,21 @@ class Desk:
         self._listed = None
         self._started = False
 
-    def ready(self, page: str | None) -> None:
+    def ready(self, page: str | None, files: list[str] = ()) -> None:
         if self._started:
             return
         self._started = True
         self.hotkeys.set(pc.load(self.data_dir).get("hotkeys") or {})
         if page:
             httpx.post(f"{self.local}/api/pc/show", json={"page": page, "play": True}, timeout=10)
+        if files:
+            def play():
+                for _ in range(40):  # once the page is there to play it
+                    if self.app.state.player.clients:
+                        break
+                    time.sleep(.25)
+                httpx.post(f"{self.local}/api/pc/open", json={"paths": list(files)}, timeout=20)
+            threading.Thread(target=play, name="pulsar-open", daemon=True).start()
         threading.Thread(target=self._keep_list, name="pulsar-jumplist", daemon=True).start()
 
     def _keep_list(self) -> None:

@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFil
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .. import credits, keep
+from .. import credits, family, keep
 from ..gigs import calendar
 from ..models import Track
 from .find import _mb
@@ -31,6 +31,30 @@ async def facts(name: str, request: Request):
     return await _mb(credits.facts(_st(request).musicbrainz, name[:200]))
 
 
+# ---- a band's people, and an album's booklet ----
+@router.get("/band")
+async def band(name: str, request: Request):
+    return await _mb(family.band(_st(request).musicbrainz, name[:200]))
+
+
+@router.get("/band/{mbid}")
+async def bands(mbid: str, request: Request):
+    if not credits.MBID.match(mbid):
+        raise HTTPException(400, "That isn't someone MusicBrainz knows")
+    return {"bands": await _mb(family.bands_of(_st(request).musicbrainz, mbid))}
+
+
+class AlbumIn(BaseModel):
+    album: str = Field(min_length=1, max_length=300)
+    artist: str = Field("", max_length=300)
+    count: int = Field(0, ge=0, le=1000)
+
+
+@router.post("/booklet")
+async def booklet(body: AlbumIn, request: Request):
+    return await _mb(family.booklet(_st(request).musicbrainz, body.album, body.artist, body.count))
+
+
 # ---- concerts you've been to ----
 class GigIn(BaseModel):
     artist: str = Field(min_length=1, max_length=200)
@@ -48,7 +72,7 @@ def _gig(request: Request, gid: str):
 
 @router.get("/gigs")
 def gigs(request: Request):
-    return {"gigs": _st(request).gigs.all()}
+    return {"gigs": _st(request).gigs.all(), "coming": _st(request).gigs.all(coming=True), "ready": _st(request).ready.made()}
 
 
 @router.post("/gigs")

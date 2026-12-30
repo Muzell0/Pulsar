@@ -59,6 +59,7 @@ export function groupMenu(anchor, g) {
       ...(rest.length ? [{ text: "Add people", icon: "i-plus", run: async () => { const p = await pickPeople({ title: `Add to ${g.name}`, ok: "Add", from: rest }); if (p?.ids.length) patch({ add: p.ids }); } }] : []),
       ...(others.length ? [{ text: "Take someone out", icon: "i-x", sub: () => others.map((m) => ({ text: m.name, run: () => patch({ remove: [m.id] }) })) }] : []),
     ] : []),
+    { text: "Playlist battle", icon: "i-star", run: () => (location.hash = `#/battle/${g.id}`) },
     { sep: true },
     { text: g.mine ? "End this group" : "Leave this group", icon: "i-trash", run: async () => {
       if (!await confirmBox(g.mine ? `End ${g.name}?` : `Leave ${g.name}?`, `${g.mine ? "It ends for everyone in it, and its" : "Its"} messages are deleted from this PC.`, g.mine ? "End it" : "Leave")) return;
@@ -119,4 +120,40 @@ export async function onTaste(id) {
   if (comparing?.id !== id) return;
   const t = await api(`/api/friends/${id}/taste`).catch(() => null);
   if (t && comparing?.id === id) comparing.draw(t);
+}
+
+// ---------- the five songs that sum you up ----------
+let fives = {};
+export function fivesHTML(d, friends) {
+  fives = { me: d.five ?? [], ...Object.fromEntries(friends.map((f) => [f.id, (f.five ?? []).filter((t) => t.id)])) };
+  const row = (id, name, songs) => `<li><button data-five="${esc(id)}"${songs.length ? "" : " disabled"}><span class="five-covers">${songs.map((t) => coverHTML(t.cover)).join("")}</span><b>${esc(name)}</b><small>${esc(songs.map((t) => t.title).join(", ") || "Not picked yet")}</small></button></li>`;
+  return `<section><div class="shelf-head"><h2 class="shelf-title">Top five</h2><button class="ghost small" id="pick-five">${d.five?.length ? "Change yours" : "Pick yours"}</button></div>
+    <p class="page-sub">The songs that sum each of you up.</p><ul class="fives">${row("me", "You", d.five ?? [])}${friends.filter((f) => f.five?.length).map((f) => row(f.id, f.name, f.five)).join("")}</ul></section>`;
+}
+export const playFive = (id) => fives[id]?.length && ctx.play(fives[id], 0, { source: null, shuffle: false });
+export async function pickFive(done) {
+  const { tracks } = await api("/api/likes"), liked = tracks.filter((t) => t.id);
+  let five = [...(fives.me ?? [])];
+  const d = openDialog("five-dialog", "sift-dialog");
+  d.innerHTML = `<form method="dialog"><h2>Your top five</h2><p class="page-sub">Friends see these on their Friends page.</p><ol class="five-now"></ol>
+    <input type="search" class="copy-field" placeholder="Find in your likes" aria-label="Find in your likes"><ul class="pick-list"></ul>
+    <div class="dialog-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="pill">Save</button></div></form>`;
+  const draw = () => {
+    const q = $("input", d).value.toLowerCase();
+    $(".five-now", d).innerHTML = [0, 1, 2, 3, 4].map((i) => (five[i] ? `<li><button type="button" data-out="${i}" aria-label="Take ${esc(five[i].title)} out">${coverHTML(five[i].cover)}<small>${esc(five[i].title)}</small></button></li>` : `<li><span class="cover blank"></span></li>`)).join("");
+    $(".pick-list", d).innerHTML = liked.filter((t) => `${t.title} ${artists(t)}`.toLowerCase().includes(q)).slice(0, 60).map((t) => `<li><label><input type="checkbox" value="${esc(t.id)}"${five.some((x) => x.id === t.id) ? " checked" : ""}>${coverHTML(t.cover)}<span>${esc(t.title)}</span><small>${esc(artists(t))}</small></label></li>`).join("");
+  };
+  $("input", d).oninput = draw;
+  d.onchange = (e) => {
+    if (e.target.type !== "checkbox") return;
+    const t = liked.find((x) => x.id === e.target.value);
+    if (!e.target.checked) five = five.filter((x) => x.id !== t.id);
+    else if (five.length >= 5) { e.target.checked = false; return toast("Take one out first. Five is five."); }
+    else five.push(t);
+    draw();
+  };
+  d.onclick = (e) => { const b = e.target.closest("button"); if (b?.dataset.out) { five.splice(b.dataset.out, 1); draw(); } if (b?.dataset.close !== undefined) d.close(); };
+  $("form", d).onsubmit = async (e) => { e.preventDefault(); if (await attempt(() => api("/api/friends/me/five", { method: "PUT", body: { tracks: five.map((t) => ({ source: t.id.startsWith("sc:") ? "soundcloud" : "youtube", ...store.clean(t) })) } }))) { d.close(); done(); } };
+  draw();
+  d.showModal();
 }

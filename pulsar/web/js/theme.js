@@ -110,7 +110,7 @@ export function palette(c) {
 // Every choice is { id, name }; "" is what the theme or design does by itself.
 export const OPTIONS = {
   motion: [["", "Automatic"], ["full", "Full"], ["calm", "Calm"], ["none", "Off"]],
-  backdrop: [["", "Theme default"], ["plain", "Plain"], ["cover", "Album cover"], ["aurora", "Aurora"]],
+  backdrop: [["", "Theme default"], ["plain", "Plain"], ["cover", "Album cover"], ["aurora", "Aurora"], ["picture", "Your picture"]],
   hero: [["", "Color"], ["art", "Blurred cover"], ["plain", "Plain"]],
   covers: [["", "Theme default"], ["square", "Square"], ["rounded", "Rounded"], ["round", "Round"]],
   density: [["", "Normal"], ["compact", "Compact"], ["roomy", "Roomy"]],
@@ -118,6 +118,7 @@ export const OPTIONS = {
   bar: [["", "Attached"], ["float", "Floating"]],
   seek: [["", "Normal"], ["thin", "Thin"], ["thick", "Thick"], ["glow", "Glowing"]],
   lyrics: [["", "Normal"], ["focus", "Focus"], ["center", "Centered"]],
+  heart: [["", "Sparks"], ["float", "Floating hearts"], ["beat", "Heartbeat"], ["flip", "Spin"], ["confetti", "Confetti"], ["none", "Nothing"]],
 };
 // Switches: on or off, and which way they start.
 export const SWITCHES = [
@@ -125,6 +126,7 @@ export const SWITCHES = [
   ["drift", "Moving covers", "The big cover drifts slowly, like a camera moving over it.", false],
   ["contrast", "Stronger contrast", "Brighter small text, visible edges on buttons and panels, and a thick outline on what the keyboard is on.", false],
   ["tilt", "Covers tilt under your mouse", "They lean toward the pointer and catch the light.", true],
+  ["worlds", "Album worlds", "Open an album and Pulsar takes on its colors, letters and texture until you leave.", true],
 ];
 // Parts you can hide.
 export const PARTS = [
@@ -151,7 +153,7 @@ export const FINISHES = [
 
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
-  beat: null, drift: null, contrast: null, tilt: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
+  beat: null, drift: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
 const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
 
 export function look() {
@@ -182,7 +184,9 @@ export const lookNumber = (key, l = look()) => (key === "size" ? Number(l.size) 
 export const lookSwitch = (key, l = look()) => l[key] ?? SWITCHES.find((s) => s[0] === key)[3];
 
 /** How much things may move: "full", "calm" (fades only) or "none". */
+const gaming = () => !!globalThis.document?.documentElement?.hasAttribute?.("data-gaming");  // watch.js: a game fills the screen on this PC
 export function motion(l = look()) {
+  if (gaming()) return "none";
   return l.motion || (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "calm" : "full");
 }
 
@@ -258,10 +262,10 @@ export function resolve(l = look(), preview = null) {
   for (const k of ["hero", "covers", "density", "cards", "bar", "seek", "lyrics"]) if (l[k]) attrs[k] = l[k];
   if (l.art) attrs.art = l.art;
   if (l.hide?.length) attrs.hide = l.hide.join(" ");
-  if (lookSwitch("beat", l)) attrs.beat = "on";
-  if (lookSwitch("drift", l)) attrs.drift = "on";
+  if (lookSwitch("beat", l) && !gaming()) attrs.beat = "on";
+  if (lookSwitch("drift", l) && !gaming()) attrs.drift = "on";
   if (l.contrast ?? !!globalThis.matchMedia?.("(prefers-contrast: more)")?.matches) attrs.contrast = "on";
-  const backdrop = l.backdrop || BACKDROPS[base] || "plain";
+  const backdrop = gaming() ? "plain" : l.backdrop || BACKDROPS[base] || "plain";
   if (backdrop !== "plain") {
     attrs.backdrop = backdrop;
     vars["--glass"] = `${lookNumber("glass", l)}%`;
@@ -269,14 +273,30 @@ export function resolve(l = look(), preview = null) {
   return { base, vars, light, attrs, zoom: size / 100 };
 }
 
-const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "contrast", "backdrop"];
+globalThis.addEventListener?.("pulsar:gaming", () => applyTheme());
+const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "contrast", "backdrop", "world"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {
   const l = look();
   wearing = worn();
   const r = resolve(wearing ? { ...l, theme: wearing, accent: l.accent === "song" ? "song" : "" } : l, preview);
-  paint(r);
   if (!preview) write(LOOK_CSS, r);
+  paint(over && !preview ? dressed(l) : r);
+}
+// ---- something worn for a while and never saved: an album's world, or a look you're trying on ----
+let over = null;
+/** { colors, font, round, world } on top of your look, or { look, colors } in its place. null takes it off. */
+export function wear(o) {
+  if (!o && !over) return;
+  over = o;
+  applyTheme();
+  globalThis.dispatchEvent?.(new Event("pulsar:theme"));
+}
+function dressed(l) {
+  const r = over.look ? resolve({ ...over.look, size: l.size }, over.colors)
+    : resolve({ ...l, accent: "", font: l.font || over.font, round: l.round ?? over.round ?? null }, over.colors);
+  if (over.world) r.attrs.world = over.world;
+  return r;
 }
 
 function paint(r) {
@@ -312,15 +332,19 @@ export function readLook(code) {
   try {
     const b64 = code.trim().slice(LOOK_CODE.length).replace(/-/g, "+").replace(/_/g, "/");
     const raw = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))));
-    const l = { ...PLAIN };
-    for (const [k, list] of Object.entries({ ...OPTIONS, font: FONTS.map((f) => [f.id]), art: ART.map((a) => [a.id]), corners: CORNERS.map((c) => [c.id]) })) if (list.some(([id]) => id === raw[k])) l[k] = raw[k];
-    for (const [k, [lo, hi]] of Object.entries(SLIDERS)) if (k !== "size" && typeof raw[k] === "number") l[k] = Math.max(lo, Math.min(hi, raw[k]));
-    for (const [k] of SWITCHES) if (typeof raw[k] === "boolean") l[k] = raw[k];
-    if (Array.isArray(raw.hide)) l.hide = PARTS.map(([id]) => id).filter((id) => raw.hide.includes(id));
-    if (raw.accent === "song" || /^#[0-9a-f]{6}$/i.test(raw.accent)) l.accent = raw.accent;
-    if (THEMES.some((t) => t.id === raw.theme)) l.theme = raw.theme;
-    return { look: l, mine: raw.mine && typeof raw.mine === "object" ? raw.mine : null };
+    return cleanLook(raw);
   } catch { return null; }
+}
+/** Only the choices Pulsar knows, from a look someone sent. */
+export function cleanLook(raw) {
+  const l = { ...PLAIN };
+  for (const [k, list] of Object.entries({ ...OPTIONS, font: FONTS.map((f) => [f.id]), art: ART.map((a) => [a.id]), corners: CORNERS.map((c) => [c.id]) })) if (list.some(([id]) => id === raw[k])) l[k] = raw[k];
+  for (const [k, [lo, hi]] of Object.entries(SLIDERS)) if (k !== "size" && typeof raw[k] === "number") l[k] = Math.max(lo, Math.min(hi, raw[k]));
+  for (const [k] of SWITCHES) if (typeof raw[k] === "boolean") l[k] = raw[k];
+  if (Array.isArray(raw.hide)) l.hide = PARTS.map(([id]) => id).filter((id) => raw.hide.includes(id));
+  if (raw.accent === "song" || /^#[0-9a-f]{6}$/i.test(raw.accent)) l.accent = raw.accent;
+  if (THEMES.some((t) => t.id === raw.theme)) l.theme = raw.theme;
+  return { look: l, mine: raw.mine && typeof raw.mine === "object" ? raw.mine : null };
 }
 
 // The settings page from before Customize still calls these.

@@ -7,10 +7,12 @@ import * as store from "./store.js";
 
 const DO = [["surprise me", "Something you used to love"], ["start the dj", "A few songs at a time, and why"], ["sleep 30", "Stop the music in 30 minutes"], ["focus 25", "Music without words, then a break song"],
   ["like this", "Add the song to Liked Songs"], ["volume 40", "Set the volume"], ["speed 1.25", "Play faster or slower"], ["shuffle on", "Mix up the queue"],
-  ["repeat this song", "Play it over and over"], ["pause", "Stop for now"], ["next", "Skip this song"], ["previous", "Go back a song"], ["what's playing", "Name this song"]];
+  ["repeat this song", "Play it over and over"], ["once more", "This song one more time, then on with the queue"], ["shuffle albums", "Whole albums in a random order"], ["kitchen timer 11", "Songs that end when the time is up"], ["pause", "Stop for now"], ["next", "Skip this song"], ["previous", "Go back a song"], ["what's playing", "Name this song"]];
+/** Things that happen on this screen, not on the PC. main.js fills them in. */
+export const HERE = [];
 const GO = [["Home", "#/home"], ["Search", "#/search"], ["Liked Songs", "#/liked"], ["Lyrics", "#/lyrics"], ["Settings", "#/settings"], ["Customize", "#/settings/customize"], ["Your stats", "#/stats"],
   ["Look back", "#/look"], ["Downloads", "#/downloads"], ["Recents", "#/history"], ["What's new", "#/new"], ["Your timeline", "#/timeline"], ["Friends", "#/friends"], ["Concerts", "#/concerts"],
-  ["Import music", "#/import"], ["Your apps", "#/apps"], ["Labels you follow", "#/labels"], ["Your record shelf", "#/shelf"], ["Guess the song", "#/guess"], ["Party: guests add songs", "#/party"], ["Podcasts", "#/podcasts"], ["Audiobooks", "#/books"], ["Where you were", "#/places"], ["Version history", "#/settings/history"]];
+  ["Tidy up", "#/tidy"], ["Cover Flow", "#/coverflow"], ["Running mode", "#/run"], ["Your ears", "#/ears"], ["Your day", "#/day"], ["Words to learn", "#/words"], ["Plugin shop", "#/shop"], ["Can you hear the difference?", "#/blind"], ["Make it sound like this", "#/match"], ["Interval workout", "#/intervals"], ["Cards you can scan", "#/cards"], ["Trackpad", "#/pad"], ["Look gallery", "#/looks"], ["Songs in no playlist", "#/picks/unsorted"], ["More ways to play", "#/ways"], ["Swipe to discover", "#/swipe"], ["Year radio", "#/year"], ["Your genres", "#/mygenres"], ["Spin the globe", "#/globe"], ["Records you own", "#/records"], ["Mixtapes", "#/tapes"], ["Make a mixtape", "#/mixtape"], ["Your weekly chart", "#/chart"], ["Ask about your listening", "#/ask"], ["Two years side by side", "#/versus"], ["River of genres", "#/river"], ["Yearbook", "#/yearbook"], ["Copy a CD", "#/cd"], ["Daily song", "#/games/daily"], ["Name the year", "#/games/year"], ["Finish the line", "#/games/line"], ["Coming soon", "#/coming"], ["Festival planner", "#/festival"], ["Read a picture", "#/picture"], ["Lines you love", "#/lines"], ["Breathing", "#/breathe"], ["What you always skip", "#/picks/skipped"], ["Second chances", "#/picks/second"], ["Resting songs", "#/picks/resting"], ["Time capsules", "#/capsules"], ["Import music", "#/import"], ["Your apps", "#/apps"], ["Labels you follow", "#/labels"], ["Your record shelf", "#/shelf"], ["Games", "#/games"], ["Song tournament", "#/games/tournament"], ["Higher or lower", "#/games/higher"], ["Blurry cover", "#/games/blur"], ["Trophies", "#/trophies"], ["Your world map", "#/world"], ["Guess the song", "#/guess"], ["Party: guests add songs", "#/party"], ["Podcasts", "#/podcasts"], ["Audiobooks", "#/books"], ["Where you were", "#/places"], ["Version history", "#/settings/history"]];
 
 const plain = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N} ]/gu, "").trim();
 /** What fits what's typed so far: [{ kind, text, hint, run }] */
@@ -24,7 +26,8 @@ export function matches(typed, playlists) {
     ? { kind: "go", text: p.name, hint: "Open the playlist", href: `#/playlist/${p.id}`, p } : { kind: "list", text: `${verb?.[1] ?? "play"} ${p.name}`, hint: "Playlist", p }));
   const go = GO.filter(([t]) => (["open", "go to"].includes(verb?.[1]) ? wordsOf(t) : has(t))).slice(0, 4).map(([t, href]) => ({ kind: "go", text: t, hint: "Go there", href }));
   const acts = DO.filter(([t]) => has(t) || plain(t).startsWith(q)).slice(0, 4).map(([t, hint]) => ({ kind: "do", text: t, hint }));
-  return [...acts, ...go, ...lists, { kind: "do", text: typed.trim(), hint: "Do this", typed: true },
+  const here = HERE.filter(([t]) => has(t)).slice(0, 4).map(([text, hint, run]) => ({ kind: "here", text, hint, run }));
+  return [...here, ...acts, ...go, ...lists, { kind: "do", text: typed.trim(), hint: "Do this", typed: true },
     { kind: "go", text: `Search for "${typed.trim()}"`, hint: "Search", href: `#/search/${encodeURIComponent(typed.trim())}` }];
 }
 
@@ -52,6 +55,7 @@ export function open() {
   const run = async (f) => {
     if (!f) return;
     d.close();
+    if (f.run) return void f.run();
     if (f.href) return void (location.hash = f.href);
     const r = await post("/api/say", { text: f.text }).catch(() => ({ text: "Couldn't reach Pulsar" }));
     toast(r.text);

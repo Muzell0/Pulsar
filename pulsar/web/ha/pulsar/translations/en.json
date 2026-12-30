@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Pulsar",
+        "description": "In Pulsar on your PC, open Settings, Apps and devices, Home Assistant, and copy the address there.",
+        "data": { "address": "Pulsar's address" }
+      }
+    },
+    "error": { "address": "That isn't Pulsar's address. Copy the whole line.", "unreachable": "Couldn't reach Pulsar. Is the PC on, with Pulsar open?", "refused": "Pulsar didn't accept that address. Copy it again." },
+    "abort": { "already_configured": "This Pulsar is already here" }
+  }
+}

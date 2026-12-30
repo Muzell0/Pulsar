@@ -26,6 +26,10 @@ function drawFound() {
 function draw(next) {
   if (next) d = next;
   show("room");
+  document.body.classList.toggle("bingo", !!d.bingo);
+  const b = d.bingo;
+  $("#card").innerHTML = b ? `<h1>Bingo</h1><p>${b.won.length ? `Bingo: ${b.won.map(esc).join(", ")}` : "Tap a song when you hear it. A full line wins."}</p><div class="grid" style="--n:${b.size}">${b.songs.map((s, i) => `<button data-mark="${i}" aria-pressed="${s.on}"><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></button>`).join("")}</div>` : "";
+  if (b) { $(".glow img").hidden = true; return; }
   const t = d.now, s = d.skip, glow = $(".glow img");
   glow.hidden = !t?.cover;
   if (t?.cover && glow.src !== t.cover) glow.src = t.cover;
@@ -66,7 +70,8 @@ $("#find").onsubmit = async (e) => {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button"), x = b?.dataset;
   if (!b) return;
-  if (x.add) act("/songs", { id: x.add });
+  if (x.mark) { if (b.getAttribute("aria-pressed") !== "true") act("/mark", { at: Number(x.mark) }); }
+  else if (x.add) act("/songs", { id: x.add });
   else if (x.vote) act("/vote", { id: x.id, way: b.getAttribute("aria-pressed") === "true" ? 0 : Number(x.vote) });
   else if (x.skip !== undefined) act("/skip", {});
   else if (x.clear !== undefined) { found = null; $("#find").q.value = ""; drawFound(); }

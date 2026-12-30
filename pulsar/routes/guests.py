@@ -9,7 +9,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from .. import shape
 from ..guests import Party, PartyError
+from ..models import Track
 from ..sources.youtube import SourceError
 from .settings import _addresses
 
@@ -99,7 +101,33 @@ async def take_out(gid: str, request: Request):
     return _host(request)
 
 
+class BingoIn(BaseModel):
+    playlist: str = Field(max_length=100)
+
+
+@router.post("/guests/bingo")
+@_told
+async def bingo(body: BingoIn, request: Request):
+    st, p = request.app.state, _party(request)
+    if not p.running():
+        raise PartyError("Start the party first")
+    pl = None if body.playlist == "liked" else shape.whole(st.db, body.playlist)
+    tracks = pl["tracks"] if pl else st.db.likes()
+    p.start_bingo([t if isinstance(t, Track) else Track(**t) for t in tracks], {"href": "#/party", "title": "Bingo", "kind": "Party"})
+    return _host(request)
+
+
+@router.delete("/guests/bingo")
+async def end_bingo(request: Request):
+    _party(request).bingo = None
+    return _host(request)
+
+
 # ---- guests' phones ----
+class MarkIn(BaseModel):
+    at: int = Field(ge=0, le=24)
+
+
 class JoinIn(BaseModel):
     name: str = Field(max_length=60)
 
@@ -166,4 +194,12 @@ async def guest_vote(code: str, body: VoteIn, request: Request):
 async def guest_skip(code: str, request: Request):
     p, g = _guest(request, code)
     said = p.skip(g)
+    return {**said, **p.for_guest(g)}
+
+
+@router.post("/guest/{code}/mark")
+@_told
+async def guest_mark(code: str, body: MarkIn, request: Request):
+    p, g = _guest(request, code)
+    said = p.mark(g, body.at)
     return {**said, **p.for_guest(g)}

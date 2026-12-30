@@ -8,6 +8,7 @@ import re
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
+from . import shape
 from .importers import _norm
 
 NUMBERS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
@@ -126,7 +127,7 @@ async def _what(st, name: str):
         return "your Liked Songs", st.db.likes(), {"href": "#/liked", "title": "Liked Songs", "kind": "Playlist"}
     for wording in dict.fromkeys((plain, name)):  # "gym", or a playlist really called "My gym playlist"
         if p := closest(wording, _playlists(st), 0.78):
-            return p["name"], st.db.playlist(p["id"])["tracks"], {"href": f"#/playlist/{p['id']}", "title": p["name"], "kind": "Playlist"}
+            return p["name"], shape.whole(st.db, p["id"])["tracks"], {"href": f"#/playlist/{p['id']}", "title": p["name"], "kind": "Playlist"}
     title, _, artist = name.partition(" by ")
     likes = st.db.likes()
     if not artist:
@@ -166,6 +167,9 @@ async def do(st, text: str, requester: str | None = None) -> str:
     if re.fullmatch(r"(?:(?:start|play|put on|turn on) )?(?:the |my )?dj", low):
         await st.dj.start(requester)
         return "The DJ is on"
+    if m := re.fullmatch(r"(?:turn )?(?:streaming|stream safe|safe for streaming|on air)(?: mode)? (on|off)|(?:turn (on|off)|(start|stop)) (?:streaming|stream safe|safe for streaming)(?: mode)?", low):
+        n = st.onair.set((m[1] or m[2] or m[3]) in ("on", "start"))
+        return f"Only your {n['count']} safe songs play now" if n["on"] else "Every song may play again"
     if re.fullmatch(r"(next|skip|skip this|next song|skip (?:this )?song)", low):
         need()
         p.next(requester)
@@ -263,6 +267,21 @@ async def do(st, text: str, requester: str | None = None) -> str:
         mode = "off" if way == "off" else "one" if way in ("one", "this", "this song") else "all"
         p.set_repeat(mode)
         return {"off": "Repeat off", "one": "Repeating this song", "all": "Repeating the queue"}[mode]
+    if re.fullmatch(r"(?:play (?:it|this|that)(?: song)? )?(?:once more|one more time|again)", low) or re.fullmatch(r"(?:play|repeat) (?:it|this|that)(?: song)? (?:once|again)", low):
+        if not p.current:
+            raise Unclear("Nothing is playing")
+        p.set_once(True)
+        return f"{p.current.title} plays once more"
+    if re.fullmatch(r"(?:shuffle|play) (?:my |whole |random |some )*albums", low):
+        from .routes.sift import AlbumsIn, shuffle_albums
+        r = await _ask(st, requester, shuffle_albums, AlbumsIn())
+        return f"Playing {r['name']} from the top"
+    if m := re.fullmatch(r"(?:kitchen|cooking) timer(?: for)? (.+)", low):
+        minutes = number(m[1])
+        if minutes:
+            from .routes.sift import TimerIn, timer
+            r = await _ask(st, requester, timer, TimerIn(minutes=max(2, min(minutes, 240))))
+            return f"{r['songs']} songs that end in {minutes:g} minutes"
     if m := re.fullmatch(r"(?:speed|play at) (.+?)x?(?: speed)?", low):
         n = 1 if m[1] in ("normal", "off") else number(m[1])
         if n:
@@ -305,3 +324,14 @@ async def do(st, text: str, requester: str | None = None) -> str:
 def _track(t):
     from .models import Track
     return t if isinstance(t, Track) else Track.model_validate(t)
+
+
+async def _ask(st, requester, route, body):
+    """The same thing a button does."""
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    try:
+        return await route(body, SimpleNamespace(app=SimpleNamespace(state=st), headers={"x-pulsar-client": requester} if requester else {}))
+    except HTTPException as e:
+        raise Unclear(str(e.detail))

@@ -3,7 +3,7 @@
 
 import { api, post } from "./api.js";
 import { $, $$, esc, clock, toast, notice, attempt, openMenu, openDialog, zoom } from "./ui.js";
-import { loadSound, saveSound, balanceWords, ROOMS, FEEDS } from "./sound.js";
+import { loadSound, saveSound, balanceWords, ROOMS, FEEDS, DEEP } from "./sound.js";
 import * as store from "./store.js";
 import * as spoken from "./spoken.js";
 import * as wave from "./wave.js";
@@ -75,7 +75,7 @@ async function loopSection() {
   const t = ctx.state().current, now = ctx.position(), had = ctx.state().loop;
   const r = await pickSection({ title: "Loop a section", text: "Plays only this part, over and over, until you stop it or change songs.", track: t, ok: "Loop it",
     start: had?.start ?? Math.max(0, now - 5), end: had?.end ?? Math.min(t.duration || now + 15, now + 10) });
-  if (r && await loop(r)) toast(`Looping ${clock(r.start)} to ${clock(r.end)}`);
+  if (r && await loop(r)) toast(`Looping ${clock(r.start)} to ${clock(r.end)}`, { action: "Practise it", run: ctx.flow.practise });
 }
 
 /** Your own start and end for a song, wherever it plays. */
@@ -147,14 +147,16 @@ export function menu(el) {
   const flip = (k, name) => ({ text: name, checked: sound[k], run: () => { saveSound({ [k]: !sound[k] }); toast(`${name} ${sound[k] ? "off" : "on"} for this device`); } });
   openMenu(el, [
     ...spoken.menuRows(t),
+    ...ctx.flow.mixRows(t),
     { text: t.spoken ? "Stop when this ends" : "Stop after this song", icon: "i-stop", checked: !!s.sleep?.end_of_song, run: stopAfter },
     ...(s.external ? [] : [
       { text: `Speed: ${speedWords(speed)}`, icon: "i-speed", sub: () => SPEEDS.map((x) => ({ text: x === 1 ? "Normal" : speedWords(x), checked: x === speed, run: () => setSpeed(x) })) },
       ...(!isLong(t) ? [{ text: "Slowed, sped up, pitch", icon: "i-note", run: versions }] : []),
       { text: s.loop ? "Change the looping section" : "Loop a section", icon: "i-loop", run: loopSection },
+      ...(s.loop ? [{ text: "Practise it, slow to fast", icon: "i-speed", run: ctx.flow.practise }] : []),
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },
-      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), { sep: true },
+      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), flip("speech", "Clear voices in podcasts and books"), { sep: true },
         { text: sound.room ? `Room: ${ROOMS[sound.room].name}` : "Put it in a room", sub: () => Object.entries(ROOMS).map(([k, r]) => ({ text: r.name, checked: sound.room === k, run: () => { saveSound({ room: k }); toast(k ? `${r.name}, on this device` : "No room"); } })) },
         { text: `Balance: ${balanceWords(sound.balance).toLowerCase()}`, run: () => ctx.openSettings("quality", "#sound-block") },
         { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }] }]),
@@ -162,6 +164,10 @@ export function menu(el) {
     { text: s.other_queue ? "Swap to the other queue" : "Put this queue aside", icon: "i-list", run: swapQueues },
     ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
     { text: "Visuals and old players", icon: "i-full", run: ctx.visuals },
+    { text: "Scenes", icon: "i-image", run: ctx.flow.scenes },
+    ctx.calm.ambient(),
+    ...(t.spoken ? [] : [{ text: "Midnight countdown", icon: "i-clock", run: ctx.calm.countdown }]),
+    { text: "Nightstand clock", icon: "i-moon", run: ctx.calm.nightstand },
     { text: "Car mode", icon: "i-car", run: ctx.car },
     { text: "What am I hearing?", icon: "i-info", run: () => hearing(t) },
   ]);
@@ -201,6 +207,10 @@ export function soundHTML(apple) {
     <p class="setting-sub">Brings the loud parts down so you can hear the quiet ones without waking anyone.</p>
     <label class="switch"><input type="checkbox" data-sound="mono" ${s.mono ? "checked" : ""}>Mono sound</label>
     <p class="setting-sub">The same in both ears, for one earbud or one speaker.</p>
+    <h3 class="setting-h">Deeper bass</h3>
+    <div class="chips flat">${Object.entries(DEEP).map(([k, n]) => `<button class="chip" data-deep="${k}" aria-pressed="${s.deep === k}">${n}</button>`).join("")}</div>
+    <p class="setting-sub">For laptops, phones and small speakers. Brings back the low notes they skip.</p>
+    <div class="settings-row"><a class="ghost small" href="#/ears">Tune it to your ears</a><a class="ghost small" href="#/match">Make it sound like a song</a><a class="ghost small" href="#/blind">Test your hearing of quality</a></div>
     <h3 class="setting-h">Room</h3>
     <div class="chips flat">${Object.entries(ROOMS).map(([k, r]) => `<button class="chip" data-room="${k}" aria-pressed="${s.room === k}">${r.name}</button>`).join("")}</div>
     <h3 class="setting-h">Crossfeed</h3>
@@ -211,7 +221,7 @@ export function soundHTML(apple) {
 }
 export function wireSound(main) {
   $$("[data-sound]", main).forEach((b) => b.addEventListener("change", () => { saveSound({ [b.dataset.sound]: b.checked }); }));
-  for (const k of ["room", "feed"]) $$(`[data-${k}]`, main).forEach((b) => b.addEventListener("click", () => {
+  for (const k of ["room", "feed", "deep"]) $$(`[data-${k}]`, main).forEach((b) => b.addEventListener("click", () => {
     saveSound({ [k]: b.dataset[k] });
     $$(`[data-${k}]`, main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   }));

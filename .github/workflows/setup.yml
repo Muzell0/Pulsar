@@ -28,6 +28,8 @@ on:
       - "requirements*.txt"
       - "installer/**"
       - ".github/workflows/setup.yml"
+  # Run by hand on a branch other than main, this puts the build on the rolling "early" release, which
+  # only copies with "Get test builds" on look at. "latest" is never touched from a branch.
   workflow_dispatch:
 
 permissions:
@@ -72,6 +74,7 @@ jobs:
       - name: Build Pulsar-Setup.exe
         shell: pwsh
         env:
+          PULSAR_EARLY: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && '1' || '' }}
           SIGN_ENDPOINT: ${{ vars.SIGN_ENDPOINT }}
           SIGN_PROFILE: ${{ vars.SIGN_PROFILE }}
           AZURE_TENANT_ID: ${{ github.ref == 'refs/heads/main' && secrets.AZURE_TENANT_ID || '' }}
@@ -101,3 +104,14 @@ jobs:
           gh release create latest dist/Pulsar-Setup.exe dist/latest.json --prerelease --target $env:GITHUB_SHA `
             --title "Latest build" `
             --notes "Pulsar $ver, built from $sha.`n`n$notes"
+
+      - name: Publish rolling "early" test build
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sha = $env:GITHUB_SHA.Substring(0,7)
+          gh release delete early --yes --cleanup-tag 2>$null
+          gh release create early dist/Pulsar-Setup.exe dist/latest.json --prerelease --target $env:GITHUB_SHA `
+            --title "Test build" --notes "For trying changes before everyone gets them, built from $sha. Turn on Get test builds in Settings, Updates."

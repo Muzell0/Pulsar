@@ -7,7 +7,7 @@ import webbrowser
 
 import uvicorn
 
-from . import helpers
+from . import helpers, safe
 from .config import load_settings
 from .diagnostics import setup_logging
 from .updater import relaunch, wait_for_port
@@ -22,6 +22,8 @@ def main() -> None:
 
     settings = load_settings()
     setup_logging(settings.data_dir)
+    if safe.arrive(settings.data_dir, settings.path):  # everything from your old PC, set ready before the restart
+        settings = load_settings()
     helpers.activate(settings.data_dir)  # a newer yt-dlp, before anything uses it
     from .app import create_app
     if args.host:

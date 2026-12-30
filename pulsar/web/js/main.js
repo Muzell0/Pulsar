@@ -5,9 +5,10 @@ import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiE
 import { Engine } from "./engine.js";
 import { $, $$, esc, artists, art, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
 import * as store from "./store.js";
+import * as safe from "./safe.js";
 import * as views from "./views.js";
 import { createMenu } from "./library.js";
-import { look, rememberThemes, playingFrom } from "./theme.js";
+import { look, motion as moves, rememberThemes, playingFrom } from "./theme.js";
 import "./panels.js";
 import * as video from "./video.js";
 import { rememberBack } from "./syncui.js";
@@ -52,6 +53,26 @@ import * as pc from "./pc.js";
 import * as command from "./command.js";
 import * as car from "./car.js";
 import * as tour from "./tour.js";
+import * as trace from "./trace.js";
+import * as debug from "./debug.js";
+import * as sift from "./sift.js";
+import * as lore from "./lore.js";
+import * as calm from "./calm.js";
+import * as flow from "./flow.js";
+import * as shape from "./shape.js";
+import * as scout from "./scout.js";
+import * as quiz from "./quiz.js";
+import * as records from "./records.js";
+import * as clip from "./clip.js";
+import * as ambient from "./ambient.js";
+import * as watch from "./watch.js";
+import * as desk from "./desk.js";
+import * as gamepad from "./gamepad.js";
+import * as run from "./run.js";
+import * as day from "./day.js";
+import * as ears from "./ears.js";
+import * as blind from "./blind.js";
+import * as sharein from "./sharein.js";
 import { menu as designMenu } from "./designs.js";
 
 // A theme you saved may have been changed on another device: pick up its new colors.
@@ -80,7 +101,7 @@ function pageSource() {
 
 async function play(tracks, start = 0, opts = {}, message = "") {
   if (!tracks?.length) return;
-  if (start !== null && tracks[start]?.blocked) return toast(tracks[start].blocked);
+  if (start !== null && tracks[start]?.blocked) { if (!desk.warn(tracks, start, () => play(tracks, start, opts, message))) toast(tracks[start].blocked); return; }
   opts = { source: pageSource(), ...opts };
   if (tracks.some((t) => t.lookup)) {  // some are only names from another app's history
     const first = tracks[start ?? 0];
@@ -133,6 +154,8 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
     { text: "Play next", icon: "i-next", run: () => enqueue(t, true) },
     { text: "Add to queue", icon: "i-plus", run: () => enqueue(t) },
     { text: "Add to playlist", icon: "i-library", sub: () => store.playlistMenu([t]) },
+    ...(t.spoken || t.lookup ? [] : [{ text: "Where does this go?", icon: "i-compass", run: () => shape.where(t) }]),
+    ...sift.songRows(t, state),
     ...(t.spoken ? [] : [{ text: store.liked.has(t.id) ? "Remove from Liked Songs" : "Save to Liked Songs", icon: "i-heart", run: () => store.toggleLike(t) }]),
     ...(t.source !== "local" ? [isSaved
       ? { text: "Remove download", icon: "i-down-done", run: () => store.removeDownload(t) }
@@ -144,19 +167,24 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
         { text: `This song: ${t.title}`, run: () => hideFromRadio("song", t.id, `${t.title} (${artists(t)})`) },
         ...(t.artists ?? []).slice(0, 3).map((a) => ({ text: `Everything by ${a}`, run: () => hideFromRadio("artist", a, a) })),
       ] }] : []),
+    ...(!t.spoken && !t.lookup ? [{ text: "Path to another song", icon: "i-link", run: () => flow.pathFrom(t) }] : []),
     ...(t.artist_id ? [{ text: "Go to artist", icon: "i-person", run: () => (location.hash = `#/artist/${t.artist_id}`) }] : []),
     ...(t.album_id ? [{ text: "Go to album", icon: "i-disc", run: () => (location.hash = `#/album/${t.album_id}`) }] : []),
     ...(t.spoken ? spoken.trackRows(t) : [{ text: "Tags, stars and note", icon: "i-tag", run: () => marks.edit(t) },
     { text: "About this song", icon: "i-info", sub: () => [
+      { text: "The story of this song", icon: "i-book", run: () => lore.open(t) },
       { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
       ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
+      ...(t.lookup ? [] : [{ text: "Fix its details", icon: "i-paint", run: () => shape.fix(t) }]),
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
     ] }, ...spoken.bookRow(t)]),
     ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
+    ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => clip.open(t, state?.current?.id === t.id ? currentPosition() : 0) }] : []),
+    ...(t.spoken ? [] : desk.songRow(t)),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
   ];
@@ -390,6 +418,7 @@ const engine = new Engine(audio, {
   onEnergy: motion.beat,
   onPlaying: () => { failuresInARow = 0; },
 });
+for (const el of engine.players()) trace.watchAudio(el, () => engine.active && engine.audio === el);
 $("#unlock").addEventListener("click", () => { $("#unlock").hidden = true; engine.play(); });
 
 /** Open Settings at one block (a phone opens just the part that has it). */
@@ -551,6 +580,21 @@ connect.init({
 });
 
 mood.init({ play });
+command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", () => ambient.open()], ["sleep sounds", "They fade away while you fall asleep", () => ambient.open({ sleep: true })],
+  ["fit my drive", "Music that ends when you arrive", flow.drive], ["scenes", "Bring back a whole moment", flow.scenes], ["songs in this mix", "And your flags", () => state?.current && flow.mixDialog()], ["path between songs", "From this song to that one", () => flow.pathFrom(state?.current)],
+  ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
+flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
+calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
+watch.init({ play, openLink: views.openLink });
+desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.15 : 1)); } });
+const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
+ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
+  playing: () => (isOutput() && state?.playing && !state.external ? { volume: Math.min(state.volume, engine.cap ?? 1), lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (engine.audio.pulsarDb || 0) } : null) });
+blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source });
+let loudWas = null;  // what the volume was before a workout turned it down
+run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
+gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
+  search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isOpen() });
 stage.init(() => {
   const t = state?.current, pos = currentPosition(), dur = t?.duration || 1, peaks = t && wave.peaksOf(t.id);
   return {
@@ -561,6 +605,7 @@ stage.init(() => {
 });
 vinyl.init({ play });
 origins.init({ play, current: () => state?.current });
+quiz.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 guess.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 places.init({ play, speaker: () => !!state?.playing && isOutput() });
 gadgets.init({
@@ -569,14 +614,18 @@ gadgets.init({
   lists: () => (store.summary.playlists ?? []).filter((p) => p.count),
   playList: async (id) => {
     const r = await attempt(() => api(id === "liked" ? "/api/likes" : `/api/playlists/${encodeURIComponent(id)}`));
-    if (r?.tracks?.length) play(store.absorb(r.tracks), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
+    const all = store.songsOf(r);
+    if (all.length) play(store.absorb(all), 0, { shuffle: id === "liked", source: { href: id === "liked" ? "#/liked" : `#/playlist/${id}`, title: r.name ?? "Liked Songs", kind: "Playlist" } });
   },
+  seekBy: (d) => attempt(() => post("/api/player/seek", { value: Math.max(0, currentPosition() + d) })),
   jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
 });
 addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
 tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
+  flow,
+  calm: { ambient: ambient.row, countdown: () => calm.countdownDialog(), nightstand: calm.nightstand },
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
@@ -630,6 +679,11 @@ function sleepMenu(el) {
     { text: state?.current?.spoken ? "When this one ends" : "End of this song", checked: !!sl?.end_of_song, run: () => setSleep({ end_of_song: true }, "The music stops when this song ends.") },
     { sep: true },
     pc.focusOn() ? { text: "Stop the focus timer", icon: "i-x", run: pc.focusStop } : { text: "Focus timer", icon: "i-clock", run: pc.focusDialog },
+    { text: "Kitchen timer", icon: "i-clock", run: sift.timer },
+    { text: "Fit my drive", icon: "i-car", run: flow.drive },
+    { text: "Sleep sounds", icon: "i-volume", run: () => ambient.open({ sleep: true }) },
+    { text: "Nightstand clock", icon: "i-moon", run: calm.nightstand },
+    { text: "Breathing", icon: "i-heart", run: () => (location.hash = "#/breathe") },
     ...(sl ? [{ text: "Turn off sleep timer", icon: "i-x", run: () => setSleep({}, "Sleep timer off") }] : []),
   ]);
 }
@@ -699,8 +753,11 @@ async function showPast() {
   queueEl.scrollTop = queueEl.scrollHeight - from;  // what you were looking at stays put
 }
 let drawnQueue = "";
+const drawEnds = () => { $("#queue-ends").textContent = state ? sift.endWords(state, currentPosition()) : ""; };
+setInterval(drawEnds, 20000);
 function renderQueue(stay = false) {
   const s = state;
+  drawEnds();
   drawOther(s.other_queue);
   const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
@@ -767,6 +824,7 @@ function render(prev) {
     });
     motion.newSong(!prev);
     spoken.draw(s.external ? null : t);
+    flow.follow(s.external ? null : t);
     $("#np-blank").hidden = !!t?.cover;
     $("#np-like").disabled = $("#np-more").disabled = $("#bar-like").disabled = !t;
     $$(".dislike").forEach((b) => (b.disabled = !t));
@@ -799,6 +857,7 @@ function render(prev) {
   renderQueue();
   stage.draw(s);
   car.draw(s);
+  ambient.follow(!!s?.playing);
   followLyrics();
 }
 
@@ -844,6 +903,7 @@ setInterval(() => {
   $("#mini-fill").style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : "0";
   nowlyrics.tick(pos);
   spoken.tick();
+  flow.tick();
   nowpage.tick(pos, dur);
   views.tick(pos, dur);
   stage.tick(pos, dur);
@@ -885,6 +945,7 @@ document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && e.key === "k") { e.preventDefault(); return command.open(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); return debug.mark(); }
   if (mod && !e.shiftKey && e.key === "l") { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing) return;
@@ -926,8 +987,10 @@ function onEvent(msg) {
     if (msg.resumed) toast(`Picking up where you left off, at ${clock(msg.resumed)}`);
     if (state.current) state.current_liked ? store.liked.add(state.current.id) : store.liked.delete(state.current.id);
     stateAt = performance.now();
+    if (isOutput() && state.playing && state.current && !state.external) trace.wanted(state.current.id);
     render(prev);
     engine.sync(state, isOutput() && !state.external, msg.seek);
+    if (prev?.current?.id !== state.current?.id && state.playing) people.sameTime(state.current);
     access.songChanged(state.current, state.playing);
     assist.onState(state);
     video.follow(state);
@@ -935,6 +998,10 @@ function onEvent(msg) {
     platforms.onIncoming(msg);
   } else if (msg.type === "speaker") {
     around.onSpeaker(msg);
+  } else if (msg.type === "disc") {
+    records.onEvent(msg);
+  } else if (msg.type === "out-now") {
+    scout.outNow(msg);
   } else if (msg.type === "podcasts") {
     spoken.onEvent(msg);
   } else if (msg.type === "releases") {
@@ -945,6 +1012,16 @@ function onEvent(msg) {
     else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
+  } else if (["gaming", "back", "copied"].includes(msg.type)) {
+    watch.onEvent(msg);
+  } else if (msg.type === "pad") {
+    gamepad.remote(msg);
+  } else if (msg.type === "onair" || msg.type === "game") {
+    desk.onEvent(msg);
+  } else if (msg.type === "day") {
+    day.onEvent(msg);
+  } else if (msg.type === "countdown") {
+    calm.onCountdown(msg);
   } else if (["health", "alarm", "focus"].includes(msg.type)) {
     pc.onEvent(msg);
     if (msg.type === "call") speakers.onCall(msg);
@@ -953,6 +1030,8 @@ function onEvent(msg) {
     people.onEvent(msg);
   } else if (msg.type === "guests") {
     guests.onEvent(msg);
+  } else if (msg.type === "finished") {
+    sift.finished(msg, isOutput());
   } else if (msg.type === "stand-in") {
     toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
   } else if (msg.type === "milestone") {
@@ -1048,11 +1127,13 @@ let wasDown = false;
 async function start() {
   let gone = false;
   const slow = setTimeout(() => phone.away(), 9000);  // out of reach can also mean no answer at all
+  const looks = safe.moveIn(), library = Promise.all([store.refreshLibrary(), people.loadProfiles()]);  // all at once: each is a wait
   const info = await api("/api/info").catch((e) => { gone = !(e instanceof ApiError); return null; });
   clearTimeout(slow);
   if (gone && await phone.away()) return;
   if (!info) return; // locked: the token prompt is up
-  await Promise.all([store.refreshLibrary(), people.loadProfiles()]);
+  if (await looks) return location.reload();  // this window's look, from your old PC
+  await library;
   route();
   people.load();
   pc.init();
@@ -1073,7 +1154,10 @@ async function start() {
   }
   if (info.update_available) toast(info.can_update ? "A Pulsar update is ready. Click the update button at the top right." : "A Pulsar update is ready. Install it on your PC.");
   api("/api/releases").then((r) => views.setNewDot(r.unseen)).catch(() => {});  // the dot on the bell
+  trace.ready();
+  sharein.arrive();  // another app shared something
   connectEvents(onEvent, (up) => {
+    if (!up || wasDown) trace.connection(up);
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
   });

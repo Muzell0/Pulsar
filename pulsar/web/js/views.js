@@ -19,12 +19,42 @@ import * as pc from "./pc.js";
 import * as tour from "./tour.js";
 import { cleaning, setCleaning } from "./titles.js";
 import * as store from "./store.js";
+import * as safe from "./safe.js";
+import * as trace from "./trace.js";
+import * as debug from "./debug.js";
+import * as sift from "./sift.js";
+import * as lore from "./lore.js";
+import * as games from "./games.js";
+import * as lines from "./lines.js";
+import * as worlds from "./worlds.js";
+import * as looks from "./looks.js";
+import * as coverflow from "./coverflow.js";
+import * as cards from "./cards.js";
+import * as run from "./run.js";
+import * as booklet from "./booklet.js";
+import * as meaning from "./meaning.js";
+import * as day from "./day.js";
+import * as ears from "./ears.js";
+import * as blind from "./blind.js";
+import * as pad from "./pad.js";
+import * as sharein from "./sharein.js";
+import * as gifts from "./gifts.js";
+import * as charts from "./charts.js";
+import * as records from "./records.js";
+import * as scout from "./scout.js";
+import * as shape from "./shape.js";
+import * as waysToPlay from "./flow.js";
+import * as calm from "./calm.js";
+import * as desk from "./desk.js";
+import * as watch from "./watch.js";
+import * as home from "./home.js";
+import * as checkup from "./checkup.js";
 import * as lib from "./library.js";
 import { themeOf } from "./theme.js";
 import * as customize from "./customize.js";
 import * as syncui from "./syncui.js";
 import * as select from "./select.js";
-import { CROSSFADE_MAX, crossfadeWords } from "./crossfade.js";
+import { CROSSFADE_MAX, crossfadeWords, softPause } from "./crossfade.js";
 import { LEVEL_NAMES } from "./loudness.js";
 import { eqHTML, wireEq, eqRow } from "./equalizer.js";
 import * as mood from "./mood.js";
@@ -68,6 +98,17 @@ export function init(context) {
   past.init({ ctx, TrackList });
   find.init({ ctx });
   tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
+  sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
+  lore.init({ ctx });
+  lines.init({ ctx });
+  meaning.init({ ctx });
+  booklet.init({ ctx });
+  waysToPlay.init({ TrackList });
+  records.init({ play: ctx.play });
+  charts.init({ play: ctx.play });
+  scout.init({ TrackList, play: ctx.play });
+  shape.init({ TrackList, play: ctx.play, go: () => ctx.go() });
+  games.init(ctx);
   story.init({ ctx });
   people.init(ctx);
   select.init(context);
@@ -159,6 +200,7 @@ class TrackList {
     });
     this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
     this.el.classList.toggle("cols-added-by", !!this.opts.added && !!this.opts.addedBy);
+    this.opts.after?.(this);
     if (select.active(this)) select.mark(this);
   }
 
@@ -178,6 +220,7 @@ class TrackList {
     ctx.trackMenu(anchor, this.tracks[i], {
       at,
       extra: [{ text: "Select songs", icon: "i-check", run: () => select.start(this, i) },
+        ...(this.opts.rowMenu?.(this.idx[i], this) ?? []),
         ...(this.opts.onRemove ? [{ text: "Remove from this playlist", icon: "i-x", run: () => this.opts.onRemove(this.idx[i]) }] : [])],
     });
   }
@@ -435,6 +478,7 @@ export async function render(route) {
   main.classList.remove("with-side");
   main.onclick = main.onchange = main.onsubmit = null;  // people.js listens on the page itself
   const [name, ...rest] = route;
+  worlds.leave(name);
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
   if (name !== "search") main.innerHTML = skeletonHTML();
@@ -442,6 +486,7 @@ export async function render(route) {
   try {
     await page(main, arg, () => token === pageToken);
   } catch (e) {
+    trace.note("page", `The ${name} page didn't open: ${e.message}`, "error", { stack: String(e.stack ?? "").slice(0, 2500) });
     if (token === pageToken) main.innerHTML = `<div class="page lost"><h1 class="page-title">${e.message === "Not Found" ? "Nothing here" : "This page didn't open"}</h1><p class="empty">${e.message === "Not Found" ? "This link doesn't lead anywhere anymore." : esc(e.message || "Something went wrong loading it.")}</p><a class="pill" href="#/">Go home</a></div>`;
   }
   if (token === pageToken) {
@@ -485,6 +530,9 @@ const PAGES = {
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
       <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${recentCards.length ? assist.cardHTML() : ""}
+      <section id="goals"></section>
+      <section id="line"></section>
+      <section id="today"></section>
       <section id="made-for-you"></section>
       ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
@@ -505,6 +553,13 @@ const PAGES = {
       wireCards(box, [cards]);
       wireShelves(box);
     };
+    sift.today($("#today", main), alive);
+    lore.drawGoals($("#goals", main), alive);
+    lines.drawLine($("#line", main), alive);
+    lore.news();
+    $(".page", main).insertAdjacentHTML("beforeend", `<p class="home-arrange"><a class="ghost small" href="#/ways">More ways to play</a> <button class="ghost small" data-arrange><svg aria-hidden="true"><use href="#i-list"/></svg>Arrange Home</button></p>`);
+    $("[data-arrange]", main).onclick = () => home.dialog(main);
+    home.arrange(main);
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
     api("/api/mixes").then(({ mixes }) => drop("#made-for-you", "Made for you", mixes)).catch(() => {});
@@ -512,6 +567,7 @@ const PAGES = {
 
   dj: assist.page,
   plugin: plugins.page,
+  shop: plugins.shop,
 
   // YouTube Music's Explore: new releases, moods and genres.
   async explore(main, _, alive) {
@@ -613,7 +669,7 @@ const PAGES = {
         <button class="icon-btn" id="lib-page-new" aria-label="Create a playlist or folder" aria-haspopup="menu"><svg><use href="#i-plus"/></svg></button>
         <nav class="lib-links" aria-label="More of your library"><a class="ghost small" href="#/stats">Your stats</a>
         <a class="ghost small" href="#/timeline">Timeline</a>
-        <a class="ghost small" href="#/shelf">Record shelf</a>
+        <a class="ghost small" href="#/shelf">Record shelf</a><a class="ghost small" href="#/coverflow">Cover Flow</a>
         <a class="ghost small" href="#/tidy">Tidy up</a>
         <a class="ghost small" href="#/import">Import</a></nav>
       </div>
@@ -704,7 +760,7 @@ const PAGES = {
       + actionsHTML({ more: true, tools: true, keep: "liked" }) + `<div id="list"></div>`;
     const list = new TrackList($("#list"), tracks, { empty: "Songs you like show up here. Tap the heart on any song.", added: true });
     wireListTools(main, list, "liked", { sorts: ["custom", "title", "artist", "album", "duration", "stars"], customName: "Recently added" });
-    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text)).concat(eqRow("#/liked"), mood.partyRow("#/liked"))) });
+    wireActions(main, () => list.tracks, { offline: () => offline.toggle("liked", "Liked Songs"), "page-more": (b) => ctx.menu(b, lib.itemMenu(lib.findItem("liked")).filter((x) => !["Play", "Download", "Remove download"].includes(x.text)).concat(eqRow("#/liked"), mood.partyRow("#/liked"), { text: "Shuffle whole albums", icon: "i-disc", run: () => sift.albums() }, { text: "Songs in no playlist", icon: "i-heart", run: () => (location.hash = "#/picks/unsorted") }, { text: "Split it up", icon: "i-cut", run: () => sift.split("liked", "Liked Songs") })) });
   },
 
   async stats(main, arg, alive) {
@@ -768,7 +824,9 @@ const PAGES = {
   async playlist(main, id, alive) {
     const p = await api(`/api/playlists/${encodeURIComponent(id)}`);
     if (!alive()) return;
-    store.absorb(p.tracks);
+    const parts = shape.whole(p), own = parts.own;
+    p.tracks = store.absorb(parts.all);
+    p.count = p.tracks.length;
     lib.touch(`playlist:${id}`);
     const synced = p.origin === "spotify-sync";
     const waiting = synced && p.spotify_loaded === false;  // someone else's playlist, songs not loaded yet
@@ -792,7 +850,7 @@ const PAGES = {
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
-    const cols = { added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative || p.shared ? nameOf : null };
+    const cols = { after: (l) => shape.draw(l, p, parts, reload, !synced), rowMenu: (i, l) => (i < own && l.plain !== false ? [shape.sectionRow(p, i, reload)] : []), added: p.tracks.some((t) => t.added_at), addedBy: p.collaborative || p.shared ? nameOf : null };
     if (waiting) {
       $("#list").innerHTML = p.spotify_load_error
         ? `<p class="empty">${esc(p.spotify_load_error)} <button class="ghost small" id="load-again">Try again</button></p>`
@@ -805,14 +863,15 @@ const PAGES = {
       } : {
         ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
         onRemove: async (i) => {
-          const r = await attempt(() => post(`/api/playlists/${id}/remove`, { index: i }));
+          const from = p.tracks[i].from ?? { list: id, index: i };  // a song from a playlist inside this one
+          const r = await attempt(() => post(`/api/playlists/${from.list}/remove`, { index: from.index }));
           store.refreshLibrary();
           reload();
           if (r) undoToast(`Removed from ${p.name}`, r.undo, () => { store.refreshLibrary(); if (location.hash === `#/playlist/${id}`) reload(); });
         },
         onRemoveMany: async (places) => {
           const undos = [];
-          for (const i of places.sort((a, b) => b - a)) {  // from the end, so the places before stay right
+          for (const i of places.filter((x) => x < own).sort((a, b) => b - a)) {  // from the end, so the places before stay right
             const r = await attempt(() => post(`/api/playlists/${id}/remove`, { index: i }));
             if (!r) break;
             undos.unshift(r.undo);
@@ -824,7 +883,7 @@ const PAGES = {
             redo();
           } });
         },
-        onMove: async (src, dst) => { await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
+        onMove: async (src, dst) => { if (src >= own || dst >= own) return toast("Those songs belong to a playlist inside this one. Open it to move them."); await attempt(() => post(`/api/playlists/${id}/move`, { src, dst })); reload(); },
       });
       wireListTools(main, list, `playlist.${id}`, { sorts: ["custom", "title", "artist", "album", ...(cols.added ? ["added"] : []), "duration", "stars"] });
     }
@@ -840,6 +899,7 @@ const PAGES = {
     if (!synced) $(".hero h1", main).addEventListener("click", rename);
     const queueAll = { text: "Add all to queue", run: () => p.tracks.length && attempt(() => post("/api/player/add", { tracks: p.tracks.map(store.clean) })).then((r) => r && toast("Added to queue")) };
     const cover = { text: "Change the cover", icon: "i-paint", run: () => marks.pickCover(p, reload) };
+    const named = { text: "Ideas for a name and cover", icon: "i-chat", run: () => meaning.suggest(p, reload) };
     const older = { text: "How it changed over time", icon: "i-clock", run: () => marks.showHistory(p, reload) };
     const item = () => lib.findItem(`playlist:${id}`) ?? { key: `playlist:${id}`, kind: "playlist", id, name: p.name, parent: p.folder_id };
     const organise = () => { const it = item(); return lib.itemMenu(it).filter((x) => x.icon === "i-pin" || x.text === "Move to folder"); };
@@ -858,6 +918,8 @@ const PAGES = {
         cover,
         older,
         queueAll,
+        { text: "Split it up", icon: "i-cut", run: () => sift.split(id, p.name) },
+        { text: "Merge with others", icon: "i-plus", run: () => sift.merge(id) },
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         { text: "Sync with Spotify now", run: () => attempt(() => post("/api/spotify/sync")).then((r) => r && toast("Syncing with Spotify…")) },
@@ -871,12 +933,18 @@ const PAGES = {
         { text: "Rename", run: rename },
         { text: p.description ? "Edit description" : "Add a description", run: describe },
         cover,
+        named,
         older,
         queueAll,
         { sep: true },
+        { text: "Playlists inside it", icon: "i-folder", run: () => shape.insideDialog(p, reload) },
+        { text: "Split it up", icon: "i-cut", run: () => sift.split(id, p.name) },
+        { text: "Merge with others", icon: "i-plus", run: () => sift.merge(id) },
+        { text: "Seal it until a date", icon: "i-clock", run: () => sift.seal(id, p.name) },
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         ...together.menuRows(p),
+        { text: "Link anyone can open", icon: "i-link", run: () => gifts.linkFor(p.name, p.tracks) },
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
           if (!await confirmBox(`Delete ${p.name}?`, (p.shared ? (p.shared.mine ? "Sharing it ends, and everyone keeps their copy. " : "You leave it, and everyone else keeps it. ") : "") + (offline.isOn(`playlist:${id}`) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded."))) return;
@@ -895,9 +963,11 @@ const PAGES = {
     store.absorb(a.tracks);
     const by = a.artist_id ? `<a href="#/artist/${esc(a.artist_id)}"><b>${esc(a.artists.join(", "))}</b></a>` : `<b>${esc(a.artists.join(", "))}</b>`;
     main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
-      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<button class="ghost" data-act="label">Record label</button></div>`) + `<div id="list"></div>`;
+      + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<span class="act-more"><a class="ghost" href="#/notes/${esc(id)}">Liner notes</a><button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button><button class="ghost" data-act="give">Give to a friend</button></span></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
-    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a) });
+    records.mark($("[data-own]", main), a);
+    worlds.enter(a, alive);
+    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a), give: (b) => gifts.giveMenu(b, a, id) });
   },
 
   async ytplaylist(main, id, alive) {
@@ -948,13 +1018,14 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/band/${encodeURIComponent(a.name)}">Band family</a><a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
     new TrackList($("#list"), a.songs, { empty: "No songs found for this artist." });
     wireActions(main, () => a.songs, {
       radio: () => a.songs[0] && ctx.radio(a.songs[0]),
+      albums: () => sift.albums(id),
       shows: () => origins.setlists(a.name),
       follow: async (b) => {
         const on = b.getAttribute("aria-pressed") === "true";
@@ -973,6 +1044,52 @@ const PAGES = {
   tags: (main, arg, alive) => marks.page(main, arg, alive, { ctx, list: (el, tracks, opts) => new TrackList(el, tracks, opts) }),
   trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
 
+  debug: (main, arg, alive) => debug.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  picks: (main, arg, alive) => sift.picks(main, arg, alive),
+  deep: (main, id, alive) => sift.deep(main, id, alive),
+  story: (main, id, alive) => lore.story(main, id, alive),
+  lines: lines.page,
+  chart: (main, arg, alive) => charts.chart(main, arg, alive),
+  versus: (main, arg, alive) => charts.versus(main, arg, alive),
+  river: (main, _, alive) => charts.river(main, _, alive),
+  yearbook: (main, arg, alive) => charts.yearbook(main, arg, alive),
+  ask: (main, arg, alive) => charts.ask(main, arg, alive),
+  looks: (main, _, alive) => looks.page(main, alive, (fn) => { pageCleanup = fn; }),
+  cards: (main, _, alive) => cards.page(main, alive),
+  run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
+  intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
+  notes: (main, arg, alive) => booklet.notes(main, arg, alive),
+  band: (main, arg, alive) => booklet.band(main, arg, alive),
+  words: (main, arg, alive) => meaning.page(main, arg, alive),
+  day: (main, arg, alive) => day.page(main, arg, alive),
+  ears: (main, _, alive) => ears.page(main, alive, (fn) => { pageCleanup = fn; }),
+  blind: (main, _, alive) => blind.blind(main, alive, (fn) => { pageCleanup = fn; }),
+  match: (main, _, alive) => blind.match(main, alive),
+  pad: (main, _, alive) => pad.page(main, alive, (fn) => { pageCleanup = fn; }),
+  coverflow: (main, _, alive) => coverflow.page(main, alive, (fn) => { pageCleanup = fn; }),
+  tapes: (main, _, alive) => gifts.tapes(main, alive, (fn) => { pageCleanup = fn; }),
+  tape: (main, arg, alive) => gifts.tape(main, arg, alive),
+  mixtape: (main, arg, alive) => gifts.makeTape(main, arg, alive),
+  swap: (main, arg, alive) => gifts.swap(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  battle: (main, arg, alive) => gifts.battle(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  records: (main, _, alive) => records.page(main, _, alive, (fn) => { pageCleanup = fn; }),
+  cd: (main, _, alive) => records.cd(main, _, alive, (fn) => { pageCleanup = fn; }),
+  festival: (main, id, alive) => scout.festival(main, id, alive),
+  picture: (main) => scout.picture(main),
+  globe: (main, _, alive) => scout.globe(main, _, alive, (fn) => { pageCleanup = fn; }),
+  coming: (main, _, alive) => scout.coming(main, _, alive),
+  mygenres: (main, name, alive) => shape.genres(main, name, alive),
+  ways: (main) => waysToPlay.ways(main),
+  year: (main, y, alive) => waysToPlay.year(main, y, alive),
+  swipe: (main, _, alive) => waysToPlay.swipe(main, _, alive, (fn) => { pageCleanup = fn; }),
+  "artist-words": lines.words,
+  breathe: (main) => calm.breathe(main),
+  trophies: (main, _, alive) => lore.trophies(main, _, alive),
+  world: (main, _, alive) => lore.world(main, _, alive),
+  discography: (main, id, alive) => lore.discography(main, id, alive),
+  games: (main, arg, alive) => games.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  capsules: (main, _, alive) => sift.capsules(main, _, alive),
+  checkup: (main, _, alive) => checkup.page(main, _, alive),
   labels: (main, arg, alive) => find.labels(main, arg, alive),
   shelf: (main, _, alive) => shelf(main, alive),
   podcasts: (main, _, alive) => spoken.podcasts(main, alive),
@@ -1211,6 +1328,11 @@ PAGES.settings = async function settings(main, arg, alive) {
     <section class="block" id="discord-block" hidden><h2>Discord</h2><div id="discord-body"></div></section>
     <section class="block" id="calls-block" hidden><h2>Quiet for calls</h2><div id="calls-body"></div></section>
     <section class="block" id="hotkeys-block" hidden><h2>Shortcuts everywhere</h2><div id="hotkeys-body"></div></section>
+    ${watch.settingsHTML()}
+    ${desk.settingsHTML()}
+    ${sharein.settingsHTML()}
+    ${day.settingsHTML()}
+    ${meaning.settingsHTML()}
     ${syncui.sectionHTML()}
     <section class="block" id="whisper-block">
       <h2>Whisper lyrics</h2>
@@ -1221,6 +1343,8 @@ PAGES.settings = async function settings(main, arg, alive) {
       </div>` : `<p><b>Whisper isn't installed.</b> Update Pulsar (or run install.bat again) to add it.</p>`}
     </section>
     <section class="block" id="backup-block"><h2>Backups</h2><div id="backup-body"><p>Loading…</p></div></section>
+    ${safe.settingsHTML(st)}
+    ${debug.settingsHTML()}
     <section class="block" id="trouble-block">
       <h2>Troubleshooting</h2>
       ${pc.troubleHTML()}
@@ -1321,6 +1445,8 @@ PAGES.settings = async function settings(main, arg, alive) {
   touch.wireSettings(main);
   wireEq(main);
   tune.wireSound(main);
+  watch.wireSettings(main);
+  desk.wireSettings(main, alive);
   $("#tune-radio", main)?.addEventListener("click", mood.tuneRadio);
   renderAlarm(alive);
   around.wireSettings(main, st, alive);
@@ -1328,10 +1454,13 @@ PAGES.settings = async function settings(main, arg, alive) {
   assist.wireSettings(alive);
   plugins.wireSettings(alive);
   pc.wireTrouble();
+  debug.wireSettings();
   pc.drawBackups();
+  safe.wireSettings(main);
   pc.drawPc();
   scrobbleBlock();
   pc.drawSiri(st);
+  sharein.draw(st); day.drawHome(); meaning.drawKey();
   $("#tour-open")?.addEventListener("click", () => tour.open());
   renderRadioHidden(alive);
   renderSpotify(st.editable, alive);
@@ -1362,6 +1491,8 @@ function playbackHTML(cf, normalize = "normal", autoplay = true, silence = false
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-silence" ${silence ? "checked" : ""}>Skip silence</label>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Fade when you pause.</b> Pausing and playing fades for half a second, not a hard cut. On this device only. iPhones don't let an app do this.</p>
+      <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-softpause" ${softPause() ? "checked" : ""}>Fade when you pause</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Private session.</b> While it's on, what you play isn't added to Recents or your stats. It turns off when Pulsar restarts.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" data-private ${ctx.isPrivate() ? "checked" : ""}>Private session</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Even out volume.</b> YouTube, SoundCloud and your own files are all mixed at different volumes. Pulsar measures each song once and turns it up or down to match the rest. One setting for every device; it works on whichever one plays, except iPhones and iPads.</p>
@@ -1387,6 +1518,7 @@ function wirePlayback(main) {
     if (await attempt(() => post("/api/player/autoplay", { on }))) toast(on ? "Autoplay on" : "Autoplay off. The music stops when the queue ends.");
     else e.target.checked = !on;
   });
+  $("#set-softpause", main)?.addEventListener("change", (e) => { localStorage.setItem("pulsar.softpause", e.target.checked ? "on" : "off"); toast(e.target.checked ? "Pausing fades out" : "Pausing stops right away"); });
   $("#set-silence", main)?.addEventListener("change", async (e) => {
     const on = e.target.checked;
     if (await attempt(() => post("/api/player/skip-silence", { on }))) toast(on ? "Skipping silence" : "Songs play with their silence again");
@@ -1453,9 +1585,13 @@ async function renderAlarm(alive) {
       <div class="alarm-grid">${DAY_NAMES.map((d, i) => `<label>${d} <select data-by="${i}"><option value="">The same</option><option value="liked"${a.by_day[i] === "liked" ? " selected" : ""}>Liked Songs</option>
         ${lists.map((p) => `<option value="playlist:${esc(p.id)}"${a.by_day[i] === `playlist:${p.id}` ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>`).join("")}</div></details>
     <label class="alarm-snooze">Snooze for <select id="alarm-snooze">${[5, 9, 10, 15, 20, 30].map((m) => `<option value="${m}"${a.snooze_minutes === m ? " selected" : ""}>${m} minutes</option>`).join("")}</select></label>
+    <label class="switch"><input type="checkbox" id="alarm-light" ${a.light ? "checked" : ""}>Wake-up light</label>
+    <p class="setting-sub">Your Philips Hue lights go from a dim red to daylight over the 20 minutes before the alarm. Connect them under Apps and devices.</p>
+    <label class="switch"><input type="checkbox" id="alarm-show" ${a.show ? "checked" : ""}>Morning show</label>
+    <p class="setting-sub">Between the first songs, the DJ's voice tells you the weather, what's in your calendar and what came out. Set up both on <a href="#/day"><b>Your day</b></a>.</p>
     <p class="setting-sub">While it's going off, every device shows Snooze and I'm up.</p>
     <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
-    <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button></div>`;
+    <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button><button class="ghost small" id="alarm-stand">Nightstand clock</button></div>`;
   const save = async (changes, msg) => {
     const r = await attempt(() => api("/api/alarm", { method: "PUT", body: changes }));
     if (!r) return;
@@ -1475,6 +1611,9 @@ async function renderAlarm(alive) {
     save({ days: days.sort() });
   }));
   $$("[data-by]", body).forEach((s) => s.addEventListener("change", () => save({ by_day: Object.fromEntries($$("[data-by]", body).filter((x) => x.value).map((x) => [x.dataset.by, x.value])) })));
+  $("#alarm-light").addEventListener("change", (e) => save({ light: e.target.checked }, e.target.checked ? "Your lights come up before the alarm" : "Wake-up light off"));
+  $("#alarm-show").addEventListener("change", (e) => save({ show: e.target.checked }, e.target.checked ? "Your alarm comes with a morning show" : "Just the music"));
+  $("#alarm-stand").addEventListener("click", calm.nightstand);
   $("#alarm-snooze").addEventListener("change", (e) => save({ snooze_minutes: Number(e.target.value) }));
   $("#alarm-try").addEventListener("click", async () => {
     if (await attempt(() => post("/api/alarm/try"))) toast("This is what your alarm sounds like. Pause when you've heard enough.");
@@ -1527,6 +1666,7 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
     body.innerHTML = `<p>${version} ${u.error ? `<br><b>Couldn't check:</b> ${esc(u.error)}` : `You're up to date. ${checked}`}</p>
       <div class="settings-row"><button class="ghost" id="update-check"${editable ? "" : " disabled"}>Check for updates</button></div>${autoSwitch}`;
   }
+  if (editable) safe.versions(body, u, () => renderUpdates(editable, alive, false, autoUpdate));
   wireAuto();
   $("#update-check")?.addEventListener("click", () => {
     body.querySelector("p").insertAdjacentHTML("beforeend", " Checking…");
@@ -1708,10 +1848,12 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     main.innerHTML = wrap(head(sourceNote) + `<div class="lyrics" id="lyrics">${data.lines.map((l, i) =>
       l.text ? `<p class="lyric" data-i="${i}" data-t="${l.t}">${esc(l.text)}</p>` : `<p class="lyric gap" data-i="${i}" data-t="${l.t}"></p>`).join("")}</div>`);
     followAlong(main, data.lines, alive);
+    meaning.wire(main, t);
     words.spell(t.id, $$(".lyric", main), data.lines.map((l) => l.text));
   } else if (data.status === "plain") {
     main.innerHTML = wrap(head(`${sourceNote}. These aren't timed.`) + `<div class="lyrics plain">${(data.plain || "").split("\n").map((l) =>
       `<p class="lyric">${esc(l) || "&nbsp;"}</p>`).join("")}</div>`);
+    meaning.wire(main, t);
     words.spell(t.id, $$(".lyric", main), (data.plain || "").split("\n"));
   } else if (data.status === "instrumental") {
     main.innerHTML = wrap(head(esc(artists(t))) + `<div class="lyrics-empty"><h2>It's an instrumental</h2><p>No words in this one. Enjoy it.</p></div>`);
@@ -1736,10 +1878,11 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     ...(said.length ? [
       { text: "Fill a screen with them", icon: "i-full", run: words.wall },
       ...(matchMedia("(pointer: coarse)").matches ? [] : [{ text: "Float them", icon: "i-desktop", sub: floatRows }]),
-      { text: "Make a lyrics card", icon: "i-image", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now"))) },
+      { text: "Pick lines to keep or share", icon: "i-heart", run: () => words.pickLines(t, said, $$(".lyric", main).filter((p) => p.textContent.trim()).findIndex((p) => p.classList.contains("now")), data.lines?.map((l) => l.t)) },
       { text: "Copy the lyrics", icon: "i-link", run: () => words.copyLines(said) },
       ...(data.lines?.length ? [{ text: karaoke.on() ? "Karaoke is on" : "Karaoke", icon: "i-mic", sub: () => [{ text: "Light up each word", checked: karaoke.on(), run: () => { karaoke.set(!karaoke.on()); ctx.go(); } }, karaoke.voiceRow()] }] : []),
       words.translateRow(() => ctx.go()),
+      ...meaning.rows(),
       { text: "Fix the timing", icon: "i-clock", run: () => fixTiming(t, data, said) },
       ...(words.canSpell(said) ? [{ text: words.spellingOn() ? "Hide sing-along spelling" : "Show sing-along spelling", icon: "i-mic", run: async () => { if (await words.toggleSpelling(data.lines?.length ? data.lines.map((l) => l.text) : (data.plain || "").split("\n"))) ctx.go(); } }] : []),
       { sep: true }] : []),
@@ -2059,9 +2202,9 @@ async function suggestFor(main, id, list, alive) {
 }
 
 // ---------- links & imports ----------
-export async function openLink(url) {
+export async function openLink(url, save = true) {
   toast("Opening link…");
-  const r = await attempt(() => post("/api/import/link", { url }));
+  const r = await attempt(() => post("/api/import/link", { url, save }));
   if (!r) return;
   if (r.kind === "tracks") {
     store.absorb(r.tracks);

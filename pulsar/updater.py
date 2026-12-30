@@ -40,6 +40,9 @@ NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # don't flash console windows 
 REPO = os.environ.get("PULSAR_REPO", "Muzell0/Pulsar")  # where releases come from
 SETUP_NAME = "Pulsar-Setup.exe"
 LATEST = f"https://github.com/{REPO}/releases/download/latest"  # the rolling "Latest build" release
+EARLY = f"https://github.com/{REPO}/releases/download/early"    # test builds, for whoever turns them on
+KEEP_VERSIONS = 2  # setups kept on this PC: the one that's running and the one before it
+BUILD_FILE = PROJECT_ROOT / "pulsar" / "build.json"  # {"built": when, "early": bool}, written at build time
 HISTORY_FILE = PROJECT_ROOT / "pulsar" / "history.json"  # written at build time (installer/make_history.py)
 # Silent install; Pulsar has already closed. /NOLAUNCH is added when you quit (don't reopen).
 SETUP_ARGS = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
@@ -63,14 +66,18 @@ class UpdateStatus:
     updating: bool = False
     last_checked: float | None = None
     error: str | None = None
+    back: str | None = None     # the version Go back leads to
+    early: bool = False         # test builds too
+    held: bool = False          # you went back from this one: it doesn't install by itself
 
     def public(self) -> dict:
         return {k: getattr(self, k) for k in self.__dataclass_fields__}
 
 
 class Updater:
-    def __init__(self, root: Path = PROJECT_ROOT):
+    def __init__(self, root: Path = PROJECT_ROOT, keep: Path | None = None):
         self.root = root
+        self.keep = keep  # where older versions wait
         self.git = shutil.which("git")
         self.status = UpdateStatus()
         self.restart = None  # set by whatever launched Pulsar (desktop app or server)
@@ -83,6 +90,9 @@ class Updater:
         elif self.git and (root / ".git").exists():
             self.status.mode = "git"
             self._read_head()
+        self.build = _read_json(BUILD_FILE)
+        self.status.early = bool(self._notes().get("early"))
+        self.status.back = self._back_to()
 
     # ---- git plumbing ----------------------------------------------------------
     def _run(self, *args: str, timeout: int = 60) -> str:
@@ -135,6 +145,7 @@ class Updater:
         self.status.behind = int(self._run("rev-list", "--count", f"HEAD..{upstream}") or 0)
         log_lines = self._run("log", "--format=%s", f"HEAD..{upstream}") if self.status.behind else ""
         self.status.incoming = [line for line in log_lines.splitlines() if line][:30]
+        self.status.held = bool(self.status.behind) and self._notes().get("held") == self._run("rev-parse", upstream)
 
     # ---- the installed app: GitHub releases ----------------------------------------
     def _get_json(self, url: str) -> dict:
@@ -152,26 +163,40 @@ class Updater:
         return r.json()
 
     def _check_release(self) -> None:
-        info = self._get_json(f"{LATEST}/latest.json")
+        info, where = self._get_json(f"{LATEST}/latest.json"), LATEST
+        mine = int(self.build.get("built") or 0)
+        if self.status.early:
+            try:
+                test = self._get_json(f"{EARLY}/latest.json")
+                if int(test.get("built") or 0) > int(info.get("built") or 0):
+                    info, where = test, EARLY
+            except UpdateError:
+                pass  # no test build right now
         latest = str(info.get("version") or "").lstrip("v")
+        if latest == __version__ and int(info.get("built") or 0) == mine:
+            self._keep_own(info, where)
         self.status.latest = latest or None
-        if not latest or not newer(latest, __version__):
+        # A test build can have the same number as what you have: then the later one is the newer one.
+        later = latest == __version__ and int(info.get("built") or 0) > mine and (where == EARLY or self.build.get("early"))
+        if not latest or not (newer(latest, __version__) or later):
             self.status.behind, self.status.incoming, self._release = 0, [], None
             return
         notes = [str(n) for n in info.get("notes") or [] if str(n).strip()]
-        self._release = {"url": f"{LATEST}/{SETUP_NAME}", "digest": f"sha256:{info.get('sha256') or ''}", "version": latest}
+        self._release = {"url": f"{where}/{SETUP_NAME}", "digest": f"sha256:{info.get('sha256') or ''}", "version": latest, "built": info.get("built")}
+        self.status.held = self._notes().get("held") == self._name(self._release)
         self.status.incoming = notes[:30] or [f"Pulsar {latest}"]
         self.status.behind = len(self.status.incoming)
 
-    def _download_release(self) -> Path:
-        rel = self._release
+    def _download_release(self, rel: dict | None = None) -> Path:
+        rel = rel or self._release
         if not rel:
             raise UpdateError("Check for updates first.")
         algo, _, want = rel["digest"].partition(":")
         if algo != "sha256" or not want:
             raise UpdateError("The newest build has no fingerprint to check the setup against, so Pulsar won't run it. "
                               "Download Pulsar-Setup.exe from GitHub instead.")
-        dest = Path(tempfile.gettempdir()) / f"Pulsar-Setup-{rel['version']}.exe"
+        dest = (self.keep or Path(tempfile.gettempdir())) / f"Pulsar-Setup-{self._name(rel)}.exe"
+        dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_suffix(".part")
         h = hashlib.sha256()
         try:
@@ -190,7 +215,87 @@ class Updater:
             part.unlink(missing_ok=True)
             raise UpdateError("The downloaded installer doesn't match GitHub's fingerprint, so Pulsar deleted it. Try again.")
         os.replace(part, dest)
+        dest.with_suffix(".sha256").write_text(want.lower())
+        self._tidy_versions()
         return dest
+
+    # ---- going back ----------------------------------------------------------------
+    @staticmethod
+    def _name(rel: dict) -> str:
+        return f"{rel['version']}-{rel['built']}" if rel.get("built") else str(rel["version"])
+
+    def _notes(self) -> dict:
+        return _read_json(self.keep / "notes.json") if self.keep else {}
+
+    def _note(self, **changes) -> None:
+        if self.keep:
+            self.keep.mkdir(parents=True, exist_ok=True)
+            (self.keep / "notes.json").write_text(json.dumps({**self._notes(), **changes}), encoding="utf-8")
+
+    def _setups(self) -> list[Path]:
+        """Kept setups older than this version, newest first."""
+        if not self.keep or not self.keep.is_dir():
+            return []
+        mine, out = (_parts(__version__), int(self.build.get("built") or 0)), []
+        for p in self.keep.glob("Pulsar-Setup-*.exe"):
+            v, _, built = p.stem.removeprefix("Pulsar-Setup-").partition("-")
+            if (at := (_parts(v), int(built or 0))) < mine and p.with_suffix(".sha256").is_file():
+                out.append((at, p))
+        return [p for _, p in sorted(out, reverse=True)]
+
+    def _back_to(self) -> str | None:
+        if self.status.mode == "git":
+            return (self._notes().get("before") or {}).get("version")
+        found = self._setups()
+        return found[0].stem.removeprefix("Pulsar-Setup-").partition("-")[0] if found else None
+
+    def _keep_own(self, info: dict, where: str) -> None:
+        """Keeps the setup of the version that's running, so the next one can be undone."""
+        rel = {"url": f"{where}/{SETUP_NAME}", "digest": f"sha256:{info.get('sha256') or ''}", "version": __version__, "built": info.get("built")}
+        if not self.keep or (self.keep / f"Pulsar-Setup-{self._name(rel)}.exe").exists():
+            return
+        try:
+            self._download_release(rel)
+        except (UpdateError, OSError) as e:
+            log.info("Couldn't keep this version's setup: %s", e)
+
+    def _tidy_versions(self) -> None:
+        if not self.keep:
+            return
+        for p in sorted(self.keep.glob("Pulsar-Setup-*.exe"), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_VERSIONS:]:
+            p.unlink(missing_ok=True)
+            p.with_suffix(".sha256").unlink(missing_ok=True)
+        self.status.back = self._back_to()
+
+    def set_early(self, on: bool) -> None:
+        self._note(early=on)
+        self.status.early = on
+
+    def go_back(self) -> dict:
+        """The version from before the last update. Your library stays as it is: older versions leave alone what they don't know."""
+        if self.status.mode == "git":
+            before = self._notes().get("before")
+            if not before:
+                raise UpdateError("There's no earlier version to go back to yet.")
+            self._read_head()
+            if self.status.dirty:
+                raise UpdateError("Files in the Pulsar folder were edited by hand, so git won't overwrite them.")
+            held = self._run("rev-parse", "HEAD")
+            changed = self._run("diff", "--name-only", before["commit"], held).splitlines()
+            self._run("reset", "--keep", before["commit"])
+            if any(Path(f).name.startswith("requirements") for f in changed):
+                self._install_requirements()
+            self._note(before=None, held=held)
+        else:
+            setups = self._setups()
+            if not setups:
+                raise UpdateError("There's no earlier version kept on this PC yet. From the next update on, there will be.")
+            setup = setups[0]
+            if hashlib.sha256(setup.read_bytes()).hexdigest() != setup.with_suffix(".sha256").read_text().strip():
+                raise UpdateError("The older version's setup got damaged, so Pulsar won't run it.")
+            self._note(held=f"{__version__}-{self.build['built']}" if self.build.get("built") else __version__)
+            self.pending_installer = setup
+        return {"version": self.status.back, "will_restart": bool(self.restart)}
 
     def run_pending_installer(self, reopen: bool) -> bool:
         """Start the downloaded installer (call this as Pulsar exits). True if it started."""
@@ -295,6 +400,8 @@ class Updater:
         before = self._run("rev-parse", "HEAD")
         self._run("pull", "--ff-only", "--quiet", timeout=180)
         after = self._run("rev-parse", "HEAD")
+        if before != after:
+            self._note(before={"commit": before, "version": self._versions_at([before]).get(before)}, held=None)
         changed = self._run("diff", "--name-only", before, after).splitlines() if before != after else []
         deps = any(Path(f).name.startswith("requirements") for f in changed)
         if deps:
@@ -348,11 +455,21 @@ class Updater:
             await asyncio.sleep(CHECK_EVERY)
 
 
+def _parts(v: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", v)[:3])
+
+
 def newer(a: str, b: str) -> bool:
     """Is version a newer than version b? ("0.12.0" > "0.11.1")"""
-    def parts(v: str) -> tuple[int, ...]:
-        return tuple(int(n) for n in re.findall(r"\d+", v)[:3])
-    return parts(a) > parts(b)
+    return _parts(a) > _parts(b)
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _explain(msg: str) -> str:

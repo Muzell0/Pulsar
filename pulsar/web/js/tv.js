@@ -218,6 +218,11 @@
       follow();
     } else if (m.type === "position" && state) { state.position = m.position; state.playing = m.playing; at = Date.now(); }
     else if (m.type === "speaker") say(m.text);
+    else if (m.type === "pad") {  // a phone is the remote
+      var code = { left: 37, up: 38, right: 39, down: 40, ok: 13, back: 27, home: 27 }[m.do];
+      if (code) { var k = new Event("keydown", { bubbles: true, cancelable: true }); k.keyCode = code; (document.activeElement || document.body).dispatchEvent(k); }
+      else if (m.do === "scroll") window.scrollBy(0, m.by);
+    }
   }
   var local = false;
   function start() {

@@ -29,6 +29,12 @@ def page_from(argv: list[str]) -> str | None:
     return None
 
 
+def files_from(argv: list[str]) -> list[str]:
+    """Music files Pulsar was asked to open: Pulsar.exe "D:\\Music\\song.flac"."""
+    from .sources.local import AUDIO_EXTS
+    return [os.path.abspath(a) for a in argv[1:] if not a.startswith("-") and os.path.splitext(a)[1].lower() in AUDIO_EXTS and os.path.isfile(a)][:200]
+
+
 def show(items: list[tuple[str, str]]) -> None:
     if os.name != "nt":
         return

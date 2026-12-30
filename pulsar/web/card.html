@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b10">
+  <meta name="robots" content="noindex">
+  <title>A Pulsar card</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 32px 24px; background: #0b0b10; color: #fff; font: 17px/1.4 system-ui, sans-serif; text-align: center; }
+    img { width: min(72vw, 340px); aspect-ratio: 1; object-fit: cover; border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+    img[hidden] { display: none; } h1 { font-size: 26px; line-height: 1.2; text-wrap: balance; } p { color: #b9b9c6; } #says { color: #fff; font-weight: 600; min-height: 1.4em; }
+    button { border: 0; border-radius: 99px; padding: 14px 30px; background: #fff; color: #000; font: inherit; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <img alt="" hidden>
+  <div><h1></h1><p id="by"></p></div>
+  <p id="says" role="status">One moment…</p>
+  <button hidden>Pause</button>
+  <script>
+    var $ = function (s) { return document.querySelector(s); }, code = new URLSearchParams(location.search).get("c") || "";
+    function tap() {
+      fetch("api/guest/card/" + encodeURIComponent(code), { method: "POST" }).then(function (r) { return r.json().then(function (d) { return [r.ok, d]; }); }).then(function (x) {
+        var d = x[1];
+        $("#says").textContent = x[0] ? d.text : d.detail || "That didn't work";
+        if (!x[0]) return;
+        $("h1").textContent = d.title; $("#by").textContent = d.sub || "";
+        if (d.cover && /^(https:|\/)/.test(d.cover)) { $("img").src = d.cover; $("img").hidden = false; }
+        $("button").hidden = false; $("button").textContent = d.playing ? "Pause" : "Play";
+      }).catch(function () { $("#says").textContent = "Pulsar isn't answering. Is the PC on, and are you on the same Wi-Fi?"; });
+    }
+    $("button").onclick = tap;
+    tap();
+  </script>
+</body>
+</html>

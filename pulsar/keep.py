@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS smart_lists (
     made_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS keep_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- A playlist inside another (shape.py). Whoever reads "all of a playlist" goes through playlist_tree.
+CREATE TABLE IF NOT EXISTS playlist_inside (
+    parent TEXT NOT NULL,
+    child TEXT NOT NULL,
+    pos INTEGER NOT NULL,
+    PRIMARY KEY (parent, child)
+);
+CREATE VIEW IF NOT EXISTS playlist_tree AS
+    WITH RECURSIVE t(root, id) AS (SELECT id, id FROM playlists UNION SELECT t.root, n.child FROM playlist_inside n JOIN t ON n.parent = t.id JOIN playlists p ON p.id = n.child)
+    SELECT root, id FROM t;
 """ + circles.SCHEMA + gigs.SCHEMA
 
 pack = lambda v: zlib.compress(json.dumps(v, separators=(",", ":")).encode())  # noqa: E731

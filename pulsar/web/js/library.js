@@ -5,6 +5,7 @@
 import { api, post } from "./api.js";
 import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText } from "./ui.js";
 import * as store from "./store.js";
+import * as sift from "./sift.js";
 import * as offline from "./offline.js";
 import * as platforms from "./platforms.js";
 import * as marks from "./marks.js";
@@ -213,7 +214,7 @@ async function playItem(it, queue = false) {
       location.hash = it.href; // first open loads its songs
       return;
     }
-    tracks = p?.tracks ?? [];
+    tracks = store.songsOf(p);
   } else if (it.kind === "smart") tracks = (await attempt(() => api(`/api/smart/${it.id}`)))?.tracks ?? [];
   else if (it.key === "liked") tracks = (await attempt(() => api("/api/likes")))?.tracks ?? [];
   else if (it.key === "downloads") tracks = (await attempt(() => api("/api/downloads")))?.tracks ?? [];
@@ -335,6 +336,8 @@ export function createMenu(anchor, parent = null) {
     } },
     { text: "Smart playlist", icon: "i-tune", run: () => tidy.editRules() },
     { text: "Folder", icon: "i-folder", run: () => newFolder(parent) },
+    { text: "From a list of songs", icon: "i-list", run: () => sift.paste() },
+    { text: "Merge playlists", icon: "i-plus", run: () => sift.merge() },
     { sep: true },
     { text: "Tags and stars", icon: "i-tag", run: () => (location.hash = "#/tags") },
     { text: "Tidy up", icon: "i-library", run: () => (location.hash = "#/tidy") },

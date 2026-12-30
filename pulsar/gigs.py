@@ -28,12 +28,15 @@ class Gigs:
     def __init__(self, db, folder):
         self.db, self.folder = db, folder     # db: () -> Database
 
-    def all(self) -> list[dict]:
+    def all(self, coming: bool | None = False) -> list[dict]:
+        """The ones you've been to. coming=True: the ones you're going to, soonest first. None: both."""
+        today = dt.date.today().isoformat()
         with self.db().conn() as c:
-            return [{**dict(r), "photos": json.loads(r["photos"])} for r in c.execute("SELECT * FROM gigs ORDER BY day DESC, added_at DESC")]
+            rows = [{**dict(r), "photos": json.loads(r["photos"])} for r in c.execute("SELECT * FROM gigs ORDER BY day DESC, added_at DESC")]
+        return rows if coming is None else [g for g in rows[::-1] if g["day"] >= today] if coming else [g for g in rows if g["day"] <= today]
 
     def get(self, gid: str) -> dict | None:
-        return next((g for g in self.all() if g["id"] == gid), None)
+        return next((g for g in self.all(None) if g["id"] == gid), None)
 
     def save(self, values: dict, gid: str | None = None) -> dict:
         v = [str(values.get(k) or "").strip() for k in FIELDS]

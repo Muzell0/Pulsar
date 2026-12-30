@@ -4,6 +4,7 @@
 import { api, post, getToken } from "./api.js";
 import { $, $$, esc, toast, notice, attempt, confirmBox, openDialog, copyText } from "./ui.js";
 import * as store from "./store.js";
+import * as safe from "./safe.js";
 
 export const init = () => refreshHealth();
 
@@ -74,7 +75,8 @@ export async function drawBackups() {
     ${r.backups.length ? `<ul class="backup-list">${r.backups.map((b, i) => `<li${i > 4 ? " hidden" : ""}><div><b>${esc(name(b))}</b><small>${[KIND[b.kind], size(b.size)].filter(Boolean).join(" • ")}</small></div>
       ${r.editable ? `<button class="ghost small" data-back="${esc(b.name)}">Put back</button>` : ""}</li>`).join("")}</ul>
       ${r.backups.length > 5 ? `<button class="ghost small" id="backup-more">Show all ${r.backups.length}</button>` : ""}` : `<p>The first one is made tonight.</p>`}
-    ${r.folder ? `<p class="setting-sub">They're in <code>${esc(r.folder)}</code>. Copy that folder to a USB stick or a cloud drive to be safe if this PC breaks.</p>` : ""}`;
+    ${r.folder ? `<p class="setting-sub">They're in <code>${esc(r.folder)}</code>. </p><div id="copies-body"></div>` : ""}`;
+  safe.drawCopies();
   $("#backup-now")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
     if (await attempt(() => post("/api/backups"))) toast("Backed up");

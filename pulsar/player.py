@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable, Literal
 
 from .models import Track
+from .shuffle import spread
 
 Repeat = Literal["off", "all", "one"]
 RESTART_THRESHOLD = 3.0  # "previous" restarts the song if we're past this many seconds
@@ -41,8 +42,9 @@ LOOP_MIN = 1.0             # the shortest section that can loop, in seconds
 
 
 class Client:
-    def __init__(self, client_id: str, name: str):
+    def __init__(self, client_id: str, name: str, local: bool = False):
         self.id = client_id
+        self.local = local  # open on this PC
         self.name = name
         self.connected_at = time.time()
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -99,6 +101,9 @@ class Player:
         self.on_smart: Callable[[int], None] | None = None     # find songs, then mix_in(...)
         # What the queue was played from (a playlist, an album...) and which songs came with it.
         self._source: tuple[dict, frozenset[str]] | None = None
+        self.once: str | None = None    # this song plays one more time, then the queue goes on
+        self.finish: str | None = None  # the queue ends on purpose: what for ("Kitchen timer")
+        self.resting: Callable[[Track], bool] = lambda t: False  # songs that sit it out for a while (sift.py)
         self.private: bool = False  # private session: nothing is written to the history
         self.blocked: Callable[[Track], str | None] = lambda t: None  # why a song may not play (limits.py)
         self.output: str | None = None
@@ -114,6 +119,7 @@ class Player:
         # and hears about every change so it can steer the Spotify app.
         self.router: Callable[[Track], str | None] | None = None
         self.on_change: Callable[[dict], None] | None = None
+        self.on_finish: Callable[[str], None] | None = None  # a queue that was meant to end did
         self.external_label: str | None = None  # e.g. "Spotify on MY-PC"
         self.is_liked: Callable[[Track], bool] | None = None  # so every device's heart is right
         self.on_prefs: Callable[[dict], None] | None = None  # saves shuffle/crossfade so they survive a restart
@@ -175,6 +181,8 @@ class Player:
             "position": round(self.live_position(), 2),
             "volume": self.volume,
             "repeat": self.repeat,
+            "once": bool(self.once),
+            "finish": self.finish,
             "shuffle": self.shuffle,
             "sleep": self.sleep_state(),
             "crossfade": self.crossfade,
@@ -208,7 +216,7 @@ class Player:
         """The song that follows on its own when this one ends, so the speaker can get it
         ready (gapless) or fade into it (crossfade). None when the music stops there, or
         when the same song repeats. "external" means it plays in the Spotify app instead."""
-        if self.current is None or self.sleep_after_song or self.repeat == "one":
+        if self.current is None or self.sleep_after_song or self.repeat == "one" or self.once:
             return None
         if self.index + 1 < len(self.queue):
             i = self.index + 1
@@ -248,11 +256,11 @@ class Player:
         c = self.watchers[client_id] = Client(client_id, "")
         return c
 
-    def connect(self, client_id: str, name: str) -> Client:
+    def connect(self, client_id: str, name: str, local: bool = False) -> Client:
         old = self.clients.get(client_id)
         if old:  # same tab reconnecting: tell the old stream to close
             self._send(old, {"type": "replaced"})
-        c = Client(client_id, name)
+        c = Client(client_id, name, local)
         self.clients[client_id] = c
         self._changed()
         return c
@@ -309,11 +317,11 @@ class Player:
         order = list(range(n))
         if mixed:
             rest = order[:start] + order[start + 1 :]
-            random.shuffle(rest)
-            order, start = [start] + rest, 0
+            order, start = [start] + [rest[j] for j in spread([tracks[j] for j in rest], tracks[start])], 0
         self.queue = [tracks[j] for j in order]
         self._keys = [float(j) for j in order]
         self._play_gen += 1
+        self.finish = None
         self._suggested = {}
         self._source = (source, frozenset(t.id for t in tracks)) if source else None
         self._ensure_output(requester)
@@ -324,6 +332,10 @@ class Player:
         """The songs this profile may play, and where `start` is among them. ValueError when the
         song that was picked (or every song) isn't allowed."""
         why = [self.blocked(t) for t in tracks]
+        # A resting song only plays when you pick it yourself (or there's nothing else).
+        tired = [not w and bool(self.resting(t)) and i != start for i, (t, w) in enumerate(zip(tracks, why))]
+        if any(tired) and sum(1 for w, r in zip(why, tired) if not w and not r):
+            why = [w or ("resting" if r else None) for w, r in zip(why, tired)]
         if not any(why):
             return tracks, start
         if start is not None:
@@ -665,7 +677,7 @@ class Player:
 
     def _ask_autoplay(self) -> None:
         """On the last song: look for more now, so there's no gap when it ends."""
-        if not self.autoplay or not self.on_autoplay or self.repeat != "off" or self.sleep_after_song \
+        if not self.autoplay or self.finish or not self.on_autoplay or self.repeat != "off" or self.sleep_after_song \
                 or self.current is None or not self.playing or self.index + 1 < len(self.queue) or self._is_long(self.current):
             return
         asked = (self._play_gen, self.current.id, len(self.queue))
@@ -692,7 +704,7 @@ class Player:
 
     def _shuffle_after(self, i: int) -> None:
         pairs = list(zip(self.queue[i + 1 :], self._keys[i + 1 :]))
-        random.shuffle(pairs)
+        pairs = [pairs[j] for j in spread([t for t, _ in pairs], self.queue[i] if 0 <= i < len(self.queue) else None)]
         self.queue[i + 1 :] = [t for t, _ in pairs]
         self._keys[i + 1 :] = [k for _, k in pairs]
 
@@ -726,7 +738,12 @@ class Player:
         else:  # end of the queue: stop on the last song
             self._freeze(playing=False)
             self.position = 0.0
+            done, self.finish = self.finish, None
             self._changed()
+            if done:
+                self._broadcast({"type": "finished", "what": done})
+                if self.on_finish:
+                    self.on_finish(done)
 
     def previous(self) -> None:
         if self.current is None:
@@ -743,7 +760,7 @@ class Player:
         self._save_resume(finished=True)
         if self.sleep_after_song:
             return self._stop_after_song()
-        if self.repeat == "one":
+        if self.repeat == "one" or self._again():
             self.seek((self.trim(self.current) or {}).get("start", 0))
             self.resume(client_id)
         else:
@@ -945,6 +962,16 @@ class Player:
                 pass
         self._changed()
 
+    def set_once(self, on: bool = True) -> None:
+        """This song one more time, and then the queue goes on."""
+        self.once = self.current.id if on and self.current else None
+        self._changed()
+
+    def _again(self) -> bool:
+        again = bool(self.once and self.current and self.once == self.current.id)
+        self.once = None
+        return again
+
     def set_repeat(self, mode: Repeat) -> None:
         if mode not in ("off", "all", "one"):
             raise ValueError("repeat must be off, all or one")
@@ -968,7 +995,7 @@ class Player:
     def external_ended(self) -> None:
         if self.sleep_after_song:
             return self._stop_after_song()
-        if self.repeat == "one":
+        if self.repeat == "one" or self._again():
             self.seek(0)
             self._freeze(playing=True)
             self._changed()
@@ -994,6 +1021,7 @@ class Player:
         self._save_resume()  # leaving a long track: remember where
         self.index = i
         self._loop = None
+        self.once = None
         self.position, self.position_at = (self.trim(self.current) or {}).get("start", 0.0), time.time()
         self.playing = autoplay and self.output is not None
         resumed = self._resume_position() if at is None else None

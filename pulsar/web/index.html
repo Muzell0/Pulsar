@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="polish.css">
   <link rel="stylesheet" href="extras.css">
   <link rel="stylesheet" href="gadgets.css">
+  <link rel="stylesheet" href="more.css">
   <script>
     // Apply the saved theme before the page draws (no flash of the wrong colors).
     // theme.js keeps "pulsar.look.css" up to date: { base, vars, light, attrs, zoom }.
@@ -41,6 +42,21 @@
         for (var a in look.attrs) root.dataset[a] = look.attrs[a];
         if (look.light) root.dataset.light = "";
         if (look.zoom && look.zoom !== 1) { root.style.zoom = look.zoom; root.style.setProperty("--zoom", look.zoom); }
+      } catch (e) {}
+    })();
+  </script>
+  <script>
+    // What the first page needs, asked for while the scripts load. api.js hands each answer to the first one who asks.
+    (function () {
+      window.early = { at: Date.now() };
+      try {
+        var token = new URLSearchParams(location.search).get("token") || localStorage.getItem("pulsar.token"), id = sessionStorage.getItem("pulsar.client"), headers = {};
+        if (token) headers["X-Pulsar-Token"] = token;
+        if (id) headers["X-Pulsar-Client"] = id;
+        ["/api/info", "/api/library/summary", "/api/profiles"].concat(/^(#\/home)?$/.test(location.hash) ? "/api/home" : []).forEach(function (path) {
+          window.early[path] = fetch(path, { headers: headers });
+          window.early[path].catch(function () {});
+        });
       } catch (e) {}
     })();
   </script>
@@ -134,6 +150,7 @@
         </div>
         <div class="np-on" id="np-on" role="group" aria-label="What's changed about how it plays"></div>
         <div class="np-spoken" id="np-spoken" hidden></div>
+        <div class="np-spoken" id="np-mix" hidden></div>
         <!-- designs with waveforms: the song's shape. The slider lies over it, unseen, so dragging and arrow keys work. -->
         <div class="np-wave" id="np-wave"><canvas aria-hidden="true"></canvas><input type="range" id="w-seek" min="0" max="1" step="0.1" value="0" aria-label="Seek"><span id="w-pos">0:00</span><span id="w-dur">0:00</span></div>
         <!-- full controls, shown on phones where the bar is a mini player -->
@@ -163,6 +180,7 @@
             <button class="ghost small" id="q-save" title="Save the queue as a playlist" hidden>Save</button>
             <button class="ghost small" id="q-clear" title="Remove everything after this song" hidden>Clear</button>
           </div>
+          <p class="queue-ends" id="queue-ends"></p>
           <div class="other-queue" id="other-queue" hidden></div>
           <ol class="queue" id="queue"></ol>
         </section>

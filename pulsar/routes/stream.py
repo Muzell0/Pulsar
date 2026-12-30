@@ -215,7 +215,8 @@ async def _proxy_youtube(request: Request, track_id: str):
 
     for attempt in (1, 2):
         try:
-            s = await yt.resolve(track_id, force=attempt == 2)
+            small = request.query_params.get("small")
+            s = await yt.resolve(track_id, force=attempt == 2, **({"small": small} if small in ("aac", "opus") else {}))
         except SourceError as e:
             raise HTTPException(502, str(e))
         headers = dict(s.headers)

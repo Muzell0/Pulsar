@@ -3,10 +3,16 @@
 setlist.fm gives every person a free key of their own (setlist.fm/settings/api)."""
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
+from collections import defaultdict
+from datetime import date, timedelta
 
 from .db import _fold
 from .importers import Wanted
+
+log = logging.getLogger("pulsar.setlists")
 
 API = "https://api.setlist.fm/rest/1.0/"
 KEY = re.compile(r"[\w-]{20,60}")
@@ -73,3 +79,94 @@ class Setlists:
 
 def wanted(show: dict) -> list[Wanted]:
     return [Wanted(s["title"], [s["by"] or show["artist"]]) for s in show["songs"]]
+
+
+# ---- getting ready for a show ----
+def likely(shows: list[dict], most: int = 10) -> list[dict]:
+    """What they'll probably play: songs from at least two in five of the latest shows, in the order they usually come."""
+    shows = [s for s in shows if len(s["songs"]) >= 5][:most]
+    if not shows:
+        return []
+    seen: dict[str, dict] = {}
+    at = defaultdict(list)
+    for s in shows:
+        for i, x in enumerate(s["songs"]):
+            k = _fold(x["title"])
+            if len(at[k]) < shows.index(s) + 1:
+                seen.setdefault(k, x)
+                at[k].append(i / len(s["songs"]))
+    often = [k for k in seen if len(at[k]) >= max(1, len(shows) * .4)]
+    return [{**seen[k], "shows": len(at[k]), "of": len(shows)} for k in sorted(often, key=lambda k: sum(at[k]) / len(at[k]))][:45]
+
+
+class Ready:
+    """Two weeks before a show you're going to, the likely setlist becomes a playlist."""
+
+    DAYS = 14
+
+    def __init__(self, st, today=date.today):
+        self.st, self.today = st, today
+        self.busy: set[str] = set()
+
+    def made(self) -> dict[str, str]:
+        """{gig id: its playlist}, for the ones that are done."""
+        have = {p["id"] for p in self.st.db.playlists()}
+        return {g: p for g, p in self.st.past.get("ready", {}).items() if p in have}
+
+    async def make(self, gig: dict) -> dict:
+        """Looks it up now. {"songs": how many, "from": how many shows it's from}. Nothing on setlist.fm: their most played songs."""
+        shows: list[dict] = []
+        if self.st.setlists.key:
+            try:
+                shows = await self.st.setlists.of(gig["artist"])
+            except SetlistError as e:
+                log.info("Get ready: %s", e)
+        songs = likely(shows)
+        name = f"Get ready: {gig['artist']}"[:120]
+        self.busy.add(gig["id"])
+        if songs:
+            job = self.st.importer.start(name, [(name, wanted({"artist": gig["artist"], "songs": songs}))])
+            asyncio.get_running_loop().create_task(self._after(gig["id"], job))
+            return {"songs": len(songs), "from": songs[0]["of"]}
+        try:
+            found = await self.st.youtube.search(gig["artist"], limit=40)
+            top = [t for t in found if any(_fold(a) == _fold(gig["artist"]) for a in t.artists)][:20]
+            if not top:
+                raise SetlistError(f"Couldn't find songs by {gig['artist']}")
+            self._put(gig["id"], self.st.db.create_playlist(name, tracks=top))
+            self.st.player._broadcast({"type": "library"})
+            return {"songs": len(top), "from": 0}
+        finally:
+            self.busy.discard(gig["id"])
+
+    def _put(self, gid: str, pid: str) -> None:
+        self.st.past.put("ready", {**self.st.past.get("ready", {}), gid: pid})
+
+    async def _after(self, gid: str, job) -> None:
+        try:
+            for _ in range(600):
+                if job.status in ("done", "failed"):
+                    break
+                await asyncio.sleep(1)
+            if job.playlist_ids:
+                self._put(gid, job.playlist_ids[0])
+        finally:
+            self.busy.discard(gid)
+
+    async def look(self) -> list[str]:
+        out, done = [], self.st.past.get("ready", {})  # one you deleted doesn't come back
+        for g in self.st.gigs.all(coming=True):
+            if g["id"] in done or g["id"] in self.busy or date.fromisoformat(g["day"]) - self.today() > timedelta(days=self.DAYS):
+                continue
+            got = await self.make(g)
+            out.append(g["artist"])
+            self.st.player._broadcast({"type": "day", "text": f"{g['artist']} is coming up. {got['songs']} songs to know are in your library.", "action": "#/concerts"})
+        return out
+
+    async def background(self) -> None:
+        while True:
+            await asyncio.sleep(1800)
+            try:
+                await self.look()
+            except Exception as e:
+                log.info("Get ready for the show: %s", e)

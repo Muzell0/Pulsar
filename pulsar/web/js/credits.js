@@ -3,6 +3,7 @@
 
 import { api, getToken, post } from "./api.js";
 import { setlists } from "./origins.js";
+import { ready } from "./day.js";
 import { $, esc, art, artists, attempt, confirmBox, openDialog, openMenu, plural, toast } from "./ui.js";
 
 const back = `<button class="icon-btn" data-back-to aria-label="Back"><svg><use href="#i-chev-left"/></svg></button>`;
@@ -61,6 +62,9 @@ export function calendarMenu(anchor, c) {
   const q = new URLSearchParams({ action: "TEMPLATE", text: c.artist, dates, location: [c.venue, c.city].filter(Boolean).join(", "), details: c.url ?? "" });
   const token = getToken();
   openMenu(anchor, [
+    { text: "I'm going", icon: "i-ticket", run: async () => {
+      if (await attempt(() => post("/api/gigs", { artist: c.artist, day: c.day, venue: c.venue ?? "", city: c.city ?? "", note: "" }))) { toast("Two weeks before, you get a playlist of what they'll likely play"); again(); }
+    } },
     { label: "Add to your calendar" },
     { text: "Google Calendar", icon: "i-calendar", run: () => window.open(`https://calendar.google.com/calendar/render?${q}`, "_blank", "noopener") },
     { text: "Apple, Outlook or another", icon: "i-down", run: () => {
@@ -80,13 +84,20 @@ export const gigHTML = (g) => `<button class="gig" data-gig="${esc(g.id)}">${g.p
 let shown = null;  // the section on the concerts page, drawn again after a change
 export async function gigsSection(el) {
   shown = el;
-  const { gigs } = await api("/api/gigs").catch(() => ({ gigs: [] }));
+  const { gigs, coming, ready: made } = await api("/api/gigs").catch(() => ({ gigs: [], coming: [], ready: {} }));
   if (!el.isConnected) return;
-  el.innerHTML = `<div class="shelf-head"><h2 class="shelf-title">Been to</h2><button class="ghost small" data-new-gig>Add one</button></div>
+  const left = (day) => { const n = Math.round((new Date(`${day}T12:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5); return n < 1 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`; };
+  el.innerHTML = `<div class="shelf-head"><h2 class="shelf-title">Going to</h2><button class="ghost small" data-new-gig="1">Add one</button></div>
+    ${coming.length ? `<ul class="going">${coming.map((g) => `<li data-gig="${esc(g.id)}"><button class="going-main" data-open><b>${esc(g.artist)}</b><small>${esc([left(g.day), nice(g.day), g.venue].filter(Boolean).join(" • "))}</small></button>${made[g.id] ? `<a class="pill small" href="#/playlist/${esc(made[g.id])}">Songs to know</a>` : `<button class="ghost small" data-ready>Get ready now</button>`}</li>`).join("")}</ul>`
+      : `<p class="empty">Add a show you have tickets for. Two weeks before, its likely setlist becomes a playlist, so you know every word.</p>`}
+    <div class="shelf-head"><h2 class="shelf-title">Been to</h2><button class="ghost small" data-new-gig>Add one</button></div>
     ${gigs.length ? `<div class="gigs">${gigs.map(gigHTML).join("")}</div>` : `<p class="empty">Concerts you've been to, with the date and your photos. They show on your <a href="#/timeline"><b>timeline</b></a> too.</p>`}`;
   el.onclick = (e) => {
-    if (e.target.closest("[data-new-gig]")) return editGig({});
-    const g = gigs.find((x) => x.id === e.target.closest("[data-gig]")?.dataset.gig);
+    const add = e.target.closest("[data-new-gig]"), get = e.target.closest("[data-ready]");
+    if (add) return editGig({}, !!add.dataset.newGig);
+    if (e.target.closest("a")) return;
+    const g = [...gigs, ...coming].find((x) => x.id === e.target.closest("[data-gig]")?.dataset.gig);
+    if (get) { get.disabled = true; get.textContent = "Looking…"; ready(g).then((r) => (r ? setTimeout(again, 9000) : again())); return; }
     if (g) showGig(g);
   };
 }
@@ -137,11 +148,11 @@ async function smaller(file) {
   } catch { return file; }
 }
 
-function editGig(g) {
+export function editGig(g, going = !!g.id && g.day > new Date().toISOString().slice(0, 10)) {
   const d = openDialog("gig-edit", "gig-dialog"), now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const field = (name, label, more = "") => `<label>${label}<input name="${name}" maxlength="200" autocomplete="off" value="${esc(g[name] ?? "")}" ${more}></label>`;
-  d.innerHTML = `<form method="dialog"><h2>${g.id ? "Edit this concert" : "A concert you've been to"}</h2>${field("artist", "Artist", "required")}
-    <label>Date<input type="date" name="day" required max="${today > (g.day ?? "") ? today : g.day}" value="${esc(g.day ?? "")}"></label>${field("venue", "Place")}${field("city", "City")}
+  d.innerHTML = `<form method="dialog"><h2>${g.id ? "Edit this concert" : going ? "A concert you're going to" : "A concert you've been to"}</h2>${field("artist", "Artist", "required")}
+    <label>Date<input type="date" name="day" required ${going ? `min="${today}"` : `max="${today > (g.day ?? "") ? today : g.day}"`} value="${esc(g.day ?? "")}"></label>${field("venue", "Place")}${field("city", "City")}
     <label>Note<textarea name="note" rows="3" maxlength="2000" placeholder="Who you went with, what they opened with">${esc(g.note ?? "")}</textarea></label>
     <div class="dialog-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="pill" value="ok">Save</button></div></form>`;
   $("[data-close]", d).onclick = () => d.close();

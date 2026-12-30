@@ -52,12 +52,17 @@ def test_every_finish_only_uses_real_choices_and_undoes_the_last_one():
     assert r["dataset"] == {"motion": "full", "theme": "tidal"}, "nothing left over from the finishes before"
 
 
+MOTION = (Path(__file__).parent.parent / "pulsar/web/js/motion.js").read_text("utf-8")
+
+
 @needs_node
 def test_every_choice_does_something():
     options = node("console.log(JSON.stringify(t.OPTIONS))")
     for key, choices in options.items():
         for value, _ in choices:
-            if value and value not in ("plain", "full", "rounded") or (key, value) in (("hero", "plain"), ("covers", "rounded")):
+            if key == "heart":  # moved by motion.js, not by the styles
+                assert not value or re.search(rf"^  {value}: \(", MOTION, re.M), value
+            elif value and value not in ("plain", "full", "rounded") or (key, value) in (("hero", "plain"), ("covers", "rounded")):
                 assert f'[data-{key}="{value}"]' in CSS or key == "backdrop", (key, value)
     for part, _ in node("console.log(JSON.stringify(t.PARTS))"):
         assert f'[data-hide~="{part}"]' in CSS, part

@@ -156,6 +156,7 @@ function songAccent() {
   root.style.setProperty("--song-on", a.on);
 }
 
+const wallpaper = () => { try { return localStorage.getItem("pulsar.wall"); } catch { return null; } };
 let backCover = null, shownCover = null, front = 0;
 /** The picture behind the panels (Customize > Background). Only loaded when it's used. */
 function backdrop(cover = backCover) {
@@ -163,7 +164,7 @@ function backdrop(cover = backCover) {
   const halo = $("#np-halo");
   halo.hidden = !cover || root.dataset.hide?.includes("halo") || lookNumber("glow") === 0;
   if (!halo.hidden && halo.getAttribute("src") !== cover) halo.src = cover;
-  const box = $("#backdrop"), want = root.dataset.backdrop === "cover" ? cover : null;
+  const box = $("#backdrop"), want = root.dataset.backdrop === "cover" ? cover : root.dataset.backdrop === "picture" ? wallpaper() : null;
   if (want === shownCover) return;
   shownCover = want;
   const imgs = $$("img", box), next = imgs[front ^= 1], old = imgs[front ^ 1];
@@ -198,12 +199,52 @@ document.addEventListener("click", (e) => {
 // A heart you press pops and throws a few sparks (also with the L key).
 let lastPress = 0;
 for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => { lastPress = performance.now(); }, true);
+const hop = (svg, frames, time) => run(svg, frames, time, { easing: EASE });
+const HEARTS = {  // Settings > Customize > When you like a song
+  "": (b) => sparks(b),
+  confetti: (b) => { sparks(b); const r = b.getBoundingClientRect(); confetti(26, r.left + r.width / 2, r.top + r.height / 2, 0.55); },
+  beat: (b) => $$("svg", b).forEach((s) => hop(s, [1, 1.35, 1, 1.25, 1].map((x) => ({ transform: `scale(${x})` })), 720)),
+  float: (b) => {
+    const r = b.getBoundingClientRect(), z = zoom();
+    for (let i = 0; i < 5; i++) {
+      const h = Object.assign(document.createElement("span"), { className: "float-heart", innerHTML: `<svg><use href="#i-heart"/></svg>`, ariaHidden: "true" }), x = (Math.random() - 0.5) * 60;
+      h.style.cssText = `left:${(r.left + r.width / 2) / z}px;top:${(r.top + r.height / 2) / z}px`;
+      document.body.append(h);
+      const go = h.animate([{ transform: "translate(-50%,-50%) scale(.3)", opacity: 0 }, { transform: `translate(calc(-50% + ${x * 0.4}px),-70px) scale(${0.7 + Math.random() * 0.6})`, opacity: 1, offset: 0.35 }, { transform: `translate(calc(-50% + ${x}px),-190px) scale(.6) rotate(${x / 2}deg)`, opacity: 0 }], { duration: ms(1300 + i * 170), delay: i * 70, easing: "ease-out", fill: "both" });
+      go.onfinish = go.oncancel = () => h.remove();
+    }
+  },
+  flip: (b) => $$("svg", b).forEach((s) => hop(s, [{ transform: "rotateY(0) scale(1)" }, { transform: "rotateY(360deg) scale(1.4)", offset: 0.6 }, { transform: "rotateY(720deg) scale(1)" }], 900)),
+  none: () => {},
+};
+/** Paper bits thrown from a spot on the screen. */
+export function confetti(count = 80, x = innerWidth / 2, y = innerHeight * 0.45, far = 1) {
+  if (!full()) return;
+  const c = Object.assign(document.createElement("canvas"), { className: "confetti", width: innerWidth, height: innerHeight, ariaHidden: "true" }), g = c.getContext("2d"), beam = getComputedStyle(root).getPropertyValue("--beam").trim() || "#1ed760";
+  document.body.append(c);
+  const bits = Array.from({ length: count }, (_, i) => { const a = Math.random() * Math.PI * 2, v = (180 + Math.random() * 620) * far; return { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 320 * far, r: Math.random() * 6, s: (Math.random() - 0.5) * 14, w: 5 + Math.random() * 6, hue: [beam, "#ffffff", "#ff5d8f", "#ffd166", "#4cc9f0"][i % 5] }; });
+  const t0 = performance.now(), long = 1900;
+  let last = t0;
+  requestAnimationFrame(function step(t) {
+    const dt = Math.min(0.05, (t - last) / 1000), left = 1 - (t - t0) / long;
+    last = t;
+    if (left <= 0) return c.remove();
+    g.clearRect(0, 0, c.width, c.height);
+    g.globalAlpha = Math.min(1, left * 2.5);
+    for (const b of bits) { b.vx *= 0.975; b.vy = b.vy * 0.975 + 900 * far * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.s * dt; g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.scale(1, Math.cos(b.r * 2)); g.fillStyle = b.hue; g.fillRect(-b.w / 2, -b.w / 4, b.w, b.w / 2); g.restore(); }
+    requestAnimationFrame(step);
+  });
+}
 new MutationObserver((list) => {
   if (performance.now() - lastPress > 1500 || !some()) return;
   for (const m of list) {
     const b = m.target;
     if (m.oldValue !== "false" || b.getAttribute("aria-pressed") !== "true" || !b.matches(".like, #np-like, #bar-like") || !b.offsetWidth) continue;
     if (!full()) { run(b, [{ opacity: 0.4 }, { opacity: 1 }], 260); continue; }
+    (HEARTS[look().heart] ?? HEARTS[""])(b);
+  }
+}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"], attributeOldValue: true });
+function sparks(b) {
     $$("svg", b).forEach((s) => run(s, [{ transform: "scale(1)" }, { transform: "scale(.6)", offset: 0.2 }, { transform: "scale(1.35)", offset: 0.55 }, { transform: "scale(1)" }], 480, { easing: EASE }));
     const burst = document.createElement("span");
     burst.className = "burst";
@@ -211,8 +252,7 @@ new MutationObserver((list) => {
     burst.innerHTML = "<i></i>".repeat(8);
     b.append(burst);
     setTimeout(() => burst.remove(), ms(700));
-  }
-}).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"], attributeOldValue: true });
+}
 
 // ---------- covers lean toward the mouse ----------
 if (matchMedia("(hover: hover) and (pointer: fine)").matches) {

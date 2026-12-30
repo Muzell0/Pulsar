@@ -39,6 +39,7 @@ from .circles import REACTIONS, TABLES, Circles, extras, said
 from .models import Track
 from .together import TABLES as MORE_TABLES
 from .together import Together
+from .gifts import Gifts
 
 log = logging.getLogger("pulsar.friends")
 
@@ -117,6 +118,7 @@ class MessageIn(BaseModel):
     song: SongIn | None = None
     react: bool = False           # text is an emoji for the song
     start: float | None = Field(None, ge=0, le=86400)  # listen from here
+    voice: float | None = Field(None, gt=0, le=15)     # seconds of talking before it (gifts.py)
 
 
 def slim(t: Track | dict) -> dict:
@@ -234,6 +236,7 @@ class Friends:
         self.keys = Keys(self.me["key"]) if self.me else None
         self.circles = Circles(self)
         self.together = Together(self)
+        self.gifts = Gifts(self)
         if self.me and not self.me.get("signs"):  # from before groups: friends don't have our signature yet
             self.me["signs"] = True
             for f in self._all("friend"):
@@ -285,6 +288,7 @@ class Friends:
                 c.execute(f"DELETE FROM {table}")
         self.me = self.keys = None
         self._song = self._feed_due = None
+        self.circles.on = None
         self.path.unlink(missing_ok=True)
         self._changed.set()
 
@@ -356,6 +360,7 @@ class Friends:
             raise FriendError("They haven't asked you")
         self._set(fid, state="friend", inbox=None)
         self._send(fid, self._hello())
+        self.circles.send_five([fid])
         self._soon()
         self._changed.set()
         return self._get(fid)
@@ -372,6 +377,7 @@ class Friends:
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
         if f["state"] == "friend":
             self.together.forget_friend(fid)
+            self.gifts.forget_friend(fid)
             self._send(fid, {"k": "bye"})
             self._new_feed()
             self._save()
@@ -393,16 +399,18 @@ class Friends:
             raise FriendError("That message is too long. Send it in two parts.")
         return text, slim(track) if track else None
 
-    def write(self, fid: str, text: str = "", track: Track | None = None, react: bool = False, start: float | None = None) -> dict:
-        """react: `text` is an emoji for `track`. start: the second of `track` to listen from."""
+    def write(self, fid: str, text: str = "", track: Track | None = None, react: bool = False, start: float | None = None, voice: float | None = None, first=None) -> dict:
+        """voice: seconds of a voice note that comes before it (gifts.py). react: `text` is an emoji for `track`. start: the second of `track` to listen from."""
         self._on()
         if self._get(fid)["state"] != "friend":
             raise FriendError("You can message them once they've said yes")
         if react and (text not in REACTIONS or not track):
             raise FriendError("Pick one of the reactions")
-        text, song = self._checked(text, track)
-        extra = extras(react, start if track else None)
+        text, song = self._checked(text or ("Sent a voice note" if voice and not track else ""), track)
+        extra = extras(react, start if track else None, voice)
         mid, now = uuid.uuid4().hex, time.time()
+        if first:
+            first(mid)
         with self.db.conn() as c:
             c.execute("INSERT INTO messages (id, friend_id, mine, text, track, at, state) VALUES (?, ?, 1, ?, ?, ?, 'sending')",
                       (mid, fid, text, json.dumps(SongIn(**song).track()) if song else None, now))
@@ -442,16 +450,17 @@ class Friends:
         with self.db.conn() as c:
             last = {r["friend_id"]: self._message(r) for r in c.execute("SELECT m.*, MAX(at), x.data AS extra FROM messages m LEFT JOIN message_extra x ON x.id = m.id GROUP BY friend_id")}
             new = dict(c.execute("SELECT friend_id, COUNT(*) FROM messages WHERE mine = 0 AND state = 'new' GROUP BY friend_id").fetchall())
+        fives = self.circles.kv("fives")
         out, now = [], time.time()
         for f in self._all("friend", "wants", "asked"):
             feed = json.loads(f["feed"]) if f["feed"] else {}
             song = feed.get("song")
             out.append({"id": f["id"], "name": f["name"], "state": f["state"], "song": song, "at": feed.get("at") if song else None,
                         "live": bool(song and now < feed["at"] + min(song.get("duration") or 240, 7200)),
-                        "week": feed.get("week"), "last": last.get(f["id"]), "unread": new.get(f["id"], 0)})
+                        "week": feed.get("week"), "last": last.get(f["id"]), "five": fives.get(f["id"], []), "unread": new.get(f["id"], 0)})
         return {"on": True, "name": self.me["name"], "share": self.me["share"], "connected": self.connected, "error": self.error,
                 "code": make_code(self.keys.public, self.me["inbox"], self.me["name"]), "friends": out, "unread": self.unread(),
-                "groups": self.circles.groups(), **self.together.status(), "reactions": REACTIONS}
+                "groups": self.circles.groups(), "five": self.circles.kv("top_five", []), **self.together.status(), "reactions": REACTIONS}
 
     # ---- what you're playing ----
     def playing(self, track: Track) -> None:
@@ -459,6 +468,7 @@ class Friends:
         if not self.me or not self.me["share"] or not self.allowed():
             return
         self._song = (slim(track), time.time())
+        self.circles.playing(track)
         self._feed_due = max(time.time() + LISTEN_BEFORE_SHARING, self._feed_at + FEED_GAP)
         self._work.set()
 
@@ -625,7 +635,7 @@ class Friends:
             return
         elif k == "msg":
             self._message_from(f, note)
-        elif self.circles.note(f, note) or self.together.note(f, note):
+        elif self.circles.note(f, note) or self.together.note(f, note) or self.gifts.note(f, note):
             pass
         elif k == "ack" and isinstance(note.get("ids"), list):
             ids = [str(i) for i in note["ids"][:50]]
@@ -635,6 +645,7 @@ class Friends:
             self.tell({"type": "friends", "chat": fid})
         elif k == "bye":
             self.together.forget_friend(fid)
+            self.gifts.forget_friend(fid)
             with self.db.conn() as c:
                 c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
@@ -709,7 +720,7 @@ class Friends:
         with self.db.conn() as c:
             new = c.execute("INSERT OR IGNORE INTO messages (id, friend_id, mine, text, track, at) VALUES (?, ?, 0, ?, ?, ?)",
                             (m.id, f["id"], text, json.dumps(track) if track else None, at)).rowcount
-            extra = extras(m.react and text in REACTIONS and bool(track), m.start if track else None)
+            extra = extras(m.react and text in REACTIONS and bool(track), m.start if track else None, m.voice)
             if new and extra:
                 c.execute("INSERT OR IGNORE INTO message_extra (id, data) VALUES (?, ?)", (m.id, json.dumps(extra)))
         if new:
@@ -783,7 +794,9 @@ class Friends:
             while True:
                 try:
                     if self.me and self.allowed():
+                        await asyncio.to_thread(self.circles.tick)
                         await asyncio.to_thread(self.together.tick)
+                        await asyncio.to_thread(self.gifts.tick)
                         await self.send_waiting(http)
                 except Exception:
                     log.exception("Friends: sending failed")

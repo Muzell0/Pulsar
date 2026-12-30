@@ -10,9 +10,10 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
+from .. import shape
 from ..cache import DownloadError
 from ..offline import KEY, LIMITS
-from ..importers import ImportError_, fetch_spotify_embed, parse_export, parse_spotify_url
+from ..importers import ImportError_, fetch_spotify_embed, match, parse_export, parse_spotify_url
 from ..models import Track
 from ..platforms import NAMES, PlatformError, parse_deezer, platform_of
 from ..sources.soundcloud import SoundCloudError
@@ -30,16 +31,19 @@ def _st(request: Request):
 
 def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     st = _st(request)
-    saved, marks, sounds = st.db.downloaded_ids(), st.songs.all(), st.ear.all()
+    saved, marks, sounds, tired = st.db.downloaded_ids(), st.songs.all(), st.ear.all(), st.rest.all()
     out = []
     for t in tracks:
         d = t.model_dump() if isinstance(t, Track) else dict(t)
+        st.fixes.apply(d)
         d["liked"] = st.db.is_liked(d)  # this copy, or another copy of the same song
         d["downloaded"] = d["id"] in saved
         d.update(marks.get(d["id"], {}))
         if heard := sounds.get(d["id"]):
             d["sound"] = heard
-        if why := st.people.blocked(d):
+        if d["id"] in tired:
+            d["resting"] = tired[d["id"]]["until"]
+        if why := st.player.blocked(d):
             d["blocked"] = why
         out.append(d)
     return out
@@ -231,6 +235,9 @@ def get_playlist(pid: str, request: Request):
     p["tracks"] = _decorate(request, p["tracks"])
     for t, (added_at, added_by) in zip(p["tracks"], p.pop("added")):
         t["added_at"], t["added_by"] = added_at or None, added_by
+    p["sections"] = _st(request).sections.runs([t["id"] for t in p["tracks"]], _st(request).sections.raw(pid))
+    p["inside"] = [{**x, "songs": [{**t, "from": {"list": r["list"], "index": r["index"]}} for r, t in zip(x["songs"], _decorate(request, [r["track"] for r in x["songs"]]))]}
+                   for x in shape.inside(_st(request).db, pid)]
     p["since"], p["since_kind"] = since(p)
     p["platform"] = platform_of(p["origin"])
     if shared := _st(request).friends.together.of(pid):
@@ -307,6 +314,9 @@ def move_track(pid: str, body: MoveIn, request: Request):
         _st(request).db.move_in_playlist(pid, body.src, body.dst)
     except IndexError as e:
         raise HTTPException(400, str(e))
+    st = _st(request)
+    if st.sections.raw(pid)["list"]:
+        st.sections.moved(pid, [t.id for t in st.db.playlist(pid)["tracks"]], body.dst)
     return {"ok": True}
 
 
@@ -565,6 +575,11 @@ async def import_link(body: LinkIn, request: Request):
         name, songs = await fetch_spotify_embed(st.http, kind, sid)
         if not songs:
             raise HTTPException(404, "That Spotify page has no songs")
+        if kind == "track" and not body.save:  # just to hear it
+            t = await match(st.youtube, songs[0])
+            if not t:
+                raise HTTPException(404, f"{songs[0].title} isn't on YouTube Music")
+            return {"kind": "tracks", "tracks": _decorate(request, [t])}
         job = st.importer.start(name, [(name, songs)], origin="spotify", origin_url=url)
         return {"kind": "job", "job": job.public()}
 

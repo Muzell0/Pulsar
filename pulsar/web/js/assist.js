@@ -9,6 +9,7 @@ const KEY = "pulsar.dj", canTalk = "speechSynthesis" in window;
 export const prefs = { talk: true, voice: "", ...(() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return {}; } })() };
 const set = (p) => { Object.assign(prefs, p); try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch {} };
 const on = (s) => s?.source?.href === "#/dj";
+const speaks = (s) => ["#/dj", "#/chart/show", "#/morning"].includes(s?.source?.href);  // shows with a voice between songs
 
 // ---------- the voice ----------
 const voices = () => (canTalk ? speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en")) : []);
@@ -35,7 +36,7 @@ export function hush() { if (canTalk && (speechSynthesis.speaking || speechSynth
 let last = "", line = "", lineFor = "";
 /** Every change in what's playing. The device the music comes out of does the talking. */
 export async function onState(s) {
-  const id = on(s) ? s.current?.id ?? "" : "";
+  const id = speaks(s) ? s.current?.id ?? "" : "";
   if (!s?.playing && last && canTalk && speechSynthesis.speaking) hush();
   if (!id) { if (last) hush(); last = line = lineFor = ""; return; }
   if (!s.playing || id === last) return;
