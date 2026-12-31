@@ -1,4 +1,4 @@
-"""How much memory Pulsar uses, and giving some of it back while its window is out of sight.
+"""How much memory Pulsar uses, and giving some of it back while its window is out of sight or a game is on.
 
 Pulsar is two things to your computer: the program itself (it finds and serves the music) and the web
 engine that draws the window, which runs in a few processes of its own. The second one is most of it, and
@@ -114,15 +114,19 @@ def used() -> dict | None:
 
 
 class Rest:
-    """Tells the web engine to hold on to less while nobody can see the window. The music, the timers and
+    """Tells the web engine to hold on to less while nobody can see the window, or a game needs the room. The music, the timers and
     the page all keep going; pictures and caches come back when you open it again."""
 
     def __init__(self, less, wait: float = AWAY):
         self.less, self.wait = less, wait  # less(True) gives memory back, less(False) is normal again
         self.resting, self._timer, self._lock = False, None, threading.Lock()
+        self._visible, self._game = True, False
 
-    def seen(self, visible: bool) -> None:
+    def seen(self, visible: bool | None = None, game: bool | None = None) -> None:
         with self._lock:
+            self._visible = self._visible if visible is None else visible
+            self._game = self._game if game is None else game
+            visible = self._visible and not self._game
             if self._timer:
                 self._timer.cancel()
                 self._timer = None
@@ -149,6 +153,15 @@ class Rest:
             log.debug("The web engine keeps its memory: %s", e)
 
 
+_rest: Rest | None = None
+
+
+def game(on: bool) -> None:
+    """A game started or ended (watch.py)."""
+    if _rest:
+        _rest.seen(game=on)
+
+
 def look_after(window) -> None:
     """Windows: watches the window (from its own thread, once it's shown)."""
     from System import Action
@@ -161,7 +174,8 @@ def look_after(window) -> None:
             form.webview.CoreWebView2.MemoryUsageTargetLevel = Level.Low if on else Level.Normal
         form.BeginInvoke(Action(go))
 
-    rest = Rest(less)
+    global _rest
+    rest = _rest = Rest(less)
 
     def changed(*_):
         rest.seen(bool(form.Visible) and str(form.WindowState) != "Minimized")

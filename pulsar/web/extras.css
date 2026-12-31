@@ -892,3 +892,6 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
   .hero + #list > .empty { padding: 20px 14px; }
   .shelf-title .shelf-more ~ .shelf-more { display: none; }  /* it's in the panel behind your picture too */
 }
+
+/* you're in another window (pace.js): what only drifts waits for you */
+:root[data-away] :is(.orb-art, .stage-art, .beam) { animation-play-state: paused !important; }

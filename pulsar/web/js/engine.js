@@ -13,6 +13,7 @@
 // too loud is turned down with the player's own volume. iPhones and iPads get neither: Safari
 // cuts the music out when it goes through Web Audio, and won't change a player's volume.
 
+import { frames } from "./pace.js";
 import { api, post, streamUrl } from "./api.js";
 import { PRELOAD_LEAD, fadeLength, shouldPreload, shouldStartFade, fadeGains, softPause, upNext } from "./crossfade.js";
 import { gainDb, dbToGain, lateOk } from "./loudness.js";
@@ -32,7 +33,7 @@ const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 export class Engine {
-  constructor(audio, { onBlocked, onError, onEnergy, onPlaying } = {}) {
+  constructor(audio, { onBlocked, onError, onEnergy, wantsEnergy, onPlaying } = {}) {
     this.audio = audio;      // the player with the song the server says is playing
     this.spare = null;       // the other player: loads the next song (none on iPhone)
     this.spareId = null;     // the song in the spare player
@@ -53,6 +54,7 @@ export class Engine {
     this.onBlocked = onBlocked;
     this.onError = onError;
     this.onEnergy = onEnergy;
+    this.wantsEnergy = wantsEnergy;
     this.onPlaying = onPlaying;
     this.ctx = null;
     this.analyser = null;
@@ -592,23 +594,25 @@ export class Engine {
 
   /** The sound right now, low to high, or null when this device isn't making any (or can't tell). */
   spectrum() {
-    return this.active && !this.audio.paused ? this.bins : null;
+    if (!this.active || this.audio.paused || !this.analyser) return null;
+    const now = performance.now();
+    if (now - (this.heardAt ?? 0) > 8) { this.heardAt = now; this.analyser.getByteFrequencyData(this.bins); }  // once a picture, however many ask
+    return this.bins;
   }
 
   loop() {
-    const tick = () => {
+    // only listened to while something on screen moves with it
+    const on = () => this.wantsEnergy?.() && this.active && !this.audio.paused && !document.hidden;
+    frames(() => {
       let energy = 0;
-      if (this.active && !this.audio.paused && !document.hidden) {
-        this.analyser.getByteFrequencyData(this.bins);
+      if (on() && this.spectrum()) {
         let sum = 0;
         const n = 12; // the low end: kicks and bass drive the pulse
         for (let i = 1; i <= n; i++) sum += this.bins[i];
         energy = Math.min(1, Math.max(0, (sum / n - 90) / 140));
       }
       this.onEnergy?.(energy);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    }, () => (on() ? 30 : 3), { away: 15, game: 1 });
   }
 }
 

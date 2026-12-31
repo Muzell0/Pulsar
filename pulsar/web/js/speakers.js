@@ -12,7 +12,16 @@ const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null
 /** Speakers with a name. "default" and "communications" are doubles of a real one. */
 export const named = (devices) => devices.filter((d) => d.kind === "audiooutput" && d.label && !["default", "communications", ""].includes(d.deviceId)).map((d) => ({ id: d.deviceId, name: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "") }));
 
+/** Hears about headphones going in and out. The browser opens a helper program for this (the one for cameras),
+ *  so only once you've picked a speaker or looked at the list. */
+let following = false;
+function follow() {
+  if (following) return;
+  following = true;
+  navigator.mediaDevices.addEventListener?.("devicechange", async () => { await use(); await look(); kit.redraw(); });
+}
 async function look() {
+  follow();
   found = named(await navigator.mediaDevices.enumerateDevices().catch(() => []));
   return found;
 }
@@ -28,7 +37,6 @@ export function init(k) {
   kit = k;
   if (can()) {
     use();
-    navigator.mediaDevices.addEventListener?.("devicechange", async () => { await use(); await look(); k.redraw(); });
   }
   if (["127.0.0.1", "localhost"].includes(location.hostname)) api("/api/pc/call").then(onCall).catch(() => {});
 }

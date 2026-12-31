@@ -3,6 +3,7 @@
 // Styles are in polish.css, choices in Settings > Customize (theme.js). Everything here checks
 // motion() first: "calm" only fades, "none" doesn't move at all.
 
+import { frames } from "./pace.js";
 import { $, $$, art, zoom } from "./ui.js";
 import { motion, look, lookNumber, lookSwitch } from "./theme.js";
 import { accentOf } from "./tint.js";
@@ -173,7 +174,37 @@ function backdrop(cover = backCover) {
   const show = () => { if (shownCover !== want) return; next.classList.add("on"); old.classList.remove("on"); };
   next.decode().then(show, () => {});
 }
-addEventListener("pulsar:look", () => { songAccent(); backdrop(); });
+addEventListener("pulsar:look", () => { songAccent(); backdrop(); drifting(); });
+
+// The background drifts about 8 pixels a second. As a CSS animation it had the whole window drawn again for
+// every turn of the screen, which was most of what Pulsar asked of the graphics card. Moved six times a second
+// it looks the same.
+const sway = (now, long, off = 0) => { const p = ((now / 1000 + off) / long) % 2, x = p > 1 ? 2 - p : p; return x * x * (3 - 2 * x); };
+let endDrift = null, driftOf = "";
+function drifting() {
+  const kind = full() ? root.dataset.backdrop : "", moves = ["aurora", "cover", "picture"].includes(kind) ? kind : "";
+  if (moves === driftOf) return;
+  driftOf = moves;
+  endDrift?.();
+  endDrift = null;
+  const box = $("#backdrop"), lights = $$("i", box), pics = $$("img", box);
+  for (const el of [...lights, ...pics]) el.style.transform = "";
+  if (!moves) return;
+  let quick = 1, looked = -1e9;
+  endDrift = frames((now) => {
+    if (document.hidden) return;
+    if (now - looked > 5000) { looked = now; quick = Number(getComputedStyle(root).getPropertyValue("--speed")) || 1; }
+    if (moves === "aurora") lights.forEach((el, i) => {
+      const k = sway(now, [26, 34, 41][i] * quick, [0, 9, 20][i]);
+      el.style.transform = `translate3d(${(-60 + 200 * k).toFixed(2)}%, ${(-40 + 160 * k).toFixed(2)}%, 0) scale(${(10 + 1.8 * k).toFixed(3)})`;  // of its own size, a tenth of what you see
+    });
+    else {
+      const k = sway(now, 48 * quick);
+      for (const el of pics) if (el.classList.contains("on")) el.style.transform = `scale(${(14 + 2 * k).toFixed(3)}) rotate(${(-8 + 18 * k).toFixed(3)}deg) translate(${(6 * k).toFixed(2)}px, ${(-5 * k).toFixed(2)}px)`;
+    }
+  }, 6, { away: 3 });
+}
+drifting();
 
 // ---------- buttons ----------
 /** Play and pause swap with a small pop instead of a cut. */
@@ -288,8 +319,9 @@ document.addEventListener("load", (e) => {
 // How loud the music is right now, 0 to 1, for what moves with it. Set only where it shows:
 // on the whole page it would mean working out every style again many times a second.
 let pulse = 0;
+export const beats = () => full() && !!(root.dataset.beat || root.dataset.theme === "pulsar");
 export function beat(energy) {
-  const e = root.dataset.beat || root.dataset.theme === "pulsar" ? Number(energy.toFixed(2)) : 0;
+  const e = beats() ? Math.round(energy * 40) / 40 : 0;  // steps too small to see aren't drawn
   if (e === pulse) return;
   pulse = e;
   $("#orb").style.setProperty("--energy", e);

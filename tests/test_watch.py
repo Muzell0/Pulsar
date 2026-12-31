@@ -63,6 +63,16 @@ def test_a_game_turns_the_effects_off(w):
     assert w.app.player.said == [{"type": "gaming", "on": True}, {"type": "gaming", "on": False}]
 
 
+def test_a_borderless_game_counts_but_the_desktop_doesnt():
+    screen = (0, 0, 2560, 1440)
+    assert watch.covers((0, 0, 2560, 1440), screen, "TankWindowClass")
+    assert watch.covers((-1, -1, 2561, 1441), screen)
+    assert not watch.covers((0, 0, 2560, 1400), screen), "the taskbar still shows"
+    assert not watch.covers(screen, screen, "WorkerW"), "that's the desktop"
+    assert not watch.covers((-8, -8, 2568, 1448), screen, "Chrome_WidgetWin_1", maximized=True), "just a big window"
+    assert watch.covers((2560, 0, 4480, 1080), (2560, 0, 4480, 1080)), "on the second screen"
+
+
 def test_locking_the_pc_pauses_and_coming_back_offers(w):
     async def go():
         p = w.app.player

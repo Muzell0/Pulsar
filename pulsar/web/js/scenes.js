@@ -2,6 +2,8 @@
 // sound when this device plays it. When another one does (or on an iPhone, where Safari keeps the sound to
 // itself) they follow the song's waveform, which the PC knows, and its tempo.
 
+import { frames } from "./pace.js";
+
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a);
 
 /** 32 bands from 0 to 1, low to high. bins: from the sound, or null. */
@@ -164,7 +166,6 @@ export function play(canvas, id, ask, make = SCENES[id][1]) {  // make: one from
   let on = true, set = 0, of = "", left = 0, last = performance.now() - 500, hue = null, slow = 0, sharp = Math.min(1.5, devicePixelRatio || 1);
   const step = (now) => {
     if (!on) return;
-    requestAnimationFrame(step);
     if (document.hidden) { last = now; return; }
     const still = (document.documentElement.dataset.motion ?? "full") !== "full";  // less movement: a picture, looked at again twice a second for a new song
     if (still && now - last < 500) return;
@@ -190,6 +191,6 @@ export function play(canvas, id, ask, make = SCENES[id][1]) {  // make: one from
     of = "";
     draw(g, W, H, level, a.playing ? dt : dt * 0.15, hue);
   };
-  requestAnimationFrame(step);
-  return () => { on = false; };
+  const end = frames(step, 60, { away: 24 });
+  return () => { on = false; end(); };
 }

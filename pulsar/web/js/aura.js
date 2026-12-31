@@ -2,6 +2,7 @@
 // "The whole app in the cover's colors"), the big card on Home with its living ring, and the pictures the
 // player looks (players.js) and the lyric styles (cinema.js) draw with.
 
+import { frames } from "./pace.js";
 import { $, art, artists, esc } from "./ui.js";
 import { readable, tintOf } from "./tint.js";
 import { colorsFor, colorsIn } from "./worlds.js";
@@ -116,8 +117,7 @@ function run(el) {
   const step = (at) => {
     if (!on) return;
     if (!el.isConnected) { stop?.(); stop = null; return; }
-    requestAnimationFrame(step);
-    if (!tools || !inView || document.hidden || at - last < 32) return;
+    if (!tools || !inView || document.hidden) return;
     const dt = Math.min(0.06, (at - last) / 1000), heard = ctx.hear(), move = motion() === "full";
     last = at;
     if (!move || !heard.playing) { if (still > 40 && still++ % 30) return; still++; } else still = 0;  // paused: it settles, then hardly costs anything
@@ -127,8 +127,8 @@ function run(el) {
     paintOn($(".aura-lights", el), 0.5, (g, w, h) => tools.lights(g, 0, -h * 0.05, w, h * 1.15, level, heard.playing && move ? dt : move ? dt * 0.3 : 0, now.colors, 0.95));
     paintOn($(".aura-ring", el), Math.min(1.5, devicePixelRatio || 1), (g, w, h) => tools.ring(g, w / 2, h / 2, Math.min(w, h) * 0.315, level, dt, x, !move));
   };
-  requestAnimationFrame(step);
-  return () => { on = false; watch.disconnect(); };
+  const end = frames(step, 30, { away: 12 });
+  return () => { on = false; end(); watch.disconnect(); };
 }
 
 /** Once, after the update that brought it: there's a new look to try. */
