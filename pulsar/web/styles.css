@@ -420,7 +420,7 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .row:hover .r-num .play-glyph { display: inline-block; }
 .row.is-current .r-num .n { color: var(--beam); }
 .eq { display: none; align-items: flex-end; justify-content: flex-end; gap: 2px; height: 13px; }
-.eq b { width: 3px; height: 100%; background: var(--beam); border-radius: calc(1px * var(--round)); transform-origin: bottom; animation: eq .9s ease-in-out infinite; }
+.eq b { width: 3px; height: 100%; background: var(--beam); border-radius: calc(1px * var(--round)); transform-origin: bottom; animation: eq .9s steps(6) infinite; }
 .eq b:nth-child(2) { animation-delay: -.35s; }
 .eq b:nth-child(3) { animation-delay: -.6s; }
 @keyframes eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
@@ -636,7 +636,7 @@ h2.shelf-title:first-child { margin-top: 4px; }
   background: conic-gradient(from 0deg, transparent 0deg 34deg, color-mix(in srgb, var(--beam) 75%, transparent) 42deg, transparent 50deg 214deg, color-mix(in srgb, var(--beam) 75%, transparent) 222deg, transparent 230deg 360deg);
   -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%);
   filter: blur(5px); opacity: calc(.18 + var(--energy) * .8); transform: scale(calc(.92 + var(--energy) * .22));
-  animation: sweep 7s linear infinite paused; transition: opacity .12s linear, transform .12s linear;
+  animation: sweep 7s linear infinite paused;
 }
 .app.is-playing .beam { animation-play-state: running; opacity: calc(.34 + var(--energy) * .66); }
 @keyframes sweep { to { rotate: 1turn; } }

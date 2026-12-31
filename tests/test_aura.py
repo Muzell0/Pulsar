@@ -41,6 +41,18 @@ def test_a_hidden_window_gives_memory_back_and_gets_it_again():
     assert said == [True, False]
 
 
+def test_a_game_gets_the_memory_even_with_the_window_open():
+    said = []
+    r = memory.Rest(said.append, wait=0.03)
+    r.seen(game=True)
+    assert _until(lambda: said == [True])
+    r.seen(visible=True)
+    time.sleep(0.05)
+    assert said == [True], "still playing"
+    r.seen(game=False)
+    assert _until(lambda: said[-1] is False) and not r.resting
+
+
 def test_a_quick_look_elsewhere_changes_nothing():
     said = []
     r = memory.Rest(said.append, wait=0.15)
@@ -111,3 +123,29 @@ def test_the_cover_can_color_the_whole_app_without_touching_your_look():
     assert out["on"] and not out["off"] and out["same"]
     assert out["worn"]["--night"] != out["plain"].get("--night")
     assert out["back"].get("--night", "") == out["plain"].get("--night", "")
+
+
+# ---- how often things are drawn ----
+def test_moving_things_take_turns():
+    out = node(f"""const m = await import({(JS / 'pace.js').as_uri()!r});
+    const r = (n, how) => m.rate(n, {{ front: true, playing: false, ...how }});
+    let now = 0, frames = 0, queue = [];
+    globalThis.performance = {{ now: () => now }};
+    globalThis.requestAnimationFrame = (f) => queue.push([Math.floor(now / (1000 / 240) + 1) * (1000 / 240), f]);  // a 240 Hz screen
+    globalThis.setTimeout = (f, ms) => queue.push([now + ms, f]);
+    const count = (most) => {{ now = 0; frames = 0; queue = []; const end = m.frames(() => frames++, most); while (now < 2000 && queue.length) {{ queue.sort((a, b) => a[0] - b[0]); const [t, f] = queue.shift(); now = t; f(now); }} end(); while (queue.length) queue.shift()[1](now); return frames / 2; }};
+    const drawn = [count(60), count(30), count(6)], after = queue.length;
+    console.log(JSON.stringify({{ front: r(60), away: r(60, {{ front: false }}), slow: r(6, {{ front: false }}), game: r(60, {{ playing: true }}), words: r(60, {{ playing: true, game: 10 }}), drawn, after }}));""")
+    assert (out["front"], out["away"], out["slow"], out["game"], out["words"]) == (60, 15, 6, 2, 10)
+    a, b, c = out["drawn"]
+    assert 55 <= a <= 85 and 28 <= b <= 36 and 5 <= c <= 7, "not 240 times a second"
+    assert out["after"] == 0, "it ends when it's told to"
+
+
+def test_nothing_draws_at_the_screens_full_speed_all_the_time():
+    css = (WEB / "polish.css").read_text("utf-8")
+    assert not re.search(r"\.backdrop (i|img)[^{]*\{[^}]*animation:", css), "the drift is moved by motion.js"
+    for rule in re.findall(r"^:root\[data-beat\][^{]*\{([^}]*)\}", css, re.M):
+        assert "scale .12s" not in rule and "transition: opacity" not in rule, "a transition would start again on every step"
+    for f in ("aura", "cinema", "scenes", "gadgets", "engine"):
+        assert "requestAnimationFrame(" not in (JS / f"{f}.js").read_text("utf-8"), f"{f}.js goes through pace.js"

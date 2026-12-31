@@ -120,17 +120,13 @@ dialog:not([open])::backdrop { opacity: 0; }
 .backdrop img { position: absolute; left: 50%; top: 50%; width: 10vmax; height: 10vmax; margin: -5vmax; object-fit: cover; filter: blur(.8vmax) saturate(1.6); opacity: 0; transition: opacity calc(1.4s * var(--speed)) ease; will-change: transform, opacity; transform: scale(14); }
 .backdrop img.on { opacity: calc(.35 + var(--glow) * .65); }
 .backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--void) 56%, transparent), color-mix(in srgb, var(--void) 70%, transparent)); }
-.backdrop i { display: none; position: absolute; width: 75vmax; height: 75vmax; border-radius: 50%; opacity: calc(.15 + var(--glow) * .75); will-change: transform; }
+/* soft lights 75vmax wide, kept at a tenth of that and blown up: a hundredth of the memory */
+.backdrop i { display: none; position: absolute; width: 7.5vmax; height: 7.5vmax; margin: 33.75vmax; border-radius: 50%; transform: scale(10); opacity: calc(.15 + var(--glow) * .75); will-change: transform; }
 :root[data-backdrop="aurora"] .backdrop i { display: block; }
 .backdrop i:nth-of-type(1) { left: -20vmax; top: -30vmax; background: radial-gradient(circle, color-mix(in srgb, var(--beam) 60%, transparent), transparent 62%); }
 .backdrop i:nth-of-type(2) { right: -25vmax; top: -15vmax; background: radial-gradient(circle, color-mix(in srgb, var(--heart) 48%, transparent), transparent 62%); }
 .backdrop i:nth-of-type(3) { left: 15vmax; bottom: -45vmax; background: radial-gradient(circle, color-mix(in oklab, var(--beam), var(--heart) 60%), transparent 62%); }
-:root[data-motion="full"] .backdrop img { animation: drift calc(48s * var(--speed)) ease-in-out infinite alternate; }
-:root[data-motion="full"] .backdrop i { animation: float calc(26s * var(--speed)) ease-in-out infinite alternate; }
-:root[data-motion="full"] .backdrop i:nth-of-type(2) { animation-duration: calc(34s * var(--speed)); animation-delay: -9s; }
-:root[data-motion="full"] .backdrop i:nth-of-type(3) { animation-duration: calc(41s * var(--speed)); animation-delay: -20s; }
-@keyframes drift { from { transform: scale(14) rotate(-8deg); } to { transform: scale(16) rotate(10deg) translate(6px, -5px); } }
-@keyframes float { from { transform: translate(-6%, -4%) scale(1); } to { transform: translate(14%, 12%) scale(1.18); } }
+/* it drifts too: motion.js moves it, six times a second (as an animation it kept the graphics card busy) */
 
 /* panels let the background through. It's already blurred, so no second blur is needed. */
 :root[data-backdrop] body { background: transparent; }
@@ -227,9 +223,13 @@ dialog:not([open])::backdrop { opacity: 0; }
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
 }
 :root[data-art="vinyl"] :is(.orb-video, .video-switch) { display: none; }
-:root[data-beat][data-motion="full"] .orb-art { scale: calc(1 + var(--energy) * .045); }
-:root[data-beat][data-motion="full"] .orb-halo { scale: calc(1 + var(--energy) * .22); opacity: calc(var(--glow) * (.75 + var(--energy) * .9)); }
-:root[data-beat][data-motion="full"] .app.is-playing #btn-play { box-shadow: 0 0 calc(var(--energy) * 34px) color-mix(in srgb, var(--beam) 80%, transparent); }
+/* motion.js sets --energy 30 times a second, so nothing here may have a transition: each one would start again
+   on every step and have the graphics card draw at the screen's full speed. The button's light only fades,
+   which is far cheaper than a shadow that grows. */
+:root[data-beat][data-motion="full"] .orb-art { scale: calc(1 + var(--energy) * .045); transition: transform var(--t3) var(--out), box-shadow var(--t3) var(--out); }
+:root[data-beat][data-motion="full"] .orb-halo { scale: calc(1 + var(--energy) * .22); opacity: calc(var(--glow) * (.75 + var(--energy) * .9)); transition: none; }
+:root[data-beat][data-motion="full"] .app.is-playing #btn-play::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; opacity: var(--energy); box-shadow: 0 0 30px color-mix(in srgb, var(--beam) 80%, transparent); }
+:root[data-beat][data-motion="full"] .app.is-playing #btn-play { position: relative; isolation: isolate; }
 
 /* ---------- lyrics ---------- */
 .lyric { transition: color var(--t2), filter var(--t3), opacity var(--t3), scale var(--t3) var(--out), text-shadow var(--t3); transform-origin: 0 50%; }

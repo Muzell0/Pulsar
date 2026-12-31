@@ -1,6 +1,7 @@
 // Old players, as the full-screen player (stage.js): a record player, a jukebox (press B7), a boombox, a Walkman, a reel-to-reel, a cassette, an iPod with a wheel you can
 // turn, Winamp, a car stereo and a Zune. Every button on them works. Styles are in gadgets.css.
 
+import { frames } from "./pace.js";
 import { $, $$, art, artists, clock, esc } from "./ui.js";
 import { bands } from "./scenes.js";
 
@@ -276,8 +277,9 @@ export function open(box, id, ask) {
     wide = box.clientWidth; tall = box.clientHeight;
     el.style.zoom = Math.min((wide - 28) / Number(getComputedStyle(el).getPropertyValue("--w")), (tall - 28) / Number(getComputedStyle(el).getPropertyValue("--h")), 2.2);
   };
-  const step = () => { if (!on) return; requestAnimationFrame(step); fit(); if (!document.hidden) it.frame?.(el, ask()); };
+  const step = () => { if (!on) return; fit(); if (!document.hidden) it.frame?.(el, ask()); };
   step();
+  frames(step, 60, { away: 24 });
   return {
     draw(s) {
       const t = s?.current;

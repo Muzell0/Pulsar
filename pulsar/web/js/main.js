@@ -417,6 +417,7 @@ const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
   onError: () => songFailed(),
   onEnergy: motion.beat,
+  wantsEnergy: motion.beats,
   onPlaying: () => { failuresInARow = 0; },
 });
 for (const el of engine.players()) trace.watchAudio(el, () => engine.active && engine.audio === el);

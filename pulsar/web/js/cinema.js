@@ -1,6 +1,7 @@
 // Lyric styles for the player page and full screen (stage.js): the words, one by one, dressed fourteen ways.
 // When every word starts comes from karaoke.js. Songs without timed lyrics show their name instead.
 
+import { frames } from "./pace.js";
 import { $, art, artists, clock, esc } from "./ui.js";
 import { wordTimes } from "./karaoke.js";
 import { lineAt } from "./nowlyrics.js";
@@ -212,7 +213,6 @@ export function show(box, id, hear, { seek, calm = false, small = (u) => u } = {
   let on = true, last = performance.now();
   const step = (at) => {
     if (!on) return;
-    requestAnimationFrame(step);
     const dt = Math.min(0.1, (at - last) / 1000);
     last = at;
     if (document.hidden || !c.lines.length || !box.clientWidth) return;
@@ -222,7 +222,7 @@ export function show(box, id, hear, { seek, calm = false, small = (u) => u } = {
     c.fill(p);
     style.frame?.(c, p, dt);
   };
-  requestAnimationFrame(step);
+  frames(step, 60, { away: 30, game: 10 });
   return {
     /** lines: timed ones, or nothing for a song without them. */
     song(t, lines, covers = []) {

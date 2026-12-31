@@ -14,7 +14,7 @@ import re
 import time
 from pathlib import Path
 
-from . import pc, webfetch
+from . import memory, pc, webfetch
 
 log = logging.getLogger("pulsar.watch")
 
@@ -35,6 +35,7 @@ class Windows:
     """The questions, asked to Windows itself. Tests bring their own."""
 
     works = os.name == "nt"
+    _over = 0  # the window that had the whole screen last time
 
     def _own_window(self) -> bool:
         import ctypes
@@ -45,12 +46,39 @@ class Windows:
         return pid.value == os.getpid()
 
     def game(self) -> bool:
-        """Something other than Pulsar has the whole screen."""
+        """Something other than Pulsar has a whole screen, also while you look at a window on another one."""
         import ctypes
-        state = ctypes.c_int()
-        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)):
+        u, state = ctypes.windll.user32, ctypes.c_int()
+        if self._over and self._fills(self._over):
+            return True
+        self._over = 0
+        if self._own_window():
             return False
-        return state.value == 3 or state.value == 2 and not self._own_window()
+        u.GetForegroundWindow.restype = ctypes.c_void_p
+        front = u.GetForegroundWindow() or 0
+        if self._fills(front):
+            self._over = front
+            return True
+        return not ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) and state.value in (2, 3)
+
+    @staticmethod
+    def _fills(window: int) -> bool:
+        """A window without a frame over a whole screen, which is how most games run ("borderless")."""
+        import ctypes
+        from ctypes import wintypes as w
+
+        class Screen(ctypes.Structure):
+            _fields_ = [("size", w.DWORD), ("whole", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
+        u, h = ctypes.windll.user32, ctypes.c_void_p(window)
+        if not window or not u.IsWindowVisible(h) or u.IsIconic(h):
+            return False
+        name, box, screen = ctypes.create_unicode_buffer(64), w.RECT(), Screen(size=ctypes.sizeof(Screen))
+        u.GetClassNameW(h, name, 64)
+        u.MonitorFromWindow.restype = ctypes.c_void_p
+        if not u.GetWindowRect(h, ctypes.byref(box)) or not u.GetMonitorInfoW(ctypes.c_void_p(u.MonitorFromWindow(h, 2)), ctypes.byref(screen)):
+            return False
+        edges = lambda r: (r.left, r.top, r.right, r.bottom)  # noqa: E731
+        return covers(edges(box), edges(screen.whole), name.value, bool(u.IsZoomed(h)))
 
     def locked(self) -> bool:
         import ctypes
@@ -131,6 +159,13 @@ def soft(picture: bytes, size: tuple[int, int]) -> bytes:
     return out.getvalue()
 
 
+def covers(box: tuple, screen: tuple, name: str = "", maximized: bool = False) -> bool:
+    """Whether a window hides its whole screen. The desktop does too, and so does a maximized window when the
+    taskbar hides itself, but neither is a game."""
+    return (not maximized and name not in ("Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow")
+            and box[0] <= screen[0] and box[1] <= screen[1] and box[2] >= screen[2] and box[3] >= screen[3])
+
+
 class Watch:
     def __init__(self, app_state, asks=None, clock=time.time):
         self.app, self.ask, self.clock = app_state, asks or Windows(), clock
@@ -164,6 +199,7 @@ class Watch:
     def _game(self, on: bool) -> None:
         if on != self.gaming:
             self.gaming = on
+            memory.game(on)
             self._tell({"type": "gaming", "on": on})
 
     # ---- walking away ----
