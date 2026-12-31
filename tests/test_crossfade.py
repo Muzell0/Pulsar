@@ -215,7 +215,7 @@ const st = (version, current, extra = {}) => {
   const queue = [A, B, C];
   const index = queue.indexOf(current);
   const nxt = queue[index + 1];
-  return { version, current, queue, index, playing: true, position: 0, volume: 0.8, crossfade: 0,
+  return { version, current, queue, index, playing: true, position: 0, volume: 0.8, normalize: globalThis.EVEN ?? "off", crossfade: 0,
            auto_next: nxt ? { index: index + 1, id: nxt.id, external: false } : null, ...extra };
 };
 const main = new FakeAudio();
@@ -253,7 +253,7 @@ def test_engine_gapless_handoff(tmp_path):
       assert.equal(e.audio, spare);
       assert.match(spare.src, /bbbb/);
       assert.equal(spare.plays, plays);
-      assert.equal(spare.volume, 0.8);
+      assert.equal(+spare.volume.toFixed(4), 0.64);
       // and the song after that loads into the other player
       spare.at(180);
       assert.match(main.src, /cccc/);
@@ -277,10 +277,10 @@ def test_engine_crossfade(tmp_path):
       assert.equal(main.paused, false, "the old song keeps playing while it fades");
       assert.ok(spare.volume < 0.2, "the new song starts quiet");
       await wait(300);
-      assert.ok(spare.volume > 0.1 && spare.volume < 0.8, `fading in (${spare.volume})`);
-      assert.ok(main.volume > 0.05 && main.volume < 0.8, `fading out (${main.volume})`);
+      assert.ok(spare.volume > 0.1 && spare.volume < 0.64, `fading in (${spare.volume})`);
+      assert.ok(main.volume > 0.05 && main.volume < 0.64, `fading out (${main.volume})`);
       await wait(600);
-      assert.equal(spare.volume, 0.8, "full volume after the fade");
+      assert.equal(+spare.volume.toFixed(4), 0.64, "full volume after the fade");
       assert.equal(main.paused, true);
       assert.equal(main.src, "");
       main.finish();  // the old player's own end changes nothing now
@@ -364,10 +364,10 @@ def test_engine_on_iphone_keeps_one_player(tmp_path):
       e.sync(st(1, A, { crossfade: 6 }), true);
       main.at(197);
       assert.equal(e.audio, main);
-      assert.equal(main.volume, 0.8);
+      assert.equal(+main.volume.toFixed(4), 0.64);
       main.finish();
       assert.equal(ended(), 1);
       e.setVolume(0.3);
-      assert.equal(main.volume, 0.3);
+      assert.equal(+main.volume.toFixed(4), 0.09);
       console.log("ok");
     """)

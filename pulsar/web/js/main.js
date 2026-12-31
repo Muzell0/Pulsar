@@ -1,6 +1,7 @@
 // Pulsar app shell: live player state, the bar, now playing + queue, menus,
 // routing, keyboard and media keys.
 
+import { curve } from "./loudness.js";
 import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiError } from "./api.js";
 import { Engine } from "./engine.js";
 import { $, $$, esc, artists, art, pic, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
@@ -570,8 +571,8 @@ vol.addEventListener("input", () => {
 });
 
 function setFill(input) {
-  const max = Number(input.max) || 1;
-  input.style.setProperty("--fill", `${(Number(input.value) / max) * 100}%`);
+  const at = Number(input.value) / (Number(input.max) || 1);
+  input.style.setProperty("--fill", at ? `calc(6px + (100% - 12px) * ${at.toFixed(4)})` : "0%");  // up to the middle of the knob (12px), which stops short of both ends
 }
 
 const playOn = (id) => attempt(() => post("/api/player/output", { client: id }));
@@ -588,10 +589,10 @@ command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", (
 flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ play, openLink: views.openLink });
-desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.15 : 1)); } });
+desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.39 : 1)); } });
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
 ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
-  playing: () => (isOutput() && state?.playing && !state.external ? { volume: Math.min(state.volume, engine.cap ?? 1), lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (engine.audio.pulsarDb || 0) } : null) });
+  playing: () => (isOutput() && state?.playing && !state.external ? { volume: curve(Math.min(state.volume, engine.cap ?? 1)), lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (engine.audio.pulsarDb || 0) } : null) });
 blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source });
 let loudWas = null;  // what the volume was before a workout turned it down
 run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
@@ -633,8 +634,8 @@ tune.init({ state: () => state, position: () => currentPosition(), setSleep: (bo
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
-assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.22 : 1)); } });
-touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.12 : 1)); } });
+assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.47 : 1)); } });
+touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); } });
 touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
 
 // ---------- sleep timer ----------
