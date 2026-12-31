@@ -149,3 +149,9 @@ def test_nothing_draws_at_the_screens_full_speed_all_the_time():
         assert "scale .12s" not in rule and "transition: opacity" not in rule, "a transition would start again on every step"
     for f in ("aura", "cinema", "scenes", "gadgets", "engine"):
         assert "requestAnimationFrame(" not in (JS / f"{f}.js").read_text("utf-8"), f"{f}.js goes through pace.js"
+
+
+def test_the_update_button_is_always_at_the_top():
+    for f in ("spotify", "applemusic"):
+        for rule in re.findall(r"[^{}]*#btn-update[^{}]*\{[^{}]*\}", (WEB / "designs" / f"{f}.css").read_text("utf-8")):
+            assert "display: none" not in rule, f"{f}: you can check for updates any time"

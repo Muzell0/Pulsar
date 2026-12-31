@@ -103,7 +103,7 @@
   :root[data-theme="applemusic"] .top-left { justify-content: center; }
   :root[data-theme="applemusic"] .top-left .round-btn { display: none; }
   :root[data-theme="applemusic"] .top-right { flex-wrap: wrap; }
-  :root[data-theme="applemusic"] .top-right .round-btn:is(#btn-update, .bell-btn) { display: none; }
+  :root[data-theme="applemusic"] .top-right .round-btn.bell-btn { display: none; }
   :root[data-theme="applemusic"] .app.queue-open:not(.now-open) .np { grid-area: 2 / 2 / -1 / -1; z-index: 8; }
 }
 @media (max-width: 720px) {

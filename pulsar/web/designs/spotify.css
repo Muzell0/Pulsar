@@ -30,7 +30,7 @@
 /* Spotify's top bar on a computer: a ••• menu, plain arrows, then the bell, friends and you. */
 @media (min-width: 721px) {
   :root[data-theme="spotify"] :is(#btn-dots, .friends-btn) { display: grid; }
-  :root[data-theme="spotify"] .top-left .logo, :root[data-theme="spotify"] .top-right :is([data-designs], [data-tab-link="settings"], #btn-update:not(.ready, .busy)) { display: none; }
+  :root[data-theme="spotify"] .top-left .logo, :root[data-theme="spotify"] .top-right :is([data-designs], [data-tab-link="settings"]) { display: none; }
   :root[data-theme="spotify"] :is(.top-left, .top-right) .round-btn { background: none; color: var(--haze); width: 36px; height: 36px; }
   :root[data-theme="spotify"] :is(.top-left, .top-right) .round-btn:hover { color: var(--star); scale: 1.06; }
   :root[data-theme="spotify"] .top-left { gap: 2px; padding-left: 4px; }
