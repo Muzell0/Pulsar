@@ -23,9 +23,9 @@ log = logging.getLogger("pulsar.alarm")
 FILE = "alarm.json"
 TICK = 15                # seconds between looks at the clock
 GRACE = 10 * 60          # an alarm missed by up to this long (PC was asleep) still goes off
-START_VOLUME = 0.05
+START_VOLUME = 0.18
 RISE_STEPS = 24
-DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.6, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9, "light": False, "show": False}
+DEFAULT = {"on": False, "time": "07:30", "days": [0, 1, 2, 3, 4], "source": "liked", "volume": 0.75, "rise_minutes": 2, "by_day": {}, "snooze_minutes": 9, "light": False, "show": False}
 DAWN = 20               # minutes before the alarm that the wake-up light starts
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 

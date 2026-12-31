@@ -155,16 +155,18 @@ def test_gain_math(tmp_path):
         unknown: [L.gainDb(null, "normal"), L.gainDb({}, "normal"), L.gainDb({ lufs: -70, peak: -70 }, "normal")],
         capped: [L.gainDb({ lufs: -40, peak: -30 }, "loud"), L.gainDb({ lufs: 20, peak: 0 }, "quiet")],
         toGain: [L.dbToGain(0), Math.round(L.dbToGain(-6) * 1000) / 1000, Math.round(L.dbToGain(6) * 1000) / 1000],
-        late: [L.lateOk(0), L.lateOk(11), L.lateOk(30), L.lateOk(NaN)],
+        slider: [0, 0.02, 0.5, 1, 2, NaN].map(L.curve),
+        guess: [L.gainDb(L.guessFor("yt:x"), "normal"), L.gainDb(L.guessFor("pod:x"), "normal")],
       }));
     """)
     r = json.loads(out)
-    assert r["loud"] == -6 and r["quietSong"] == 6 and r["peakLimited"] == 2 and r["noRoom"] == 0
+    assert r["loud"] == -6 and r["quietSong"] == 6 and r["peakLimited"] == 6 and r["noRoom"] == 6, "the limiter catches the few peaks that go over"
     assert r["quietMode"] == -11 and r["loudMode"] == -3 and r["off"] == 0
     assert r["unknown"] == [0, 0, 0]
     assert r["capped"] == [9, -20]
     assert r["toGain"] == [1, 0.501, 1.995]
-    assert r["late"] == [True, True, False, True]
+    assert r["slider"] == [0, 0.0004, 0.25, 1, 1, 0], "near silent at the bottom"
+    assert r["guess"] == [-4.5, 0], "a song nobody measured yet is never the loud one"
 
 
 @needs_node
@@ -225,6 +227,7 @@ class FakeCtx {
   resume() { return Promise.resolve(); }
 }
 globalThis.window.AudioContext = FakeCtx;
+globalThis.EVEN = "normal";  // test_crossfade.py has it off
 globalThis.AudioContext = FakeCtx;
 globalThis.requestAnimationFrame = () => 0;
 const LEVELS = { "yt:aaaaaaaaaaa": { lufs: -8, peak: 0 }, "yt:bbbbbbbbbbb": { lufs: -20, peak: -10 } };
@@ -245,16 +248,18 @@ def test_engine_levels_songs_and_runs_the_equalizer(tmp_path):
       e.sync(st(1, A), true);
       await wait(20);
       // before Web Audio starts, a loud song is turned down with the player's own volume
-      assert.ok(Math.abs(main.volume - 0.8 * 0.501) < 0.001, `turned down 6 dB (${main.volume})`);
+      assert.ok(Math.abs(main.volume - 0.64 * 0.501) < 0.001, `turned down 6 dB (${main.volume})`);
       // Web Audio starts: the levellers take over and the player's own volume goes back
       e.setupAnalyser();
-      assert.equal(main.volume, 0.8);
+      assert.ok(Math.abs(main.volume - 0.64) < 1e-9);
       const g = e.gains.get(main), gs = e.gains.get(spare);
       assert.ok(Math.abs(g.gain.value - 0.501) < 0.001, "leveller turns it down 6 dB");
       assert.equal(e.filters.length, 10);
       assert.equal(g.out[0], e.preamp, "player -> leveller -> preamp");
       assert.equal(e.filters[9].out[0], e.effects.input, "-> 10 bands -> pitch, room, night, mono, balance");
-      assert.equal(e.effects.output.out[0], e.analyser, "-> analyser");
+      assert.equal(e.effects.output.out[0], e.limiter, "-> limiter");
+      assert.equal(e.limiter.out[0], e.analyser, "-> analyser");
+      assert.equal(e.limiter.threshold.value, 0, "only what would clip");
       assert.equal(e.analyser.out[0], e.ctx.destination);
       // the next song is quiet: it's turned up as it loads in the spare player
       main.at(175);
@@ -280,7 +285,7 @@ def test_engine_levels_songs_and_runs_the_equalizer(tmp_path):
 
 
 @needs_node
-def test_engine_ignores_a_late_measurement(tmp_path):
+def test_engine_glides_to_a_late_measurement(tmp_path):
     run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA) + FAKE_WEB_AUDIO + """
       let release;
       const gate = new Promise((r) => (release = r));
@@ -289,10 +294,15 @@ def test_engine_ignores_a_late_measurement(tmp_path):
       const e = new Engine(main, {});
       e.setupAnalyser();
       e.sync(st(1, A), true);
+      assert.ok(Math.abs(e.gains.get(main).gain.value - 0.596) < 0.001, "not known yet: like most songs, 4.5 dB down");
+      const gain = e.gains.get(main).gain, was = gain.setTargetAtTime.bind(gain);
+      let glided = 0;
+      gain.setTargetAtTime = (v, t, over) => { glided = over; was(v); };
       main.at(40);  // the measurement shows up 40 seconds into the song
       release();
       await wait(20);
-      assert.equal(e.gains.get(main).gain.value, 1, "no jump in the middle of a song");
+      assert.ok(Math.abs(e.gains.get(main).gain.value - 0.501) < 0.001, "it gets there");
+      assert.ok(glided >= 1, "slowly, in the middle of a song");
       // the next time it plays, it's known straight away
       e.sync(st(2, B), true);
       e.sync(st(3, A), true);
@@ -300,3 +310,13 @@ def test_engine_ignores_a_late_measurement(tmp_path):
       assert.ok(Math.abs(e.gains.get(e.audio).gain.value - 0.501) < 0.001);
       console.log("ok");
     """)
+
+
+def test_the_volume_you_had_sounds_the_same_after_the_slider_changed(tmp_path):
+    from pulsar.player import load_prefs, rescale_volumes, save_prefs, volume_pref
+    save_prefs(tmp_path, {"volume": 0.25, "shuffle": True})
+    (tmp_path / "alarm.json").write_text(json.dumps({"on": True, "volume": 0.64}), encoding="utf-8")
+    for _ in range(2):  # and only once
+        rescale_volumes(tmp_path)
+        assert volume_pref(load_prefs(tmp_path)) == 0.5 and load_prefs(tmp_path)["shuffle"] is True
+        assert json.loads((tmp_path / "alarm.json").read_text("utf-8")) == {"on": True, "volume": 0.8}

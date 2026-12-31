@@ -16,19 +16,20 @@
 import { frames } from "./pace.js";
 import { api, post, streamUrl } from "./api.js";
 import { PRELOAD_LEAD, fadeLength, shouldPreload, shouldStartFade, fadeGains, softPause, upNext } from "./crossfade.js";
-import { gainDb, dbToGain, lateOk } from "./loudness.js";
+import { gainDb, dbToGain, guessFor, curve, GLIDE } from "./loudness.js";
 import { eqFor, filterSpecs, preampDb } from "./eq.js";
 import { buildSound, loadSound } from "./sound.js";
 
 const REPORT_EVERY_MS = 5000;
 const FADE_STEP_MS = 50;
 const HAVE_CURRENT_DATA = 2, HAVE_FUTURE_DATA = 3;
-const LOUDNESS_RETRY_MS = 3000, LOUDNESS_TRIES = 6;  // while a song is still being measured
+const LOUDNESS_RETRY_MS = 3000, LOUDNESS_TRIES = 40;  // while a song is still being measured
 const SOFT_MS = 450;     // pausing and playing fade this long
 const EDGE_WATCH = 0.6;  // seconds before a set end or loop point: from here a timer catches it exactly
 const EASE_STEPS = 40;   // quarters of a second a beat-matched song takes to find its own tempo again
 const MISSED_MIX = 6;    // you jumped past the spot where the beats would have lined up: fade like this instead
 const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
+const SNAP = 0;       // right away: nothing is playing yet
 
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
@@ -321,8 +322,7 @@ export class Engine {
   }
 
   applyVolume() {
-    let v = Math.max(0, Math.min(1, Number(this.volume) || 0)) * (this.quiet ?? 1) * this.gate;
-    if (v > (this.cap ?? 1)) v = this.cap;  // "never louder than" (ears.js)
+    const v = Math.min(curve(this.volume) * (this.quiet ?? 1) * this.gate, curve(this.cap ?? 1));  // "never louder than" (ears.js)
     this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
     if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
   }
@@ -332,9 +332,8 @@ export class Engine {
   loaded(el, id) {
     el.pulsarTrack = id;
     el.pulsarDb = 0;
-    if (this.levels.has(id)) this.level(el, true);
-    else this.measure(el, id, 0);
-    this.applyGain(el, true);
+    if (!this.levels.has(id)) this.measure(el, id, 0);
+    this.level(el, SNAP);
   }
 
   async measure(el, id, tries) {
@@ -346,24 +345,23 @@ export class Engine {
     }
     if (info?.pending) return;  // try again the next time it plays
     this.levels.set(id, info && info.lufs != null ? { lufs: info.lufs, peak: info.peak } : null);
-    // Only near the start of the song (or before it plays), so the volume never jumps mid-song.
-    if (el.pulsarTrack === id && (el !== this.audio || lateOk(el.currentTime))) this.level(el);
+    if (el.pulsarTrack === id) this.level(el, el === this.audio && el.currentTime > 1 ? GLIDE : SMOOTH);
   }
 
   // Set a player's leveller for its song, at the current Even out volume setting.
-  level(el, immediate = false) {
+  level(el, over = SMOOTH) {
     const id = el.pulsarTrack;
     if (!id) return;
-    el.pulsarDb = gainDb(this.levels.get(id), this.normalize);
-    this.applyGain(el, immediate);
+    el.pulsarDb = gainDb(this.levels.get(id) ?? guessFor(id), this.normalize);
+    this.applyGain(el, over);
   }
 
-  applyGain(el, immediate = false) {
+  applyGain(el, over = SMOOTH) {
     const node = this.gains.get(el);
     if (node && this.ctx) {
       const g = dbToGain(el.pulsarDb || 0);
-      if (immediate) node.gain.setValueAtTime(g, this.ctx.currentTime);
-      else node.gain.setTargetAtTime(g, this.ctx.currentTime, SMOOTH);
+      if (over === SNAP) node.gain.setValueAtTime(g, this.ctx.currentTime);
+      else node.gain.setTargetAtTime(g, this.ctx.currentTime, over);
     }
     this.applyVolume();
   }
@@ -573,7 +571,11 @@ export class Engine {
       if (this.pitch) this.effects.pitch(this.pitch);
       this.effects.talk(!!this.state?.current?.spoken);
       this.filters.at(-1).connect(this.effects.input);
-      this.effects.output.connect(this.analyser);
+      // the last stop: only peaks that would clip are held back, everything else goes through untouched
+      this.limiter = this.ctx.createDynamicsCompressor();
+      for (const [k, v] of Object.entries({ threshold: 0, knee: 0, ratio: 20, attack: 0.001, release: 0.1 })) this.limiter[k].value = v;
+      this.effects.output.connect(this.limiter);
+      this.limiter.connect(this.analyser);
       for (const el of this.players()) {
         const g = this.ctx.createGain();
         g.gain.value = dbToGain(el.pulsarDb || 0);

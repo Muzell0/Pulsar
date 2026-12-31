@@ -1138,6 +1138,24 @@ def crossfade_pref(prefs: dict) -> float:
     return round(v, 1) if 0 <= v <= CROSSFADE_MAX else 0.0
 
 
+def rescale_volumes(data_dir: Path) -> None:
+    """Once: the slider got a curve (web/js/loudness.js). What you had saved moves along, so it's as loud as before."""
+    if load_prefs(data_dir).get("volume_scale") == 2:
+        return
+    def moved(v):
+        ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
+        return round(v ** 0.5, 3) if ok else v
+    prefs = load_prefs(data_dir)
+    alarm = Path(data_dir) / "alarm.json"
+    try:
+        a = json.loads(alarm.read_text(encoding="utf-8"))
+        if "volume" in a:
+            alarm.write_text(json.dumps({**a, "volume": moved(a["volume"])}), encoding="utf-8")
+    except (OSError, ValueError, TypeError):
+        pass
+    save_prefs(data_dir, {"volume_scale": 2, **({"volume": moved(prefs["volume"])} if "volume" in prefs else {})})
+
+
 def volume_pref(prefs: dict) -> float:
     """The volume you left it at, or 80% the first time."""
     v = prefs.get("volume")

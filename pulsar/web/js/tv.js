@@ -187,7 +187,7 @@
   function sound(seek) {
     var t = state && state.current;
     if (!here() || !t) { if (loaded) { audio.pause(); audio.removeAttribute("src"); loaded = null; } return; }
-    audio.volume = state.volume;
+    audio.volume = state.volume * state.volume;  // like loudness.js
     if (loaded !== t.id) {
       loaded = t.id;
       audio.src = mine("/api/stream/" + encodeURIComponent(t.id));

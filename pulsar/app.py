@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, load_settings
 from .db import Database
-from .player import Player, crossfade_pref, load_prefs, normalize_pref, save_prefs, speed_pref, volume_pref
+from .player import Player, crossfade_pref, load_prefs, normalize_pref, rescale_volumes, save_prefs, speed_pref, volume_pref
 from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
@@ -133,6 +133,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             loudness_box[0].request(t.id)
 
     player.on_track_start = track_started
+    rescale_volumes(settings.data_dir)
     prefs = load_prefs(settings.data_dir)
     player.shuffle = bool(prefs.get("shuffle", False))  # stays on between runs
     player.crossfade = crossfade_pref(prefs)
