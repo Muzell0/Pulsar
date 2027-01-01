@@ -3,19 +3,22 @@
 Everything lands in one list: errors with where they came from, slow answers, moments the whole app
 stood still, songs starting (and how long that took), and what each phone or window reports about
 itself (js/trace.js). It's kept in memory and in data/debug, a few megabytes at most, and it never
-leaves this PC unless you copy a report. Keys, addresses and your user name are taken out as it's written.
+leaves this PC unless you copy a report. Keys, addresses and names are taken out as it's written.
 """
 from __future__ import annotations
 
 import asyncio
 import collections
 import faulthandler
+import getpass
+import ipaddress
 import json
 import logging
 import os
 import platform
 import queue
 import re
+import socket
 import sys
 import threading
 import time
@@ -37,18 +40,73 @@ QUIET = ("/api/events", "/api/stream/", "/api/debug", "/api/cover/")  # open for
 _HIDE = [
     (re.compile(r"(?i)((?:token|key|secret|code|password|sig|signature|auth|session|sid|pot|authorization|cookie|bearer|verifier)[\"']?\s*[=:]\s*[\"']?)(?:bearer\s+)?[^\s\"'&,;)}]{4,}"), r"\1•••"),
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "•••@•••"),
-    (re.compile(r"(?i)([a-z]:\\+users\\+)[^\\/\s\"']+"), r"\1•••"),
-    (re.compile(r"(/home/|/Users/)[^/\s\"']+"), r"\1•••"),
+    (re.compile(r"(?i)((?:[a-z]:[\\/]+|(?<![\w/])/)users[\\/]+)(?:[^\\/\n\"<>|:*?]{1,60}(?=[\\/])|[^\\/\s\"']+)"), r"\1•••"),  # a name can have a space in it
+    (re.compile(r"(/home/)[^/\s\"']+"), r"\1•••"),
+    (re.compile(r"[\w-]+\.[\w-]+\.ts\.net\b", re.I), "•••.ts.net"),
+    (re.compile(r"(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b"), "••:••:••"),
     (re.compile(r"\b(?!127\.0\.0\.1|0\.0\.0\.0)\d{1,3}(?:\.\d{1,3}){3}\b"), "•.•.•.•"),
     (re.compile(r"\b[A-Za-z0-9_-]{40,}\b"), "•••"),
 ]
 
 
+_V6 = re.compile(r"(?<![\w:.])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?![\w:])")  # also fits a time of day, so each is looked at
+
+
+def _v6(m: re.Match) -> str:
+    try:
+        return m[0] if ipaddress.ip_address(m[0]) in (ipaddress.ip_address("::1"), ipaddress.ip_address("::")) else "•:•:•"
+    except ValueError:
+        return m[0]
+
+
+# ---- names: yours, this PC's and your friends' ----
+PLAIN_WORDS = {"admin", "administrator", "default", "desktop", "error", "guest", "home", "iphone", "laptop", "localhost", "music", "owner", "phone", "player", "public", "pulsar", "root", "runner", "song", "system", "user", "users", "windows"}
+
+
+def _ask(look) -> str:
+    try:
+        return str(look())
+    except Exception:  # no such user, as in some containers
+        return ""
+
+
+def _own_names(home: str) -> set[str]:
+    """What this PC calls you and itself. A Windows name is often a first and a last name."""
+    yours = {re.split(r"[\\/]", home)[-1], _ask(getpass.getuser)}
+    return {*yours, *(w for n in yours for w in n.split()), _ask(socket.gethostname)}
+
+
+def _names_pattern(names) -> re.Pattern | None:
+    found = sorted({n.strip() for n in names if n and len(n.strip()) > 2 and n.strip().lower() not in PLAIN_WORDS}, key=lambda n: (-len(n), n))
+    return re.compile(rf"(?<![^\W_])(?:{'|'.join(map(re.escape, found))})(?![^\W_])", re.I) if found else None
+
+
+def _home_pattern(home: str) -> re.Pattern | None:
+    return re.compile(r"[\\/]+".join(map(re.escape, re.split(r"[\\/]+", home))) + r"(?!\w)", re.I) if len(home) > 3 else None
+
+
+_mine = _own_names(_ask(Path.home))
+_home, _names = _home_pattern(_ask(Path.home)), _names_pattern(_mine)
+
+
+def know(names) -> None:
+    """Names that stay out of reports too: the profiles here and your friends."""
+    global _names
+    _names = _names_pattern({*_mine, *names})
+
+
+def unname(text: str) -> str:
+    if _home:
+        text = _home.sub("~", text)
+    return _names.sub("•••", text) if _names else text
+
+
 def hide(text: str) -> str:
-    """Takes out what shouldn't be in a report: keys, mail addresses, the PC's user name, network addresses."""
+    """Takes out what shouldn't be in a report: names, keys, mail addresses, your home folder, network addresses."""
+    text = unname(text)
     for pat, put in _HIDE:
         text = pat.sub(put, text)
-    return text
+    return _V6.sub(_v6, text) if "::" in text or text.count(":") > 6 else text
 
 
 def _clean(v, room=4000):
@@ -336,7 +394,7 @@ class Trace:
             out += ["", f"## Marked: {m['what']} ({when(m['at'])})", "```", *[line(e) for e in near[-80:]], "```"]
         out += ["", "## Slowest answers", *[f"- {r['route']}: usually {r['usual']} ms, slow {r['slow']} ms, worst {r['worst']} ms, {r['count']} times" for r in self.speed()[:12]]]
         out += ["", "## Last events", "```", *[line(e) for e in list(self.events)[-150:]], "```"]
-        return "\n".join(out)
+        return unname("\n".join(out))  # a friend's name may be in lines from before you were friends
 
 
 BORN = time.perf_counter()

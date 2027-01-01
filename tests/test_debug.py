@@ -15,6 +15,48 @@ def test_secrets_are_taken_out():
     assert "127.0.0.1" in tr.hide("at 127.0.0.1")
 
 
+def test_a_home_folder_with_a_space_in_it_is_taken_out_whole():
+    for path in (r"C:\Users\Mary O'Brien\Music\a.mp3", r"C:\\Users\\Mary O'Brien\\Music", "C:/Users/Mary O'Brien/Music", "file:///C:/Users/Mary%20O'Brien/Music", "/Users/Mary O'Brien/Music", r'"D:\Users\Mary"'):
+        said = tr.hide(f"Couldn't open {path} today")
+        assert "Mary" not in said and "Brien" not in said and "•••" in said and said.startswith("Couldn't open"), said
+    assert "Music" in tr.hide(r"C:\Users\Mary Jones\Music")
+    assert tr.hide("GET /api/users/list 200") == "GET /api/users/list 200"
+
+
+def test_every_kind_of_network_address_is_taken_out():
+    for ip in ("fd7a:115c:a1e0::1234:5678", "fe80::1c2d:3e4f:5a6b:7c8d%12", "2001:0db8:85a3:0000:0000:8a2e:0370:7334", "[2a00:1450:400e:80f::200e]:443", "::ffff:192.168.1.44", "a4:83:e7:11:22:33", "studio.tail1234.ts.net"):
+        said = tr.hide(f"asked {ip} twice")
+        assert not any(bit in said.lower() for bit in ("115c", "3e4f", "8a2e", "200e", "168", "e7:11", "studio", "tail1234")) and said.startswith("asked ") and said.endswith(" twice"), said
+    for fine in ("08:53:25", "at ::1 and [::1]:8765", "2027-01-01 08:53:25", "std::move", "a: b: c: d: e: f: g: h: i", "01:02:03:04"):
+        assert tr.hide(fine) == fine
+
+
+def test_your_own_names_are_taken_out(monkeypatch):
+    home = r"E:\Profiles\Mary Jones"
+    monkeypatch.setattr(tr.getpass, "getuser", lambda: "mjones")
+    monkeypatch.setattr(tr.socket, "gethostname", lambda: "MARYS-TOWER")
+    monkeypatch.setattr(tr, "_mine", tr._own_names(home))
+    monkeypatch.setattr(tr, "_home", tr._home_pattern(home))
+    monkeypatch.setattr(tr, "_names", None)
+    tr.know(["Zoë", "Al", "", None, "Music"])
+    assert tr.hide(r"E:\Profiles\Mary Jones\Pulsar\x.db and e:/profiles/mary jones/x") == r"~\Pulsar\x.db and ~/x"
+    assert tr.hide("Mary's iPhone, mjones on marys-tower, Zoë sent a song, Jones_backup") == "•••'s iPhone, ••• on •••, ••• sent a song, •••_backup"
+    assert tr.hide("Music from Also Maryland") == "Music from Also Maryland"
+
+
+def test_friends_and_profiles_stay_out_of_the_report(client, monkeypatch):
+    st = client.app.state
+    monkeypatch.setattr(tr, "_names", tr._names)
+    st.trace.note("error", "Kasimira's song didn't start", "error", device="Tobiasz phone")  # before anyone knew the name
+    monkeypatch.setattr(st.friends, "_all", lambda *states: [{"name": "Kasimira"}])
+    st.people.profiles.all[0]["name"] = "Tobiasz"
+    text = client.get("/api/debug/report").text
+    assert "song didn't start" in text and "Kasimira" not in text and "Tobiasz" not in text
+    z = zipfile.ZipFile(io.BytesIO(client.get("/api/debug/report.zip").content))
+    for name in ("report.md", "events.jsonl"):
+        assert b"Kasimira" not in z.read(name) and b"Tobiasz" not in z.read(name), name
+
+
 def test_a_broken_answer_is_written_down_and_named(client, monkeypatch):
     monkeypatch.setattr(client.app.state.db, "playlists", lambda: 1 / 0)
     r = client.get("/api/library/summary")

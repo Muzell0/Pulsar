@@ -120,8 +120,15 @@ def clear(request: Request):
     return {"ok": True}
 
 
+def _know(st) -> None:
+    """Whose names stay out of a report."""
+    f = st.friends
+    tr.know([*(p["name"] for p in st.people.profiles.all), (f.me or {}).get("name"), *(x["name"] for x in f._all("friend", "wants", "asked")), st.spotify.status.user])
+
+
 @router.get("/report", response_class=PlainTextResponse)
 def report(request: Request):
+    _know(request.app.state)
     return _t(request).report(_extra(request.app.state))
 
 
@@ -130,10 +137,11 @@ def report_zip(request: Request):
     """The report with every event and the log behind it, for a problem that needs digging."""
     t, st = _t(request), request.app.state
     t.flush()
+    _know(st)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("report.md", t.report(_extra(st)))
-        z.writestr("events.jsonl", "\n".join(json.dumps(e, ensure_ascii=False) for e in list(t.events)))
+        z.writestr("events.jsonl", tr.unname("\n".join(json.dumps(e, ensure_ascii=False) for e in list(t.events))))
         try:
             z.writestr("pulsar.log", tr.hide((st.settings.data_dir / "pulsar.log").read_text(encoding="utf-8", errors="replace")[-400_000:]))
         except OSError:
