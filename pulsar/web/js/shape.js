@@ -111,7 +111,7 @@ export async function fix(t) {
     const r = await attempt(() => api("/api/fix", { method: "PUT", body: { track: store.clean(t), title: f.title.value, artists: f.artists.value.split(","), album: f.album.value, year: Number(f.year.value) || null, genre: f.genre.value, cover, file: !!f.file?.checked } }));
     if (!r) return;
     d.close();
-    r.undo ? undoToast("Fixed", r.undo, again) : toast("Fixed, in the file too");
+    r.undo ? undoToast("Fixed", r.undo, again) : toast(r.wrote.length ? `Fixed. In the file too: ${r.wrote.map((w) => w === "artist" ? "artists" : w).join(", ")}.${r.cover_left_out ? " Its cover only changes in Pulsar: that kind of file or picture can't take it." : ""}` : "Fixed in Pulsar. There was nothing to write into the file.");
     again();
   };
   d.showModal();

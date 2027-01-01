@@ -224,12 +224,15 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .tour-looks button:hover { background: color-mix(in srgb, var(--star) 8%, transparent); }
 .tour-looks [aria-pressed="true"] { border-color: var(--beam); }
 .tour-looks i { height: 56px; border-radius: 6px; background: linear-gradient(var(--c), var(--c)) 10px 12px / 46% 5px no-repeat, linear-gradient(var(--c), var(--c)) 10px 24px / 28% 5px no-repeat, radial-gradient(circle at 84% 72%, var(--b) 9px, transparent 10px), var(--a); border: 1px solid color-mix(in srgb, var(--star) 16%, transparent); }
+.tour-back { padding-right: 4px; } .tour-back button { border-radius: 999px; } .tour-back [data-back] { font-weight: 700; } .tour-back [data-done] { width: 32px; height: 32px; display: grid; place-items: center; font-size: 18px; opacity: .75; }
+.tour-back [data-done]:hover { opacity: 1; }
 .tour-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 26px; }
 
 @media (max-width: 1280px) { #btn-mini { display: none; } }
 @media (max-width: 1500px) { #btn-stop { display: none; } }  /* the sleep timer's menu has it too */
 @media (max-width: 720px) {
   .health-btn { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 30; background: var(--rise); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); height: 34px; }
+  body:has(> #btn-health) > .tour-back { top: calc(max(8px, env(safe-area-inset-top)) + 42px); }
   .command-box { margin-top: 6vh; }
   .tour { padding: 22px; }
   .tour-looks span { overflow: hidden; text-overflow: ellipsis; }

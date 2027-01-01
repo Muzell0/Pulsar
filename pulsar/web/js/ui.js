@@ -251,6 +251,8 @@ export function ask({ title, text = "", value = "", ok = "Save", placeholder = "
   });
 }
 
+/** Where a button goes that has to be seen on every page: the bar at the top, which phones don't have. */
+export const topSpot = () => (matchMedia("(max-width: 720px)").matches ? document.body : $(".top-right"));
 export const confirmBox = (title, text, ok = "Delete") => ask({ title, text, value: null, ok });
 
 // Copy text to the clipboard. The desktop window can't select text, so every link or code

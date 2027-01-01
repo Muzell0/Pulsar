@@ -196,3 +196,12 @@ def test_keeping_what_only_one_app_has_takes_every_song(client):
     r = client.post("/api/past/apps/save", json={"app": "spotify", "name": "Kept"}).json()
     assert r["count"] == 620 and db.playlist(r["id"])["count"] == 620
     assert client.post("/api/past/apps/save", json={"app": "spotify", "name": "Again"}).status_code == 404
+
+
+def test_takeout_pages_in_another_language():
+    cell = lambda words, day: f'<div>{words.replace("X", """<a href="https://music.youtube.com/watch?v=abcdefghijk">Night Drive</a>""")}<br><a href="https://www.youtube.com/channel/x">Mara Vale - Topic</a><br>{day}<br></div>'  # noqa: E731
+    read = lambda *a: past.read_files({"Verlauf.html": cell(*a).encode()})["youtube"]  # noqa: E731
+    assert read("X angesehen", "04.05.2023, 20:00:00 MESZ")[0][1] == int(datetime(2023, 5, 4, 20).timestamp())
+    assert read("Watched\xa0X", "May 4, 2023, 8:00:00\u202fPM CET")[0][3:5] == ("Night Drive", "Mara Vale")
+    with pytest.raises(past.PastError, match="pick JSON"):
+        read("X 을(를) 시청함", "2023. 5. 4. 오후 8:00:00 KST")

@@ -201,6 +201,7 @@ def test_smart_rules():
 
 def test_smart_playlist_life(client):
     db = client.app.state.db
+    db.delete_local_paths(list(db.local_mtimes()))
     db.like(yt_track("a", "One"))
     new(client, [yt_track("b", "Two")])
     rules = {"rules": [["liked", "is", None]]}
@@ -314,3 +315,21 @@ def test_better_sound_is_a_number():
     from pulsar.songs import quality
     flac, opus, aac, mp3 = ({"codec": c, "kbps": k} for c, k in (("flac", 900), ("opus", 160), ("mp4a.40.2", 128), ("mp3", 128)))
     assert quality(flac) > quality(opus) > quality(aac) > quality(mp3) and quality({"codec": "mp3"}) is None and quality({}) is None
+
+
+def test_merging_copies_keeps_what_you_wrote(client):
+    st, db = client.app.state, client.app.state.db
+    a, b = yt_track("a", "One"), yt_track("b", "One")
+    new(client, [a, b])
+    st.songs.set(a, {"note": "from the film"})
+    st.songs.set(b, {"note": "live in Lyon", "stars": 4.0, "start": 3.0})
+    st.songs.tag([b], add=["gym"])
+    r = client.post("/api/tidy/merge", json={"key": tidy.song_key(a), "keep": a.id}).json()
+    got = st.songs.get(a.id)
+    assert got["note"] == "from the film\n\nlive in Lyon" and got["stars"] == 4.0 and got["tags"] == ["gym"] and not got["start"]
+    assert not (st.songs.get(b.id) or {}).get("note") and len(st.songs.notes()) == 1
+    client.post(f"/api/undo/{r['undo']}")
+    was, other = st.songs.get(a.id), st.songs.get(b.id)
+    assert was["note"] == "from the film" and not was["stars"] and not was["tags"]
+    assert (other["note"], other["stars"], other["start"], other["tags"]) == ("live in Lyon", 4.0, 3.0, ["gym"])
+    assert db.playlist(client.get("/api/playlists").json()["playlists"][0]["id"])["count"] == 2

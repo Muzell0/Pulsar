@@ -125,6 +125,7 @@ def read_tags(path: Path, mtime: float) -> dict:
         "album": first("album"),
         "duration": float(audio.info.length) if audio is not None and audio.info else None,
         "has_cover": int(find_cover(path) is not None),
+        "genre": "; ".join(str(g).strip() for g in tags.get("genre", []) or [] if str(g).strip())[:300],
     }
 
 

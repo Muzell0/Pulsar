@@ -404,9 +404,9 @@ class Database:
                 pass
             c.execute("PRAGMA user_version = 9")
         if version < 10:
-            # When a playlist's songs last changed (updated_at also moves for a new name or cover), and
-            # which deleted playlists went into a time capsule.
-            for table, col, kind in (("playlists", "songs_at", "REAL"), ("sync_gone", "sealed", "INTEGER NOT NULL DEFAULT 0")):
+            # When a playlist's songs last changed (updated_at also moves for a new name or cover), which
+            # deleted playlists went into a time capsule, and the genre your own files say (NULL: not read yet).
+            for table, col, kind in (("playlists", "songs_at", "REAL"), ("sync_gone", "sealed", "INTEGER NOT NULL DEFAULT 0"), ("local_tracks", "genre", "TEXT")):
                 try:
                     c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
                 except sqlite3.OperationalError:
@@ -429,20 +429,26 @@ class Database:
 
     # ---- local library -------------------------------------------------
     def local_mtimes(self) -> dict[str, float]:
+        """{path: when the file changed, 0 when it has to be read again}"""
         with self.conn() as c:
-            return {r["path"]: r["mtime"] for r in c.execute("SELECT path, mtime FROM local_tracks")}
+            return {r["path"]: r["mtime"] for r in c.execute("SELECT path, CASE WHEN genre IS NULL THEN 0 ELSE mtime END AS mtime FROM local_tracks")}
+
+    def local_genres(self) -> list[tuple[Track, str]]:
+        """Your own songs that say their genre, and what they say."""
+        with self.conn() as c:
+            return [(_row_to_track(r), r["genre"]) for r in c.execute(f"SELECT *, 0 AS book FROM local_tracks WHERE genre != '' AND NOT {books.IS_BOOK}")]
 
     def upsert_local(self, rows: list[dict]) -> None:
         if not rows:
             return
         with self.conn() as c:
             c.executemany(
-                """INSERT INTO local_tracks (id, path, mtime, title, artists, album, duration, has_cover)
-                   VALUES (:id, :path, :mtime, :title, :artists, :album, :duration, :has_cover)
+                """INSERT INTO local_tracks (id, path, mtime, title, artists, album, duration, has_cover, genre)
+                   VALUES (:id, :path, :mtime, :title, :artists, :album, :duration, :has_cover, :genre)
                    ON CONFLICT(path) DO UPDATE SET
                      mtime=excluded.mtime, title=excluded.title, artists=excluded.artists,
-                     album=excluded.album, duration=excluded.duration, has_cover=excluded.has_cover""",
-                [{**r, "artists": json.dumps(r["artists"])} for r in rows],
+                     album=excluded.album, duration=excluded.duration, has_cover=excluded.has_cover, genre=excluded.genre""",
+                [{"genre": None, **r, "artists": json.dumps(r["artists"])} for r in rows],
             )
 
     def delete_local_paths(self, paths: list[str]) -> None:

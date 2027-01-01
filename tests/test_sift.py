@@ -180,6 +180,15 @@ def test_the_spreadsheet_has_no_formulas(client):
     assert "'=HYPERLINK(1)" in r.text and "attachment" in r.headers["content-disposition"]
 
 
+def test_files_you_never_played_are_in_it_too(client):
+    assert "First Light" in client.get("/api/library/spreadsheet").text
+    r = client.post("/api/smart/look", json={"name": "x", "rules": {"rules": [["source", "is", "local"], ["plays", "under", 1]]}}).json()
+    assert {t["title"] for t in r["tracks"]} == {"First Light", "Second Wind"}
+    t = next(t for t in client.app.state.db.local_tracks() if t.title == "First Light")
+    client.app.state.db.save_lyrics(t.id, source="lrclib", synced=None, plain="nobody knows the morning like I do")
+    assert [x["title"] for x in client.app.state.words.search("the morning like I do")] == ["First Light"]
+
+
 @pytest.mark.parametrize("minutes", [12, 45, 90])
 def test_songs_that_end_when_the_time_is_up(minutes):
     random.seed(4)

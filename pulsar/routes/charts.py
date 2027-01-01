@@ -99,14 +99,14 @@ async def versus(request: Request, a: int = 0, b: int = 0):
 @router.get("/river")
 async def river(request: Request):
     st = _st(request)
-    artists, fixes = st.facts.genres(), st.fixes.all()
+    artists, fixes, own = st.facts.genres(), st.fixes.all(), await asyncio.to_thread(shape.own_genres, st.db)
     if st.past.get("artist_genres") is None or len(artists) < len(st.facts.artists()) * .8:
         st.facts.start("genres")
-    genre = {k: shape.genre_of(t, artists, fixes) for k, t in st.past.songs().items()}
+    genre = {k: shape.genre_of(t, artists, fixes, own) for k, t in st.past.songs().items()}
     plays = st.past.plays()
     for p in plays:  # songs only known from another app: by their artist
         if p.key not in genre:
-            genre[p.key] = shape.genre_of({"artists": [p.artist]}, artists, fixes)
+            genre[p.key] = shape.genre_of({"title": p.title, "artists": [p.artist]}, artists, fixes, own)
     return {**await asyncio.to_thread(charts.river, plays, genre), "status": st.facts.status(), "plays": len(plays)}
 
 

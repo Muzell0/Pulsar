@@ -8,6 +8,7 @@ import uuid
 from collections import Counter, defaultdict
 
 from .db import _fold, song_key
+from .keep import picture_kind
 from .models import Track
 
 
@@ -223,18 +224,61 @@ class Fixes:
         return before
 
 
-def write_file(path: str, d: dict) -> None:
-    """The same details, inside your own file."""
+def write_file(path: str, d: dict, cover: bytes | None = None) -> list[str]:
+    """The same details, inside your own file. Returns which ones are in it now."""
     from mutagen import File
     f = File(path, easy=True)
     if f is None:
         raise ValueError("Pulsar can't write details into that kind of file")
     if f.tags is None:
         f.add_tags()
+    wrote = []
     for key, v in (("title", d.get("title")), ("artist", d.get("artists")), ("album", d.get("album")), ("date", d.get("year") and str(d["year"])), ("genre", d.get("genre"))):
         if v:
             f[key] = v
+            wrote.append({"date": "year"}.get(key, key))
     f.save()
+    if cover and _write_cover(path, cover):
+        wrote.append("cover")
+    return wrote
+
+
+def _write_cover(path: str, data: bytes) -> bool:
+    """The picture, where players look for it. Only JPG and PNG: the others don't show up everywhere."""
+    from mutagen.flac import FLAC, Picture
+    from mutagen.id3 import APIC, ID3
+    from mutagen.mp4 import MP4, MP4Cover
+    kind, ext = picture_kind(data), path.rsplit(".", 1)[-1].lower()
+    if kind in ("webp", "gif"):
+        try:
+            import io
+
+            from PIL import Image
+            out = io.BytesIO()
+            Image.open(io.BytesIO(data)).convert("RGB").save(out, "JPEG", quality=92)
+            data, kind = out.getvalue(), "jpg"
+        except Exception:
+            return False
+    if not kind or ext not in ("mp3", "flac", "m4a", "m4b"):
+        return False
+    mime = "image/png" if kind == "png" else "image/jpeg"
+    if ext == "mp3":
+        tags = ID3(path)
+        tags.delall("APIC")
+        tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
+        tags.save(path)
+    elif ext == "flac":
+        f = FLAC(path)
+        f.clear_pictures()
+        pic = Picture()
+        pic.data, pic.mime, pic.type = data, mime, 3
+        f.add_picture(pic)
+        f.save()
+    else:
+        f = MP4(path)
+        f["covr"] = [MP4Cover(data, MP4Cover.FORMAT_PNG if kind == "png" else MP4Cover.FORMAT_JPEG)]
+        f.save()
+    return True
 
 
 # ---- genres ----
@@ -253,6 +297,9 @@ FAMILIES = [
 _FAMILIES = [(name, re.compile(rx, re.I)) for name, rx in FAMILIES]
 
 
+NO_GENRE = {"other", "unknown", "none", "misc", "miscellaneous", "genre", "music", "unclassifiable"}
+
+
 def family(tag: str) -> str | None:
     return next((name for name, rx in _FAMILIES if rx.search(tag)), None)
 
@@ -268,19 +315,32 @@ def genres_from(tags: list[dict]) -> list[str]:
     return [g for g, n in top if n * 3 >= top[0][1]]
 
 
-def genre_of(track: dict, artists: dict[str, list[str]], fixes: dict) -> list[str]:
+def own_genres(db) -> dict[str, list[str]]:
+    """{song: its genres}, from the tags in your own files. They count for every copy of that song."""
+    out = {}
+    for t, words in db.local_genres():
+        names = [w for x in re.split(r"[;,\0]|\s/\s", words) if (w := x.strip()) and w.casefold() not in NO_GENRE]
+        if got := list(dict.fromkeys(family(w) or w[:60] for w in names))[:3]:
+            out[song_key(t)] = got
+    return out
+
+
+def genre_of(track: dict, artists: dict[str, list[str]], fixes: dict, own: dict[str, list[str]] | None = None) -> list[str]:
+    """What you typed, else what your own file says, else what its artist plays (MusicBrainz)."""
     if g := (fixes.get(track.get("id")) or {}).get("genre"):
         return [g]
+    if own and (got := own.get(song_key(track))):
+        return got
     for a in (track.get("artists") or [])[:2]:
         if got := artists.get(_fold(a)):
             return got
     return []
 
 
-def by_genre(songs: list[dict], artists: dict, fixes: dict, plays: Counter) -> dict[str, list[dict]]:
+def by_genre(songs: list[dict], artists: dict, fixes: dict, plays: Counter, own: dict | None = None) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = defaultdict(list)
     for t in songs:
-        for g in genre_of(t, artists, fixes)[:2]:
+        for g in genre_of(t, artists, fixes, own)[:2]:
             out[g].append(t)
     for g in out:
         out[g].sort(key=lambda t: -plays[song_key(t)])
@@ -288,17 +348,17 @@ def by_genre(songs: list[dict], artists: dict, fixes: dict, plays: Counter) -> d
 
 
 # ---- which playlist a song belongs in ----
-def fits(track: dict, lists: list[dict], sounds: dict, artists: dict, fixes: dict, count: int = 3) -> list[dict]:
+def fits(track: dict, lists: list[dict], sounds: dict, artists: dict, fixes: dict, count: int = 3, own: dict | None = None) -> list[dict]:
     """The playlists this song is most at home in. lists: [{"id", "name", "tracks": [dict]}]"""
     lead = {_fold(a) for a in track.get("artists") or []}
-    mine, heard, out = set(genre_of(track, artists, fixes)), sounds.get(track["id"]), []
+    mine, heard, out = set(genre_of(track, artists, fixes, own)), sounds.get(track["id"]), []
     for p in lists:
         n = len(p["tracks"])
         if n < 4 or any(t["id"] == track["id"] or song_key(t) == song_key(track) for t in p["tracks"]):
             continue
         by = sum(1 for t in p["tracks"] if lead & {_fold(a) for a in t.get("artists") or []})
         score = 2.2 * min(1, by / n * 5) + (0.4 if by else 0)
-        same = Counter(g for t in p["tracks"] for g in genre_of(t, artists, fixes))
+        same = Counter(g for t in p["tracks"] for g in genre_of(t, artists, fixes, own))
         if mine and same:
             score += 1.4 * max(same[g] for g in mine) / n
         near = [s for t in p["tracks"] if (s := sounds.get(t["id"]))]

@@ -2,7 +2,7 @@
 // Discord, Siri, the alarm's snooze buttons, the mini player and the focus timer's menu.
 
 import { api, post, getToken } from "./api.js";
-import { $, $$, esc, toast, notice, attempt, confirmBox, openDialog, copyText } from "./ui.js";
+import { $, $$, esc, toast, notice, attempt, confirmBox, openDialog, copyText, topSpot } from "./ui.js";
 import * as store from "./store.js";
 import * as safe from "./safe.js";
 
@@ -22,7 +22,7 @@ function drawHealth(h) {
   if (!b) {
     b = Object.assign(document.createElement("button"), { id: "btn-health", className: "health-btn" });
     b.addEventListener("click", showHealth);
-    $(".top-right").prepend(b);
+    topSpot().prepend(b);
   }
   b.dataset.light = h.light;
   const what = h.fix === "backup" ? "Backups" : "YouTube";

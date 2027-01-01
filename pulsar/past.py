@@ -87,14 +87,16 @@ def _takeout_json(rows: list) -> list[tuple]:
     return out
 
 
-_CELL = re.compile(r'Watched(?:&nbsp;|\xa0|\s)<a href="https://music\.youtube\.com/watch\?v=([\w-]{11})[^"]*">(.*?)</a><br>'
-                   r'<a href="[^"]*">(.*?)</a><br>(.*?)<', re.S)
-_DATES = ("%b %d, %Y, %I:%M:%S %p", "%d %b %Y, %H:%M:%S", "%b %d, %Y, %H:%M:%S", "%d %B %Y, %H:%M:%S")
+# "Watched" is in your own language, before or after the song
+_CELL = re.compile(r'<a href="https://music\.youtube\.com/watch\?v=([\w-]{11})[^"]*">([^<]*)</a>[^<]*<br>'
+                   r'<a href="[^"]*">([^<]*)</a><br>([^<]*)<')
+_DATES = ("%b %d, %Y, %I:%M:%S %p", "%d %b %Y, %H:%M:%S", "%b %d, %Y, %H:%M:%S", "%d %B %Y, %H:%M:%S", "%d.%m.%Y, %H:%M:%S", "%d/%m/%Y, %H:%M:%S", "%Y/%m/%d %H:%M:%S")
 
 
-def _takeout_html(text: str) -> list[tuple]:
+def _takeout_html(text: str) -> tuple[list[tuple], bool]:
+    """The plays, and whether there were songs with a day Pulsar can't read (a month in another language)."""
     from html import unescape
-    out = []
+    out, odd = [], False
     for vid, title, artist, day in _CELL.findall(text):
         day = re.sub(r"[\u202f\xa0\s]+", " ", unescape(day)).strip()
         day = re.sub(r"\s+(?:[A-Z]{2,5}|GMT[+-][\d:]+)$", "", day).replace("Sept ", "Sep ")
@@ -105,9 +107,10 @@ def _takeout_html(text: str) -> list[tuple]:
                 break
             except ValueError:
                 continue
+        odd |= at is None
         if x := _row("youtube", at, unescape(title), unescape(artist), yt=vid):
             out.append(x)
-    return out
+    return out, odd
 
 
 def _lastfm_csv(text: str) -> list[tuple]:
@@ -135,6 +138,7 @@ def _lastfm_csv(text: str) -> list[tuple]:
 def read_files(files: dict[str, bytes]) -> dict[str, list[tuple]]:
     """{app: plays} from a history export: the zip as it came, or the files in it."""
     out: dict[str, list[tuple]] = defaultdict(list)
+    odd = []
 
     def one(name: str, data: bytes) -> None:
         low = name.lower()
@@ -147,7 +151,9 @@ def read_files(files: dict[str, bytes]) -> dict[str, list[tuple]]:
                 elif rows and "header" in rows[0]:
                     out["youtube"] += _takeout_json(rows)
             elif low.endswith((".html", ".htm")):
-                out["youtube"] += _takeout_html(data.decode("utf-8", "replace"))
+                rows, strange = _takeout_html(data.decode("utf-8", "replace"))
+                out["youtube"] += rows
+                odd.append(strange)
             elif low.endswith(".csv"):
                 out["lastfm"] += _lastfm_csv(data.decode("utf-8-sig", "replace"))
         except (ValueError, KeyError, TypeError, AttributeError) as e:
@@ -166,6 +172,8 @@ def read_files(files: dict[str, bytes]) -> dict[str, list[tuple]]:
         else:
             one(name, data)
     found = {app: rows for app, rows in out.items() if rows}
+    if not found and any(odd):
+        raise PastError("That file has its days written in a language Pulsar can't read. Ask Google Takeout for your history once more, and pick JSON instead of HTML as its format.")
     if not found:
         raise PastError("No listening history in there. Pick Spotify's extended streaming history, Google Takeout's YouTube history, or a Last.fm CSV.")
     return found

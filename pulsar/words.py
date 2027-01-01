@@ -28,13 +28,15 @@ class Words:
         self.stopped = ""                     # why getting them ended early
 
     def songs(self) -> dict[str, dict]:
-        """{id: song}: everything you liked, put in a playlist or played."""
+        """{id: song}: everything you liked, put in a playlist or played, and your own files."""
         out: dict[str, dict] = {}
         with self.db().conn() as c:
             for table in ("history", "playlist_items", "likes"):
                 for r in c.execute(f"SELECT track FROM {table}"):
                     t = json.loads(r["track"])
                     out[t["id"]] = t
+        for t in self.db().local_tracks(limit=-1):  # last, so the songs you know come first when words are looked up
+            out.setdefault(t.id, t.model_dump())
         return out
 
     def _have(self) -> dict[str, dict]:
