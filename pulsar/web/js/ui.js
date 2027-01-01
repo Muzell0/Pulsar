@@ -31,12 +31,13 @@ const SIZES = [
   [/^(https:\/\/i\d?\.sndcdn\.com\/.+-)t500x500(\.\w+.*)$/, (m) => [["large", 100], ["t300x300", 300], ["t500x500", 500]].map(([s, n]) => [m[1] + s + m[2], n])],
   [/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:b273|1e02|4851)(\w+)$/, (m) => [["4851", 64], ["1e02", 300], ["b273", 640]].map(([s, n]) => [m[1] + s + m[2], n])],
   [/^(https:\/\/i\.ytimg\.com\/vi\/[\w-]+\/)hqdefault\.jpg$/, (m) => [["mqdefault", 320], ["hqdefault", 480]].map(([s, n]) => [`${m[1]}${s}.jpg`, n])],
+  [/^(\/api\/cover\/[^?]+)$/, (m) => [120, 300, 600].map((n) => [`${m[1]}?s=${n}`, n])],  // your own files (covers.py)
 ];
 export const sizesOf = (url) => { for (const [re, all] of SIZES) { const m = re.exec(url ?? ""); if (m) return all(m); } return null; };
 /** The address of a cover for an <img loading="lazy">, in every size there is. */
 export function pic(url) {
   const all = sizesOf(url);
-  return `src="${esc(art(url))}"${all ? ` srcset="${all.map(([u, n]) => `${esc(u)} ${n}w`).join(", ")}" sizes="auto, 200px"` : ""}`;
+  return `src="${esc(art(url))}"${all ? ` srcset="${all.map(([u, n]) => `${esc(art(u))} ${n}w`).join(", ")}" sizes="auto, 200px"` : ""}`;
 }
 
 export const skeletonHTML = (rows = 7) => `<div class="skeleton" role="status" aria-busy="true" aria-label="Loading">${"<i></i>".repeat(rows)}</div>`;
@@ -304,15 +305,17 @@ export function addedDate(ts) {
 /** Five stars, half of one filled when it's 3.5. */
 export const starsHTML = (n) => `<span class="stars" style="--n:${n}" role="img" aria-label="${n} of 5 stars">★★★★★</span>`;
 
+/** The little mark before the artist: where the song is from, or that it's downloaded. */
+export const srcHTML = (t, saved) => (saved
+  ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`
+  : `<svg class="src" aria-label="${esc(t.source)}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`);
+
 export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, notes = false, draggable = false, added = false, addedBy = null } = {}) {
   // addedBy: null to hide the column, else a function turning a Spotify user id into a name
   const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
   const rows = tracks.map((t, i) => {
     const thumb = t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
-    const isSaved = saved?.has(t.id) || t.downloaded;
-    const src = isSaved
-      ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`
-      : `<svg class="src" aria-label="${esc(t.source)}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`;
+    const src = srcHTML(t, saved?.has(t.id) || t.downloaded);
     const artistLine = t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}" data-stop>${esc(artists(t))}</a>` : esc(artists(t));
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
     return `<div class="row${t.id === currentId ? " is-current" : ""}${t.blocked ? " is-blocked" : ""}"${t.blocked ? ` title="${esc(t.blocked)}"` : ""} data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">

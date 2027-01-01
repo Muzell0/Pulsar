@@ -1,7 +1,11 @@
 """How much work Pulsar asks of the computer: what stops in a game, behind other windows, and when it's closed."""
+import io
 import re
 from pathlib import Path
 
+import pytest
+
+from pulsar import covers
 from tests.test_out import node
 
 WEB = Path(__file__).parents[1] / "pulsar" / "web"
@@ -112,3 +116,81 @@ def test_a_new_songs_color_is_set_on_the_page_once():
     m.songColor(app, "hsl(200 50% 50%)", null); pass(1000);
     console.log(JSON.stringify({{ app: app.set, steps: np.set.length, last: np.set.at(-1) }}));""")
     assert out["app"] == ["hsl(200 50% 50%)"] and out["steps"] > 10 and out["last"] is None
+
+
+def test_a_list_isnt_drawn_again_for_every_song_that_downloads():
+    """Only the mark in front of the artist changes, and it goes when the download does."""
+    views = (JS / "views.js").read_text("utf-8")
+    cls = re.search(r"^class TrackList \{.*?^\}", views, re.S | re.M)[0]
+    out = run(f"""
+    const {{ srcHTML }} = await import({(JS / 'ui.js').as_uri()!r});
+    const store = {{ liked: new Set(["a"]), saved: new Set(["b"]) }}, $$ = (s, el) => el.rows, $ = (s, row) => s === ".src" ? row.src : row.like;
+    {cls}
+    const row = (i) => ({{ dataset: {{ i }}, src: {{ outerHTML: "" }}, like: {{ sets: 0, v: i ? "false" : "true", getAttribute() {{ return this.v; }}, setAttribute(k, v) {{ this.sets++; this.v = v; }} }} }});
+    const tracks = ["a", "b", "c"].map((id) => ({{ id, source: "youtube" }})), list = Object.create(TrackList.prototype), rows = tracks.map((_, i) => row(i));
+    let drawn = 0;
+    Object.assign(list, {{ tracks, all: tracks, el: {{ rows }}, had: new Set(["b"]), render() {{ drawn++; }} }});
+    store.saved.add("a"); list.refresh(); const landed = rows.map((r) => r.src.outerHTML.includes("dl"));
+    store.saved.delete("b"); list.refresh(); const gone = rows[1].src.outerHTML;
+    rows.forEach((r) => {{ r.src.outerHTML = ""; }}); list.refresh();
+    console.log(JSON.stringify({{ drawn, landed, gone, again: rows.map((r) => r.src.outerHTML).join(""), hearts: rows.map((r) => r.like.sets), flag: tracks[1].downloaded }}));""")
+    assert out["drawn"] == 0 and out["landed"] == [True, False, False] and "i-yt" in out["gone"]
+    assert out["again"] == "" and out["hearts"] == [0, 0, 0] and out["flag"] is False
+
+
+def test_rows_out_of_sight_cost_nothing():
+    css = (WEB / "styles.css").read_text("utf-8")
+    rule = re.search(r"^\.tracks > \.row(:not\([^)]*\)) \{([^}]*)\}", css, re.M)
+    assert "content-visibility: auto" in rule[2] and "contain-intrinsic-size: auto" in rule[2]
+    assert all(x in rule[1] for x in (":hover", ":focus-within", ".is-current", ".swiping")), "a heart's sparks fly out of their row"
+
+
+def picture(wide=1200, color=(200, 40, 40)):
+    Image = pytest.importorskip("PIL.Image")
+    out = io.BytesIO()
+    Image.new("RGB", (wide, wide), color).save(out, "JPEG")
+    return out.getvalue()
+
+
+def wide(data):
+    from PIL import Image
+    return Image.open(io.BytesIO(data)).width
+
+
+def test_your_own_covers_are_sent_as_small_as_theyre_shown(client, tmp_path, monkeypatch):
+    app = client.app
+    folder = tmp_path / "Album"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(big := picture())
+    for n in "ab":
+        (folder / f"{n}.mp3").write_bytes(b"x")
+        app.state.db.upsert_local([{"id": f"local:{n}", "path": str(folder / f"{n}.mp3"), "mtime": 1, "title": n, "artists": [], "album": "A", "duration": 1, "has_cover": 1}])
+    r = client.get("/api/cover/local:a?s=120")
+    assert r.status_code == 200 and wide(r.content) == 120 and len(r.content) < len(big) / 3 and r.headers["cache-control"]
+    assert wide(client.get("/api/cover/local:a?s=600").content) == 600
+    assert client.get("/api/cover/local:a").content == big and client.get("/api/cover/local:a?s=77").content == big
+    kept = app.state.covers.folder
+    client.get("/api/cover/local:b?s=120")
+    assert len(list(kept.iterdir())) == 2, "one picture for the whole album"
+    monkeypatch.setattr(covers.local, "find_cover", lambda p: pytest.fail("the song was opened again for a picture that's there"))
+    assert wide(client.get("/api/cover/local:b?s=120").content) == 120
+
+
+def test_small_covers_dont_pile_up_and_odd_ones_go_out_as_they_are(tmp_path, monkeypatch):
+    c = covers.Covers(tmp_path / "small", most=20_000)
+    for n in range(40):
+        (d := tmp_path / str(n)).mkdir()
+        (d / "cover.jpg").write_bytes(picture(400, (n * 6, 90, 200 - n * 3)))
+        (d / "x.mp3").write_bytes(b"x")
+        assert wide(c.small(d / "x.mp3", 300)[0]) == 300
+    assert sum(f.stat().st_size for f in c.folder.iterdir()) <= 20_000
+    song = tmp_path / "0" / "x.mp3"
+    assert wide(c.small(song, 600)[0]) == 400, "never made bigger"
+    (tmp_path / "1" / "cover.jpg").write_bytes(b"not a picture")
+    assert covers.Covers(tmp_path / "other").small(tmp_path / "1" / "x.mp3", 120)[0] == b"not a picture"
+    assert c.small(tmp_path / "gone.mp3", 120) is None
+
+
+def test_the_page_asks_for_the_small_ones():
+    out = node(f"""const ui = await import({(JS / 'ui.js').as_uri()!r}); console.log(JSON.stringify(ui.pic("/api/cover/local:a")));""")
+    assert "/api/cover/local:a?s=120" in out and "120w" in out and "600w" in out

@@ -401,6 +401,9 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .tracks.cols-added-by .t-head, .tracks.cols-added-by .row { grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) 96px 112px 36px 52px 36px; }
 .r-added, .r-by { color: var(--haze); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row { border-radius: calc(4px * var(--round)); cursor: pointer; transition: background .12s; }
+/* rows out of sight aren't laid out or painted: a list of 5,000 songs opens like one of 50. Off where something sticks out of
+   its row (a heart's sparks), and while one is swiped or picked up. */
+.tracks > .row:not(:hover, :focus-within, .is-current, .swiping, .swipe-back, .drop-before) { content-visibility: auto; contain-intrinsic-size: auto var(--row-h, 56px); }
 .row:hover, .row:focus-within { background: color-mix(in srgb, var(--star) 10%, transparent); }
 .row.is-current .r-title { color: var(--beam); }
 .row.drop-before { box-shadow: inset 0 2px 0 var(--beam); }

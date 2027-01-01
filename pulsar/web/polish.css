@@ -171,6 +171,7 @@ dialog:not([open])::backdrop { opacity: 0; }
 :root[data-covers="rounded"] .app :is(.card, .hero) .cover:not(.round) { border-radius: 9%; }
 :root[data-covers="round"] .app :is(.cover, .thumb, .bar-open img) { border-radius: 50%; }
 
+:root[data-density="compact"] { --row-h: 42px; } :root[data-density="roomy"] { --row-h: 70px; }
 :root[data-density="compact"] .app .row { padding-top: 2px; padding-bottom: 2px; }
 :root[data-density="compact"] .app .row .thumb { width: 34px; height: 34px; }
 :root[data-density="compact"] .app .row .r-title { font-size: 14px; }

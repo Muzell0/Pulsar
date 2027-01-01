@@ -4,7 +4,7 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
+  coverHTML, trackRowsHTML, srcHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
   pic,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
@@ -191,6 +191,7 @@ class TrackList {
   }
 
   render() {
+    this.had = new Set(this.tracks.filter((t) => store.saved.has(t.id)).map((t) => t.id));  // downloaded, as drawn
     if (!this.tracks.length) {
       this.el.innerHTML = this.all.length
         ? `<p class="empty">No songs here match that. Try fewer words.</p>`
@@ -207,14 +208,20 @@ class TrackList {
     if (select.active(this)) select.mark(this);
   }
 
+  /** Hearts and download marks, in place: a playlist that's downloading calls this for every song that lands. */
   refresh() {
+    const has = new Set();
     $$(".row", this.el).forEach((row) => {
       const t = this.tracks[Number(row.dataset.i)];
       if (!t) return;
-      $(".like", row).setAttribute("aria-pressed", String(store.liked.has(t.id)));
-      const src = $(".src", row);
-      if (store.saved.has(t.id) && !src.classList.contains("dl")) this.render();
+      const like = $(".like", row), liked = String(store.liked.has(t.id)), saved = store.saved.has(t.id);
+      if (like.getAttribute("aria-pressed") !== liked) like.setAttribute("aria-pressed", liked);
+      if (saved) has.add(t.id);
+      if (saved === this.had.has(t.id)) return;
+      t.downloaded = saved;
+      $(".src", row).outerHTML = srcHTML(t, saved);
     });
+    this.had = has;
   }
 
   playAt(i) { this.opts.onPlay?.(); ctx.play(this.tracks, i); }

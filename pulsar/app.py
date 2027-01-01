@@ -20,6 +20,7 @@ from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
 from .cache import Downloads
+from .covers import Covers
 from .calls import Calls
 from .countdown import Countdown
 from .day import Day
@@ -283,6 +284,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
     app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
     app.state.places = Places(lambda: app.state.db, app.state.past)
+    app.state.covers = Covers(settings.data_dir / "covers-small")
     app.state.gigs = Gigs(lambda: app.state.db, settings.data_dir / "gigs")
     app.state.spelling = Spelling(settings.data_dir)
     app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)

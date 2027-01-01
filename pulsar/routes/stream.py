@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import pc, webfetch
+from .. import covers, pc, webfetch
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
 from ..models import Track, source_of
@@ -294,13 +294,14 @@ def _clamp_range(header: str | None) -> str | None:
 
 
 @router.get("/api/cover/{track_id}")
-async def cover(track_id: str, request: Request):
+async def cover(track_id: str, request: Request, s: int = 0):
+    """The picture of one of your own files. s: 120, 300 or 600, for one no wider than that."""
     from pathlib import Path
 
     path = request.app.state.db.local_path(track_id)
     if not path:
         raise HTTPException(404)
-    art = local.find_cover(Path(path))
+    art = await request.app.state.covers.get(Path(path), s) if s in covers.SIZES else await asyncio.to_thread(local.find_cover, Path(path))
     if not art:
         raise HTTPException(404)
     data, mime = art
