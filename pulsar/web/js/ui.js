@@ -58,8 +58,10 @@ export function totalTime(tracks) {
 
 // ---------- toast ----------
 // toast("Saved"), or with a button: toast("Removed from the queue", { action: "Undo", run }).
-let toastTimer;
-export function toast(msg, { action, run, actions = action && run ? [[action, run]] : [] } = {}) {
+// seen: it may come while you look at something else, so its time only starts once Pulsar is in front.
+// stale: () => true when it makes no sense anymore by then.
+let toastTimer, unseen;
+export function toast(msg, { action, run, actions = action && run ? [[action, run]] : [], seen, stale } = {}) {
   const el = $("#toast");
   el.textContent = msg;
   for (const [words, go] of actions) {
@@ -71,7 +73,12 @@ export function toast(msg, { action, run, actions = action && run ? [[action, ru
   }
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), Math.max(actions.length ? 6500 : 3400, 1500 + 65 * String(msg).length));  // time to read it, and to reach Undo
+  if (unseen) removeEventListener("focus", unseen);
+  unseen = null;
+  const count = () => { toastTimer = setTimeout(() => (el.hidden = true), Math.max(actions.length ? 6500 : 3400, 1500 + 65 * String(msg).length)); };  // time to read it, and to reach Undo
+  if (!seen || document.hasFocus()) return count();
+  unseen = () => { unseen = null; stale?.() ? (el.hidden = true) : count(); };
+  addEventListener("focus", unseen, { once: true });
 }
 
 /** Something went wrong and there's something to read or do: stays until you close it, apart from the

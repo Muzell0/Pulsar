@@ -2,8 +2,10 @@
 songs, and they go where you asked."""
 from __future__ import annotations
 
+import html
 import re
 
+from . import webfetch
 from .importers import fetch_spotify_embed, match, parse_spotify_url
 from .models import Track
 from .sources.youtube import parse_youtube_url
@@ -18,6 +20,30 @@ NOISE = re.compile(r"\s*[\[(](?:official|lyrics?|music|audio|video|visuali[sz]er
 
 class CantSend(Exception):
     pass
+
+
+async def title_of(http, url: str) -> str:
+    """What a page calls itself, for a link that came without its title."""
+    try:
+        r = await webfetch.get(http, url, {"Accept": "text/html", "User-Agent": "Mozilla/5.0 (compatible; Pulsar)"})
+    except Exception:
+        return ""
+    page = b""
+    try:
+        async for part in r.aiter_bytes():
+            page += part
+            if len(page) > 400_000 or b"</head>" in page:
+                break
+    except Exception:
+        pass
+    finally:
+        await r.aclose()
+    text = page.decode("utf-8", "replace")
+    for tag in re.findall(r"<meta\b[^>]*>", text, re.I):
+        if re.search(r"(?:property|name)\s*=\s*[\"']og:title[\"']", tag, re.I) and (m := re.search(r"content\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", tag, re.I)):
+            return html.unescape(m[1] or m[2] or "").strip()
+    m = re.search(r"<title[^>]*>([^<]*)", text, re.I)
+    return html.unescape(m[1]).strip() if m else ""
 
 
 def name_from(title: str) -> str:
@@ -58,6 +84,8 @@ async def songs(st, url: str = "", title: str = "", artist: str = "") -> tuple[s
         name, got = await st.soundcloud.from_url(link)
         if got:
             return name or got[0].title, got
+    if link and not LINK.sub("", title).strip() and not artist:
+        title = await title_of(st.http, link)
     ask = f"{artist} {title}".strip() if artist else name_from(LINK.sub("", title))
     if len(ask) < 2:
         raise CantSend("There's no song on that page that Pulsar can find")

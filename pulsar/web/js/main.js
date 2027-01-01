@@ -586,7 +586,7 @@ command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", (
   ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
 flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
-watch.init({ play, openLink: views.openLink });
+watch.init({ openLink: views.openLink, playing: () => !!state?.playing });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.39 : 1)); } });
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
 ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
@@ -1034,9 +1034,10 @@ function onEvent(msg) {
     day.onEvent(msg);
   } else if (msg.type === "countdown") {
     calm.onCountdown(msg);
+  } else if (msg.type === "call") {
+    speakers.onCall(msg);
   } else if (["health", "alarm", "focus"].includes(msg.type)) {
     pc.onEvent(msg);
-    if (msg.type === "call") speakers.onCall(msg);
     if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);

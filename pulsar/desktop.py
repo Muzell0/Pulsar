@@ -397,6 +397,8 @@ def main() -> None:
         app.state.quit = leave
         _mind_the_engine(window, app.state.trace, settings.data_dir, quitting, controls, restart=lambda: leave(restart=True))
     tray = _start_tray(window, local, settings.data_dir, leave)
+    if app is not None:
+        desk.tray = tray
     _start_taskbar(window, local, quitting, settings.data_dir, app)
     _mac_manners(window, shutting_down)
 
@@ -436,6 +438,7 @@ class Desk:
         self.data_dir = settings.data_dir
         self.hotkeys = Hotkeys(self.press)
         self.small: dict[str, object] = {}  # the open little windows, by name
+        self.tray = None  # the icon by the clock, when there is one
         self._listed = None
         self._started = False
 
@@ -476,6 +479,19 @@ class Desk:
                 frame.within(self.window.evaluate_js, f"location.hash = '#/{page}'")
             except TimeoutError as e:
                 log.warning("Couldn't open %s: %s", page, e)
+
+    def offer(self, title: str, text: str, do: str) -> None:
+        """A notification by the clock. Clicking it does `do`: "resume" the music, or "show" the window."""
+        if not self.tray:
+            return
+        self.tray.on_offer = self.show if do == "show" else lambda: call("POST", f"{self.local}/api/player/{do}", timeout=5)
+
+        def go():
+            try:
+                self.tray.notify(text[:200], title[:60])
+            except Exception as e:  # not every desktop shows them
+                log.debug("No notification: %s", e)
+        threading.Thread(target=go, name="pulsar-notice", daemon=True).start()
 
     def press(self, action: str) -> None:
         """A hotkey."""
@@ -806,6 +822,25 @@ def _has_tray() -> bool:
         return False
 
 
+def _hear_clicks(icon) -> None:
+    """pystray can show a notification, but doesn't say when it's clicked."""
+    icon.on_offer = None
+    if os.name != "nt":
+        return
+    try:
+        from pystray._util import win32
+        usual = icon._message_handlers[win32.WM_NOTIFY]
+
+        def heard(wparam, lparam):
+            if lparam == 0x405 and icon.on_offer:  # NIN_BALLOONUSERCLICK
+                do, icon.on_offer = icon.on_offer, None
+                threading.Thread(target=do, name="pulsar-offer", daemon=True).start()
+            return usual(wparam, lparam)
+        icon._message_handlers[win32.WM_NOTIFY] = heard
+    except Exception as e:
+        log.info("Notifications can't be clicked: %s", e)
+
+
 def _start_tray(window, local: str, data_dir: Path | None, leave):
     try:
         import pystray
@@ -862,6 +897,7 @@ def _start_tray(window, local: str, data_dir: Path | None, leave):
         pystray.MenuItem("Quit Pulsar", lambda *_: leave()),
     )
     icon = pystray.Icon("Pulsar", Image.open(_asset("icons", "tray.png")), f"Pulsar {__version__}", menu)
+    _hear_clicks(icon)
     try:
         icon.run_detached()
     except Exception as e:

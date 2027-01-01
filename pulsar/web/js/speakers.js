@@ -78,7 +78,7 @@ export function onCall(m) {
     toast(m.how === "pause" ? `Paused for ${m.app}` : `Quieter for ${m.app}`);
     if (m.how === "pause") { paused = s.current?.id; post("/api/player/pause").catch(() => {}); }
   } else if (!m.app && paused) {
-    if (s && !s.playing && s.current?.id === paused) post("/api/player/play").catch(() => {});  // still where the call left it
+    if (s && !s.playing && s.current?.id === paused) post("/api/player/resume").catch(() => {});  // still where the call left it
     paused = null;
   }
 }

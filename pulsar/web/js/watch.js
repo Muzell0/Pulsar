@@ -15,20 +15,31 @@ function gaming(on) {
 export function onEvent(msg) {
   if (!here()) return;  // these are about the PC, not a phone that's also open
   if (msg.type === "gaming") gaming(msg.on);
-  if (msg.type === "back") toast("Welcome back", { action: `Keep playing ${msg.title}`, run: () => post("/api/player/play").catch(() => {}) });
+  if (msg.type === "back") toast("Welcome back", { action: `Keep playing ${msg.title}`, run: () => attempt(() => post("/api/player/resume")), seen: true, stale: () => ctx.playing() });
   if (msg.type === "copied") offer(msg.url);
 }
 const APPS = [["spotify", "Spotify"], ["youtu", "YouTube"], ["soundcloud", "SoundCloud"], ["apple", "Apple Music"], ["tidal", "TIDAL"], ["bandcamp", "Bandcamp"]];
 function offer(url) {
-  const app = APPS.find(([k]) => url.includes(k))?.[1] ?? "music", list = /\/(playlist|sets|album)[/?]/.test(url);
-  toast(`You copied a ${app} link`, { action: list ? "Open it in Pulsar" : "Play it", run: () => ctx.openLink(url, list) });
+  const app = APPS.find(([k]) => url.includes(k))?.[1] ?? "music";
+  toast(`You copied ${/^[aeiou]/i.test(app) ? "an" : "a"} ${app} link`, { actions: ways(url), seen: true });
+}
+/** What a copied link can do. A long Spotify list is looked up song by song, so that one is saved first and plays from there. */
+export function ways(url) {
+  const send = (way) => async () => {
+    toast("Opening link…");
+    const r = await attempt(() => post("/api/send", { url, do: way }));
+    if (r) toast(r.text);
+  };
+  const list = /\/(playlist|sets|album)[/?]/.test(url) && !/[?&]i=\d/.test(url), play = ["Play it", send("play")];
+  if (!list || /[?&]list=OLAK/.test(url)) return [play, ["Save it", send("like")]];
+  return [...(url.includes("spotify.com") ? [] : [play]), ["Save it", () => ctx.openLink(url, true)]];
 }
 
 // ---------- Settings ----------
 const PARTS = [
   ["games", "Lighter while I game", "Pulsar drops its glow, blur and moving backgrounds while another app fills the screen, so it never costs you frames. The music doesn't change."],
-  ["away", "Pause when I walk away", "Locking this PC or unplugging your headphones pauses the music. When you're back, Pulsar offers to keep going."],
-  ["copied", "Notice song links I copy", "Copy a Spotify, YouTube, Apple Music, SoundCloud, TIDAL or Bandcamp link and Pulsar offers to play it. It only looks for those links and forgets everything else you copy."],
+  ["away", "Pause when I walk away", "Locking this PC or unplugging your headphones pauses the music. When you're back, Pulsar offers to keep going. While its window isn't in front, that's a notification you can click."],
+  ["copied", "Notice song links I copy", "Copy a Spotify, YouTube, Apple Music, SoundCloud, TIDAL or Bandcamp link and Pulsar offers to play or save it. It only looks for those links and forgets everything else you copy."],
   ["paper", "Wallpaper that follows the music", "Your desktop takes the colors of the cover, softly blurred. Your own wallpaper comes back a minute after the music stops, and when Pulsar closes."],
 ];
 export const settingsHTML = () => `<section class="block" id="saver-block"><h2>Data saver</h2>
