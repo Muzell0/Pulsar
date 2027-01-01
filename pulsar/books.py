@@ -53,6 +53,19 @@ def read_chapters(text: str) -> list[dict]:
     return out if len(out) > 1 else []
 
 
+def add_marks(db, track_id: str, marks: list[tuple[float, str]], most: int = 100) -> int:
+    """A friend's flags next to yours: not where you have one already."""
+    with db.conn() as c:
+        have = [r["position"] for r in c.execute("SELECT position FROM bookmarks WHERE track_id = ?", (track_id,))]
+        new = []
+        for at, note in marks:
+            if len(have) < most and all(abs(at - x) > 2 for x in have):
+                have.append(at)
+                new.append((uuid.uuid4().hex[:12], track_id, at, note, time.time()))
+        c.executemany("INSERT INTO bookmarks (id, track_id, position, note, at) VALUES (?, ?, ?, ?, ?)", new)
+    return len(new)
+
+
 class Books:
     def __init__(self, db):
         self.db = db  # () -> the profile's Database

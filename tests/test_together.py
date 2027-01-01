@@ -255,3 +255,33 @@ def test_starting_needs_other_devices_on(client):
     assert r["on"] and r["rules"]["most"] == 3
     if r["url"]:
         assert r["url"].endswith(r["code"]) and client.get("/api/guests/code.svg").text.startswith("<?xml")
+
+
+def test_flags_in_long_mixes_come_along(tmp_path):
+    """Yours go with a mix you share, new ones follow, and nobody gets them twice."""
+    from pulsar.books import add_marks
+    net, a, b, c, pa, pb, pc, sid = shared(tmp_path)
+
+    def flags(x, t):
+        with x.db.conn() as con:
+            return [(r["position"], r["note"]) for r in con.execute("SELECT position, note FROM bookmarks WHERE track_id = ? ORDER BY position", (t.id,))]
+    mix, short = song("mix", "Sunrise set").model_copy(update={"duration": 5400}), song("one", "One")
+    add_marks(b.db, mix.id, [(600, "the drop"), (3000, "")])
+    add_marks(b.db, short.id, [(30, "not a mix")])
+    b.db.add_to_playlist(pb, [mix])
+    b.together.tick()
+    net.turn()
+    assert flags(a, mix) == flags(c, mix) == [(600, "the drop"), (3000, "")] and flags(a, short) == []
+    add_marks(c.db, mix.id, [(4000.5, "x" * 200)])
+    c.together.tick()
+    net.turn()
+    assert flags(a, mix)[-1] == flags(b, mix)[-1] == (4000.5, "x" * 60) and len(flags(c, mix)) == 3
+    n = net.relay.n
+    for x in (a, b, c):
+        x.together.tick()
+    net.turn()
+    assert net.relay.n == n  # it settles
+    ann = b._get(a.keys.public.hex())
+    for bad in ([[9999999, "after the end"]], [["nan", "x"]], "no", [[1]], [[-4, "x"]]):
+        b.together._pl_note(ann, {"id": sid, "ops": [{"i": mix.id, "at": 1, "m": bad}]})
+    assert len(flags(b, mix)) == 3

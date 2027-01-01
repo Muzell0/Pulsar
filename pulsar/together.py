@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
+from .books import add_marks
 from .circles import HEX32, b64, match, unb64
 
 BLEND_SENDS = 45         # songs each side sends
@@ -30,6 +31,8 @@ MAX_SONGS = 300          # in one shared playlist: ntfy.sh allows 250 notes a da
 MAX_SHARED = 20
 MAX_PEOPLE = 12
 NOTE_BYTES = 2300        # songs in one note
+LONG = 20 * 60           # mixes: songs this long bring their flags along
+MAX_FLAGS, FLAG_WORDS = 30, 60   # of one mix, in one go
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blends (
@@ -117,6 +120,7 @@ class Together:
     def __init__(self, friends):
         self.f = friends
         self.changed = lambda: None   # a playlist got new songs (the downloaded ones follow)
+        self._flagged: dict[tuple[str, str], set[float]] = {}   # (shared playlist, mix) -> where its flags were, last look
 
     @property
     def db(self):
@@ -424,6 +428,42 @@ class Together:
             if ops:
                 self._store(s["id"], ops, "")
                 self._pass_on(s, ops, "")
+            fresh = {o["i"] for o in ops if "s" in o}
+            self._pass_on(s, self._flags(s["id"], [t for t, _ in here.values()], fresh), "")
+
+    def _flags(self, sid: str, tracks: list, fresh: set[str] = frozenset()) -> list[dict]:
+        """The flags in the long mixes among these, to send: all of them for a fresh one, else what's new since the last look."""
+        ops = []
+        with self.db.conn() as c:
+            for t in tracks:
+                if (t.duration or 0) < LONG:
+                    continue
+                got = {r["position"]: r["note"] for r in c.execute("SELECT position, note FROM bookmarks WHERE track_id = ? ORDER BY position", (t.id,))}
+                had = set() if t.id in fresh else self._flagged.get((sid, t.id), got)
+                self._flagged[sid, t.id] = set(got)
+                if new := [[at, note[:FLAG_WORDS]] for at, note in got.items() if at not in had]:
+                    ops.append({"i": t.id, "at": time.time(), "m": new[:MAX_FLAGS]})
+        return ops
+
+    def _take_flags(self, s: dict, f: dict, raw: list) -> None:
+        """Flags in a mix that's in the playlist. (An older Pulsar skips these: it only knows songs.)"""
+        songs, ok = self._songs(s["id"]), []
+        for o in raw:
+            try:
+                r = songs.get(str(o["i"]))
+                if "m" not in o or not r or r["gone"]:
+                    continue
+                long = json.loads(r["track"]).get("duration") or 0
+                marks = [(round(float(at), 1), str(note).strip()[:FLAG_WORDS]) for at, note in o["m"][:MAX_FLAGS] if 0 <= float(at) <= long]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if long < LONG or not marks:
+                continue
+            add_marks(self.db, r["track_id"], marks)
+            self._flagged.setdefault((s["id"], r["track_id"]), set()).update(at for at, _ in marks)  # not sent back
+            ok.append({"i": r["track_id"], "at": time.time(), "m": [list(m) for m in marks]})
+        if ok and not s["owner"]:
+            self._pass_on(s, ok, f["id"])
 
     def _store(self, sid: str, ops: list[dict], who: str) -> None:
         with self.db.conn() as c:
@@ -483,6 +523,8 @@ class Together:
                 now = [{"i": r["track_id"], "at": r["at"], "s": json.loads(r["track"]), "d": r["added_at"], "b": b64(r["who"] or self.f.keys.public.hex())}
                        for r in self._songs(sid).values() if not r["gone"]]
                 self._send_ops(sid, [f["id"]], now)
+                if p := s["playlist_id"] and self.db.playlist(s["playlist_id"]):
+                    self._send_ops(sid, [f["id"]], self._flags(sid, p["tracks"], {t.id for t in p["tracks"]}))
                 return self.f.tell({"type": "friends", "shared_joined": s["name"], "by": f["name"], "playlist": s["playlist_id"]})
             if do == "leave":
                 s["members"].remove(m)
@@ -493,6 +535,7 @@ class Together:
                 return
         if isinstance(note.get("ops"), list):
             self._ops(s, f, note["ops"][:200])
+            self._take_flags(s, f, note["ops"][:200])
 
     def _about(self, s: dict | None, f: dict, sid: str, note: dict) -> None:
         """Who's in a playlist and what it's called, from the one who shares it."""

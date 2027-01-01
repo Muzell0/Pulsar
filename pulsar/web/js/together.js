@@ -80,7 +80,7 @@ export const withWho = (s) => { const n = [...(s.mine ? [] : [s.by]), ...s.peopl
 export async function shareWith(p, has = []) {
   const from = pals().filter((f) => !has.includes(f.id));
   if (!from.length) return toast(pals().length ? "All your friends are in it" : "Add a friend first (Friends, in the top bar)");
-  const got = await pickPeople({ title: `Share ${p.name}`, ok: "Share", from });
+  const got = await pickPeople({ title: `Share ${p.name}`, ok: "Share", from, text: "They get the songs, and the flags you put in long mixes." });
   if (!got?.ids.length) return;
   const r = await attempt(() => post("/api/shared", { playlist: p.id, friends: got.ids }));
   if (r) { toast(`Asked ${plural(got.ids.length, "friend")}. Everyone who says yes can add songs and take them out.`); people.reload(); ctx.go(); }
