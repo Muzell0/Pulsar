@@ -101,6 +101,7 @@ def _read(path: Path) -> dict:
     except tomllib.TOMLDecodeError as e:
         log.warning("There's a mistake in %s (%s). Using what's readable. The file as it was is next to it, as %s.broken", path, e, path.name)
     raw: dict = {}
+    text = text.replace("\r\n", "\n")  # Notepad's line endings: half of one left on a line would make that line unreadable too
     for part in re.split(r"^(?=[A-Za-z_]+[ \t]*=)", text, flags=re.M):
         first = part.split("\n", 1)[0]
         for t in (part, part.replace("\\", "/"), first, first.replace("\\", "/")):  # C:\Music in quotes is the usual mistake

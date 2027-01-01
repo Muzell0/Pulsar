@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import time
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -194,7 +195,7 @@ def test_dropping_a_zip(world, album):
 # ---------- what Claude read ----------
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_an_answer_with_words_around_it(tmp_path):
-    web = os.path.abspath("pulsar/web/js/answer.js")
+    web = Path(os.path.abspath("pulsar/web/js/answer.js")).as_uri()
     (tmp_path / "t.mjs").write_text("""
 const { readAnswer, claudePrompt } = await import(process.argv[2]);
 const a = readAnswer('Here you go {part 1}:\\n```json\\n{"platform":"amazon","liked":[{"title":"A } \\\\" {"}],"playlists":[{"name":"P","songs":[{"title":"1"}]}]}\\n```\\nPart 2: {"playlists":[{"name":"P","songs":[{"title":"2"}]}]} Done {}');

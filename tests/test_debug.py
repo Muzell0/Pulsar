@@ -124,6 +124,8 @@ def test_detail_logs_and_starting_over(client, tmp_path):
 def test_a_crash_is_noticed_the_next_time(tmp_path):
     a = tr.Trace(tmp_path, "1")
     a.opened()
+    tr.faulthandler.disable()
+    a._crash.close()  # a program that crashed has no files open, and Windows keeps the ones that are
     b = tr.Trace(tmp_path, "2")
     b.opened()
     assert any(e["kind"] == "crash" for e in b.events)

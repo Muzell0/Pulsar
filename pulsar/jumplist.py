@@ -10,6 +10,8 @@ log = logging.getLogger("pulsar.jumplist")
 
 SAFE = re.compile(r"^(liked|playlist/[\w:-]{1,80}|home|look)$")
 MOST = 8
+# By its full name: Windows keeps it where the short one isn't looked for
+WPF = "PresentationFramework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"
 
 
 def entries(library: list[dict]) -> list[tuple[str, str]]:
@@ -40,7 +42,7 @@ def show(items: list[tuple[str, str]]) -> None:
         return
     try:
         import clr  # pythonnet, which pywebview uses on Windows
-        clr.AddReference("PresentationFramework")
+        clr.AddReference(WPF)
         from System.Windows.Shell import JumpList, JumpTask
         frozen = getattr(sys, "frozen", False)
         jl = JumpList()

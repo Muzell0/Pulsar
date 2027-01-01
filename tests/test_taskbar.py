@@ -1,6 +1,8 @@
 """The buttons under Pulsar's picture in the Windows taskbar."""
 import io
 import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -79,3 +81,12 @@ def test_on_a_real_window():
     assert b.hwnd is None
     if not has_taskbar:
         pytest.skip("clicks work, but this Windows has no taskbar to add the buttons to")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="needs Windows")
+def test_the_playlists_in_the_taskbar_menu_can_be_made():
+    """In a Python of its own, so nothing another test loaded helps it along."""
+    pytest.importorskip("clr")
+    code = "import clr; from pulsar.jumplist import WPF; clr.AddReference(WPF); from System.Windows.Shell import JumpList, JumpTask"
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr

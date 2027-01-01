@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from pulsar import pc
+from pulsar import desktop, pc
 from pulsar.desktop import Desk
 
 from .test_looks import WEB, needs_node, node
@@ -43,7 +43,8 @@ class Webview:
         return w
 
 
-def test_floating_lyrics_open_where_you_left_them(tmp_path):
+def test_floating_lyrics_open_where_you_left_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(desktop, "os", SimpleNamespace(name="posix"))  # on Windows frame.py places them: see test_frame.py
     w = Webview((0, 1920, 1080), (1920, 1280, 720))
     d = Desk(w, None, "http://here", SimpleNamespace(data_dir=tmp_path), None)
     d.press("words")

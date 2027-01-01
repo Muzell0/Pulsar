@@ -72,6 +72,8 @@ def test_the_queue_is_written_while_pulsar_runs(opened, monkeypatch, settings):
         until(lambda: json.loads(spot.read_text())["index"] == 1)
         assert songs.stat().st_mtime_ns == was  # only the small file changed
         assert c.app.state.left_off.read()["index"] == 1
+        c.post("/api/player/pause")  # or the spot in the song moves on meanwhile
+        c.app.state.left_off.flush()
         p.set_volume(0.2)
         assert c.app.state.left_off._job() is None  # the volume isn't part of it
 
