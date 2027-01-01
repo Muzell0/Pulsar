@@ -11,6 +11,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from .. import lore, past
+from ..db import song_key
 from ..models import Track
 from ..platforms import NAMES, platform_of
 from .library import _decorate, _source_errors, _st
@@ -133,12 +134,23 @@ def when(request: Request, days: int = Query(0, ge=0, le=20000)):
     for p in plays:
         d = datetime.fromtimestamp(p.at)
         cells.setdefault(d.weekday() * 24 + d.hour, []).append(p)
+    at = {song_key(p["track"]): (p["x"], p["y"]) for p in _st(request).ear.places()}  # calm or wild, sad or happy, next to your other songs
+
+    def mood(here: list[past.Play]) -> str | None:
+        known = [at[p.key] for p in here if p.key in at]
+        if len(known) < 3:
+            return None
+        happy, wild = (sum(x) / len(known) >= usual for x, usual in zip(zip(*known), middle))
+        return ("happy" if happy else "dark") if wild else ("warm" if happy else "quiet")
+
+    known = [at[p.key] for p in plays if p.key in at]
+    middle = [sum(x) / len(known) for x in zip(*known)]  # against your usual, or a love of sad songs would make every hour sad
     parts = {}
     for name, hours in (("morning", range(5, 12)), ("afternoon", range(12, 17)), ("evening", range(17, 22)), ("night", (22, 23, 0, 1, 2, 3, 4))):
         for week, days_ in (("week", range(5)), ("weekend", (5, 6))):
             here = [p for d in days_ for h in hours for p in cells.get(d * 24 + h, [])]
-            parts[f"{week}-{name}"] = {"plays": len(here), "artists": past.top(here, 3)[1][:3]}
-    return {"plays": len(plays), "grid": [len(cells.get(i, [])) for i in range(168)], "parts": parts}
+            parts[f"{week}-{name}"] = {"plays": len(here), "artists": past.top(here, 3)[1][:3], "mood": mood(here)}
+    return {"plays": len(plays), "grid": [len(cells.get(i, [])) for i in range(168)], "moods": [mood(cells.get(i, [])) for i in range(168)], "parts": parts}
 
 
 @router.get("/when/{cell}")

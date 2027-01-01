@@ -5,6 +5,7 @@ import { api, post } from "./api.js";
 import * as store from "./store.js";
 import * as sift from "./sift.js";
 import { motion } from "./theme.js";
+import { RAD, outlines, toEarth, toFlat } from "./geo.js";
 import { $, $$, attempt, coverHTML, esc, plural, toast, undoToast } from "./ui.js";
 
 let ctx;
@@ -102,22 +103,11 @@ export function picture(main) {
 }
 
 // ---------- the globe ----------
-// world.json is a flat map (Natural Earth's shape, 1000 wide). These two turn a spot on it into a place on Earth and back.
-const R = 177, RAD = Math.PI / 180;
-const wide = (p) => { const q = p * p, r = q * q; return 0.8707 - 0.131979 * q + r * (-0.013791 + r * (0.003971 * q - 0.001529 * r)); };
-const tall = (p) => { const q = p * p, r = q * q; return p * (1.007226 + q * (0.015085 + r * (-0.044475 + 0.028874 * q - 0.005916 * r))); };
-export const toFlat = (lon, lat) => [500 + R * lon * wide(lat), 250 - R * tall(lat)];
-export function toEarth(x, y) {
-  const want = (250 - y) / R;
-  let lat = want;
-  for (let i = 0; i < 12; i++) lat -= (tall(lat) - want) / ((tall(lat + 1e-4) - tall(lat - 1e-4)) / 2e-4);
-  return [(x - 500) / R / wide(lat), lat];
-}
 const landName = (c) => { try { return new Intl.DisplayNames(undefined, { type: "region" }).of(c); } catch { return c; } };
 let earth = null;
 async function loadEarth() {
   if (earth) return earth;
-  const map = await fetch("world.json").then((r) => r.json());
+  const map = await outlines();
   earth = Object.entries(map).map(([code, d]) => {
     if (typeof d !== "string") return { code, dot: toEarth(...d), flat: d, mid: toEarth(...d) };
     const rings = d.split("M").filter(Boolean).map((s) => s.replace(/Z/g, "").split("L").map((p) => p.trim().split(/[ ,]+/).map(Number)));

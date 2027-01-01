@@ -438,6 +438,10 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .clock-grid [data-level="2"] { background: color-mix(in srgb, var(--beam) 55%, var(--void)); }
 .clock-grid [data-level="3"] { background: color-mix(in srgb, var(--beam) 78%, var(--void)); }
 .clock-grid [data-level="4"] { background: var(--beam); }
+.page [data-mood="happy"] { --mood: #e0a021; } .page [data-mood="dark"] { --mood: #cf4b53; } .page [data-mood="warm"] { --mood: #3aa37c; } .page [data-mood="quiet"] { --mood: #5a7fd8; }
+.clock-grid.moods button { background: var(--mood, color-mix(in srgb, var(--star) 22%, transparent)); }
+.mood-key:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; font-size: 14px; } .mood-key p { flex-basis: 100%; margin: 0; }
+.mood-key span, .mood-word { display: inline-flex; align-items: center; gap: 7px; } .mood-word { display: flex; margin-top: 3px; } :is(.mood-key, .mood-word) i { width: 11px; height: 11px; border-radius: 3px; background: var(--mood); }
 .clock-grid button:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--star); outline-offset: 1px; }
 .day-parts { width: 100%; max-width: 780px; border-collapse: collapse; }
 .day-parts :is(th, td) { text-align: left; padding: 13px 14px 13px 0; border-top: 1px solid var(--line); vertical-align: top; }
@@ -661,7 +665,8 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 @media (max-width: 480px) { .guess-picks { grid-template-columns: 1fr; } .guess-picks button { padding: 12px 14px; } .guess-ring, .guess-cover { width: 132px; height: 132px; margin-block: 10px 18px; } }
 
 /* where you were (js/places.js) */
-.sky { position: relative; height: 300px; margin: 18px 0; border-radius: 14px; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--beam) 18%, transparent), transparent 60%), radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff8, transparent), radial-gradient(1px 1px at 45% 80%, #fff6, transparent), radial-gradient(1px 1px at 85% 25%, #fff6, transparent), #0a0a14; overflow: hidden; }
+.sky { position: relative; aspect-ratio: 16 / 9; max-width: 860px; margin: 18px 0; border-radius: 14px; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--beam) 18%, transparent), transparent 60%), radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff8, transparent), radial-gradient(1px 1px at 45% 80%, #fff6, transparent), radial-gradient(1px 1px at 85% 25%, #fff6, transparent), #0a0a14; overflow: hidden; }
+.sky svg { position: absolute; inset: 0; width: 100%; height: 100%; } .sky path { fill: #ffffff14; stroke: #ffffff3d; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sky button { position: absolute; width: max(var(--d), 32px); height: max(var(--d), 32px); translate: -50% -50%; display: grid; place-items: center; color: #fff; } .sky i { width: var(--d); height: var(--d); border-radius: 50%; background: radial-gradient(circle, #fff, color-mix(in srgb, var(--beam) 80%, transparent) 45%, transparent 72%); transition: scale .25s; } .sky button:is(:hover, .on) i { scale: 1.35; } .sky span { position: absolute; top: 100%; white-space: nowrap; font-size: 12px; text-shadow: 0 1px 4px #000; }
 .places-page .chips small { opacity: .65; margin-left: 3px; } .places-page .look-rows em { margin-left: auto; font-style: normal; color: var(--haze); font-size: 13px; }
 .make-row { margin-bottom: 14px; } .credit-rows .encore { padding-left: 10px; }

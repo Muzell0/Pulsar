@@ -5,6 +5,8 @@ from datetime import datetime
 from pulsar import flow
 from pulsar.models import Track
 from tests.conftest import yt_track
+from tests.test_out import WEB, node
+from tests.test_shelf_arrows import needs_node
 
 SET = """Recorded live in March
 Tracklist:
@@ -166,3 +168,25 @@ def test_practice_gives_a_long_mix_its_own_speed_back(client):
     client.post("/api/player/next")
     client.post("/api/player/speed", json={"speed": 1.25, "long": True})  # the song changed before the practice ended
     assert p.speed_long == 1.25 and p.speed_song == 1
+
+
+@needs_node
+def test_swipe_says_when_it_could_not_get_more():
+    """The last card is gone and YouTube doesn't answer: it says so, and Try again goes on from there."""
+    said = node(f"""
+      const mk = () => {{ const o = {{ innerHTML: "", textContent: "", dataset: {{}}, style: {{ setProperty() {{}} }}, classList: {{ add() {{}}, toggle() {{}} }}, kids: {{}} }};
+        o.querySelector = (s) => (o.kids[s] ??= mk()); o.querySelectorAll = () => []; return o; }};
+      globalThis.Audio = class {{ pause() {{}} async play() {{}} }};
+      let asked = 0;
+      globalThis.fetch = async (u) => {{
+        const cards = String(u).includes("cards"), ok = !cards || ++asked !== 2;
+        const body = !ok ? {{ detail: "You seem to be offline." }} : cards ? {{ cards: [{{ id: "yt:" + asked, title: "Song " + asked, artists: ["Ann"], duration: 200 }}] }} : {{ playlist: "p" }};
+        return {{ ok, status: ok ? 200 : 502, headers: {{ get: () => "application/json" }}, json: async () => body, text: async () => JSON.stringify(body) }};
+      }};
+      const flow = await import("{(WEB / 'js/flow.js').as_uri()}"), main = mk(), out = [];
+      flow.init({{ pause() {{}} }});
+      const press = async (key) => {{ const b = {{ dataset: {{ [key]: "" }}, textContent: "" }}; await main.onclick({{ target: {{ closest: () => b }} }}); await new Promise((go) => setTimeout(go, 400)); out.push(main.innerHTML); }};
+      await flow.swipe(main, "", () => true, () => {{}});
+      await press("start"); await press("no"); await press("start");
+      console.log(JSON.stringify(out)); process.exit(0);""")
+    assert "Song 1" in said[0] and "couldn't get more songs. You seem to be offline." in said[1] and "Try again" in said[1] and "Song 3" in said[2]

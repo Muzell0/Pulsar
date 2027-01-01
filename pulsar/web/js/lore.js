@@ -3,6 +3,7 @@
 
 import { api, post } from "./api.js";
 import * as store from "./store.js";
+import { outlines } from "./geo.js";
 import { $, $$, artists, attempt, coverHTML, esc, openDialog, plural, starsHTML, toast } from "./ui.js";
 
 let ctx;
@@ -93,11 +94,9 @@ export async function editGoals(r = null, done = null) {
 }
 
 // ---------- where your artists are from ----------
-let shapes = null;
 export async function world(main, _, alive) {
-  const [first, map] = await Promise.all([api("/api/world"), shapes ?? fetch("world.json").then((r) => r.json())]);
+  const [first, map] = await Promise.all([api("/api/world"), outlines()]);
   if (!alive()) return;
-  shapes = map;
   let w = first, picked = null;
   const shape = (c, d) => (typeof d === "string" ? `<path data-c="${c}" d="${d}"><title>${esc(land(c))}</title></path>` : `<circle data-c="${c}" cx="${d[0]}" cy="${d[1]}" r="2.6"><title>${esc(land(c))}</title></circle>`);
   main.innerHTML = `<div class="page look world-page"><a class="look-back" href="#/look">Look back</a><h1 class="page-title">Where your artists are from</h1>

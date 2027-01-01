@@ -274,7 +274,20 @@ def test_when_and_eras_routes(client):
     assert d["plays"] == 3 and sum(d["grid"]) == 3
     cell = d["grid"].index(max(d["grid"]))
     assert client.get(f"/api/past/when/{cell}?days=30").json()["tracks"][0]["title"] == "One"
-    assert client.get("/api/past/eras").json() == {"eras": []}
+    assert client.get("/api/past/eras").json() == {"eras": []} and not any(d["moods"])
+
+
+def test_each_hour_has_a_mood(client):
+    """Against what you usually play: loud and happy on Monday morning, calm and sad at night."""
+    st, monday = client.app.state, datetime(2026, 11, 2)
+    loud, calm = yt_track("l", "Loud", "Mara"), yt_track("c", "Calm", "Mara")
+    st.ear.places = lambda: [{"track": loud, "x": .8, "y": .9}, {"track": calm, "x": .6, "y": .2}]
+    for t, hour in ((loud, 8), (calm, 23)):
+        for i in range(4):
+            st.db.add_history(t, at=monday.replace(hour=hour).timestamp() + i * 300)
+    d = client.get("/api/past/when").json()
+    assert d["moods"][8] == "happy" and d["moods"][23] == "quiet" and d["moods"][9] is None
+    assert d["parts"]["week-morning"]["mood"] == "happy" and d["parts"]["weekend-morning"]["mood"] is None
 
 
 def test_wrapped_route(client):

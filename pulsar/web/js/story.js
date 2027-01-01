@@ -17,6 +17,8 @@ export const hourName = (h) => new Date(2024, 0, 1, h).toLocaleTimeString(undefi
 
 // ---------- when you play what ----------
 const SPANS = [[0, "All of it"], [365, "Last year"], [90, "3 months"], [30, "30 days"]];
+const MOODS = { happy: "Loud and happy", dark: "Loud and dark", warm: "Calm and warm", quiet: "Calm and sad" };
+let byMood = false;  // the clock in colors of mood, not of how much
 const PARTS = [["morning", "Mornings", "i-stage"], ["afternoon", "Afternoons"], ["evening", "Evenings"], ["night", "Late nights"]];
 
 export async function when(main, arg, alive) {
@@ -25,17 +27,26 @@ export async function when(main, arg, alive) {
   if (!alive()) return;
   const most = Math.max(1, ...d.grid), peak = d.grid.indexOf(most);
   const level = (x) => (x ? Math.min(4, 1 + Math.floor((x / most) ** 0.7 * 3.999)) : 0);
-  const cell = (x, i) => { const w = `${dayName(Math.floor(i / 24))} ${hourName(i % 24)}: ${x ? plural(x, "play") : "nothing"}`; return x ? `<button data-cell="${i}" data-level="${level(x)}" title="${esc(w)}" aria-label="${esc(w)}"></button>` : `<i data-level="0"></i>`; };
-  const part = (k) => { const p = d.parts[k]; return p.plays ? p.artists.map(([a]) => `<b>${esc(a)}</b>`).join(", ") : "<small>Quiet</small>"; };
+  const some = d.moods.some(Boolean);
+  const cell = (x, i) => { const w = `${dayName(Math.floor(i / 24))} ${hourName(i % 24)}: ${x ? plural(x, "play") : "nothing"}${d.moods[i] ? `, ${MOODS[d.moods[i]].toLowerCase()}` : ""}`; return x ? `<button data-cell="${i}" data-level="${level(x)}" data-mood="${d.moods[i] ?? ""}" title="${esc(w)}" aria-label="${esc(w)}"></button>` : `<i data-level="0"></i>`; };
+  const part = (k) => { const p = d.parts[k]; return p.plays ? `${p.artists.map(([a]) => `<b>${esc(a)}</b>`).join(", ")}${p.mood ? `<small class="mood-word"><i data-mood="${p.mood}"></i>${MOODS[p.mood]}</small>` : ""}` : "<small>Quiet</small>"; };
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/look">Look back</a><h1 class="page-title">When you play what</h1>
     <div class="chips flat">${SPANS.map(([x, w]) => `<a class="chip" href="#/when/${x}" ${x === days ? 'aria-current="page"' : ""}>${w}</a>`).join("")}</div>
     ${d.plays ? `<p class="lede">You play the most on ${dayName(Math.floor(peak / 24))}s around ${hourName(peak % 24)}. Tap an hour to hear it.</p>
-      <div class="clock-grid">${`<span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hour">${h % 6 ? "" : hourName(h)}</span>`).join("")}`}
+      <div class="chips flat" role="group" aria-label="What the colors show"><button class="chip" data-show="much" aria-pressed="${!byMood}">How much</button><button class="chip" data-show="mood" aria-pressed="${byMood}">What mood</button></div>
+      <div class="mood-key"${byMood ? "" : " hidden"}>${some ? `${Object.entries(MOODS).map(([k, w]) => `<span><i data-mood="${k}"></i>${w}</span>`).join("")}<p class="fine">Next to what you usually play. Gray hours have too few songs Pulsar has listened to.</p>` : `<p class="page-sub">Pulsar hasn't listened to enough of these songs to know their mood. <a href="#/mood"><b>Let it listen to your songs</b></a>.</p>`}</div>
+      <div class="clock-grid${byMood ? " moods" : ""}">${`<span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hour">${h % 6 ? "" : hourName(h)}</span>`).join("")}`}
         ${DAYS.map((_, w) => `<span class="day">${dayName(w, "short")}</span>${d.grid.slice(w * 24, w * 24 + 24).map((x, h) => cell(x, w * 24 + h)).join("")}`).join("")}</div>
       <div data-hour></div>
       <h2 class="shelf-title">The sound of your day</h2>
       <table class="day-parts"><thead><tr><td></td><th scope="col">Weekdays</th><th scope="col">Weekends</th></tr></thead><tbody>${PARTS.map(([k, w]) => `<tr><th scope="row">${w}</th><td>${part(`week-${k}`)}</td><td>${part(`weekend-${k}`)}</td></tr>`).join("")}</tbody></table>`
     : `<p class="empty">No music on record for that stretch.</p>`}</div>`;
+  $$("[data-show]", main).forEach((b) => b.addEventListener("click", () => {
+    byMood = b.dataset.show === "mood";
+    $$("[data-show]", main).forEach((x) => x.setAttribute("aria-pressed", String((x.dataset.show === "mood") === byMood)));
+    $(".mood-key", main).hidden = !byMood;
+    $(".clock-grid", main).classList.toggle("moods", byMood);
+  }));
   $(".clock-grid", main)?.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-cell]");
     if (!b) return;
@@ -44,7 +55,7 @@ export async function when(main, arg, alive) {
     const i = Number(b.dataset.cell), r = await attempt(() => api(`/api/past/when/${i}?days=${days}`));
     if (!r || !alive()) return;
     const box = document.createElement("div");  // a fresh one each time, so old clicks don't pile up
-    box.innerHTML = `<h3>${dayName(Math.floor(i / 24))}, ${hourName(i % 24)}<small>${plural(r.plays, "play")}, mostly ${esc(r.artists.slice(0, 2).map(([a]) => a).join(" and "))}</small></h3>${rowsHTML("h", r.tracks.slice(0, 8), (t) => plural(t.plays, "play"))}`;
+    box.innerHTML = `<h3>${dayName(Math.floor(i / 24))}, ${hourName(i % 24)}<small>${plural(r.plays, "play")}, mostly ${esc(r.artists.slice(0, 2).map(([a]) => a).join(" and "))}${d.moods[i] ? `. ${MOODS[d.moods[i]]}` : ""}</small></h3>${rowsHTML("h", r.tracks.slice(0, 8), (t) => plural(t.plays, "play"))}`;
     wire(box, { h: r.tracks });
     $("[data-hour]", main).replaceChildren(box);
   });
