@@ -2,10 +2,12 @@
 import asyncio
 import datetime
 import email.utils
+import gc
 import io
 import json
 import logging
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -18,12 +20,13 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from pulsar import checkpc, diagnostics, outgoing, webengine
+from pulsar import checkpc, desktop, diagnostics, outgoing, webengine
 from pulsar import trace as tr
 from pulsar.outgoing import Calls
 from pulsar.plain import KNOWN, explain
 from pulsar.pulse import Pulse
 from pulsar.sources import tools
+from pulsar.sources.youtube import SourceError
 from tests.test_out import WEB, node
 
 
@@ -519,3 +522,184 @@ def test_what_the_check_up_says_when_things_are_wrong(tmp_path, monkeypatch):
     assert [checkpc.secure(link(**s), True)["state"] for s in ({"url": "https://x"}, {"tailscale": False}, {"ready": False}, {})] == ["ok", "skip", "warn", "warn"]
     peer = SimpleNamespace(paired=True, url="http://127.0.0.1:1", token="x", last_sync=1, last_error=None)
     assert "doesn't answer" in checkpc.other_pc(peer)["detail"]
+
+
+# ---- breaking it on purpose ----
+SECRET = {"token": "k9-settings-token-77aa", "me": "Wilhelmina Oakes", "friend": "Kasimira", "mail": "wilma.oakes@mail.example", "ip": "192.168.44.17", "home": r"C:\Users\Wilhelmina Oakes\Music", "tailnet": "oakes-pc.tail99.ts.net"}
+
+
+@pytest.fixture
+def private(client, monkeypatch):
+    """Somebody's real Pulsar: a name, a friend, a token, and errors that mention all of them."""
+    st = client.app.state
+    monkeypatch.setattr(tr, "_names", tr._names)
+    monkeypatch.setattr(st.friends, "_all", lambda *states: [{"name": SECRET["friend"]}])
+    st.people.profiles.all[0]["name"] = SECRET["me"]
+    monkeypatch.setattr(st.settings, "token", SECRET["token"])
+    client.headers["x-pulsar-token"] = SECRET["token"]
+    st.trace.clear()
+    st.trace.just.clear()
+
+    def check(*said):
+        """The report and the file with everything say it, and hold nothing of theirs."""
+        st.trace.note("error", f"Couldn't open {SECRET['home']}\\a.mp3 from {SECRET['ip']} ({SECRET['tailnet']}) for {SECRET['me']}, {SECRET['mail']}: token={SECRET['token']}, {SECRET['friend']} wrote", "error")
+        r = client.get("/api/debug/report")
+        text = r.text
+        for s in said:
+            assert s in text, (s, text[:6000])
+        z = zipfile.ZipFile(io.BytesIO(client.get("/api/debug/report.zip").content))
+        for name, t in (("the report", text), *((n, z.read(n).decode("utf-8", "replace")) for n in z.namelist())):
+            for bit in (SECRET["token"], "Wilhelmina", "Oakes", "Kasimira", SECRET["mail"], "192.168.44", "tail99", "pulsar-test-secret", "hunter2", "someone@example.com", str(Path.home()) + "/"):
+                assert bit.lower() not in t.lower(), (name, bit)
+        return text
+    return SimpleNamespace(check=check, st=st, problems=lambda: {p["what"]: p for p in client.get("/api/debug").json()["problems"]})
+
+
+def has(problems, plain):
+    return [p for p in problems.values() if p.get("plain") == plain]
+
+
+def test_break_a_source(client, private):
+    """YouTube stops working while you listen."""
+    def dead(*a, **k):
+        raise SourceError("YouTube said no to this song")
+    private.st.youtube.resolve = dead
+    client.get("/api/player")
+    assert client.get("/api/stream/yt:dead0000000").status_code == 502
+    assert has(private.problems(), "A song couldn't be fetched from where it comes from")
+    text = private.check("YouTube said no to this song", "Likely: A song couldn't be fetched", "/api/player answered 200")
+    assert "yt:dead0000000" not in text.split("## Last events")[0].split("In short")[1].split("## ")[0]
+
+
+def test_break_the_connection(client, private):
+    """The internet goes away: the PC's own, and the phone's way to the PC."""
+    def gone(r):
+        raise httpx.ConnectError("[Errno 11001] getaddrinfo failed")
+    private.st.http = httpx.AsyncClient(transport=httpx.MockTransport(gone))
+    client.get("/api/stream/yt:away0000000")
+    logging.getLogger("pulsar.sources.youtube").warning("Search failed: %s", httpx.ConnectError("[Errno 11001] getaddrinfo failed"))
+    sent = page_events("""t.note("page", "Opened #/library", "debug"); t.connection(false); t.connection(false);
+const real = Date.now; Date.now = () => real() + 42000; t.connection(true); Date.now = real;""")
+    assert [e["what"] for e in sent["events"]] == ["Lost the live updates from your PC", "Live updates are back after 42 s"]
+    client.post("/api/debug/from", json=sent)
+    p = private.problems()
+    assert has(p, "Pulsar couldn't get through to a website") and has(p, "This device couldn't reach your PC for a moment")
+    client.post("/api/debug/pc")
+    private.check("Live updates are back after 42 s", "couldn't get through to a website", "bad: Internet")
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="Linux has a disk that's always full")
+def test_break_the_disk(client, private, monkeypatch):
+    """No room left: for the library, and for what Pulsar writes down itself. The music goes on."""
+    t, real = private.st.trace, sqlite3.connect
+    t.flush()
+    t.path.unlink(missing_ok=True)
+    t.folder.mkdir(parents=True, exist_ok=True)
+    t.path.symlink_to("/dev/full")
+
+    def full(*a, **k):
+        c = real(*a, **k)
+        c.execute("PRAGMA max_page_count = 1")  # as big as it is now, and no bigger
+        return c
+    monkeypatch.setattr(sqlite3, "connect", full)
+    codes = {client.post("/api/playlists", json={"name": f"{i} " + "x" * 90}).status_code for i in range(150)}
+    monkeypatch.undo()
+    assert 500 in codes and client.get("/api/player").status_code == 200
+    t.flush(5)
+    said = [p["what"] for p in has({p["what"]: p for p in client.get("/api/debug").json()["problems"]}, "This PC's disk is full")]
+    assert any("database or disk is full" in s for s in said) and sum("couldn't write in its data folder" in s for s in said) == 1
+    assert sum("couldn't write" in e["what"] for e in t.events) == 1
+
+
+def page_events(js):
+    """What a window would send after this happened in it."""
+    return node(f"""document.getElementsByTagName = () => []; Object.assign(globalThis, {{ innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, isSecureContext: true }});
+const seen = {{}}; globalThis.PerformanceObserver = class {{ constructor(f) {{ this.f = f; }} observe(o) {{ seen[o.type] = (...e) => this.f({{ getEntries: () => e }}); }} static supportedEntryTypes = ["longtask", "event"]; }};
+const on = {{}}; globalThis.addEventListener = (k, f) => (on[k] ??= []).push(f);
+let body; globalThis.fetch = async (u, o) => {{ body = JSON.parse(o.body); return {{ ok: true, json: async () => ({{}}) }}; }};
+const t = await import("{(WEB / 'js/trace.js').as_uri()}");
+{js}
+await t.send(); console.log(JSON.stringify(body)); process.exit(0);""")
+
+
+def test_break_the_page(client, private):
+    """A window throws an error, and freezes for three seconds."""
+    sent = page_events("""t.note("click", "Pressed shuffle in player", "debug");
+seen.longtask({ duration: 120 }, { duration: 3040 });
+const e = new Error("cover is not defined"); on.error[0]({ target: globalThis, message: e.message, filename: "http://pc/js/views.js", lineno: 12, error: e });""")
+    assert [e["what"] for e in sent["events"]] == ["Pressed shuffle in player", "The page froze for 3.0 s", "cover is not defined at views.js:12"]
+    client.post("/api/debug/from", json=sent)
+    p = private.problems()
+    assert has(p, "A window of Pulsar stood still") and has(p, "Something on the page broke")
+    private.check("The page froze for 3.0 s", "Pressed shuffle in player", "cover is not defined")
+
+
+def test_break_everything_the_test_buttons_do(client, private, hooks):
+    for what in ("answer", "thread", "job", "secret"):
+        r = client.post("/api/debug/break", json={"what": what})
+        assert r.status_code == (500 if what == "answer" else 200)
+    for _ in range(100):
+        gc.collect()
+        client.get("/api/player")
+        if len([p for p in private.problems() if "A test error" in p]) == 3:
+            break
+    private.check("A test error in an answer", "A test error in the background", "A test error in a job nobody waits for", "A test line with a made-up secret", "Something inside Pulsar broke")
+
+
+def test_break_the_whole_program_for_a_moment(tmp_path):
+    t = tr.Trace(tmp_path)
+
+    async def go():
+        beat = asyncio.create_task(t.heartbeat())
+        await asyncio.sleep(.1)
+        t.note("request", "what it was busy with", "debug")
+        time.sleep(2.2)
+        await asyncio.sleep(.1)
+        beat.cancel()
+    asyncio.run(go())
+    said = [e["what"] for e in t.rows()]
+    assert said[-1].startswith("Everything stood still for") and "what it was busy with" in said and t.late > 1.5
+    assert explain("stall", said[-1])["plain"] == "All of Pulsar stood still for a moment"
+
+
+def test_break_it_completely(client, private):
+    """The program crashes. The next start finds it, and says so in the report."""
+    t = private.st.trace
+    p = subprocess.Popen([sys.executable, "-c", START, str(t.folder), "0.9", "crash"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    p.communicate("\n")
+    try:
+        t.opened()
+        assert has(private.problems(), "Pulsar crashed last time")
+        text = private.check("Pulsar 0.9 didn't close properly last time, it crashed", "string_at")
+        assert "Last crash" in text[:text.index("## Problems")]
+    finally:
+        t.closed()
+
+
+# ---- the page ----
+def test_the_lines_on_the_speed_page():
+    a = node(f"""const {{ curve, facts }} = await import("{(WEB / 'js/debug.js').as_uri()}");
+const rows = [0, 300, 600, 9000, 9300].map((s, i) => [1e9 + s, 100 + i * 50, i ? null : 400, 1, 0]);
+console.log(JSON.stringify([curve(rows, 1), curve(rows, 2).pts.length, facts({{ ms: 2300, device: "iPhone", when: 1798793610684, asked_by: "abc", song: "yt:x", steps: {{ a: 1 }}, stack: "x" }})])); process.exit(0);""")
+    line, points, words = a
+    assert line["most"] == 500 and line["d"].count("M") == 2 and line["pts"][0][:2] == [0, 32.4] and line["pts"][-1][0] == 100
+    assert points == 1 and words == "took 2.3 s, song yt:x"
+
+
+def test_marking_from_the_clock_icon(monkeypatch):
+    """The window stays where it is."""
+    got, menus = [], []
+
+    class Menu(tuple):
+        SEPARATOR = ("", None)
+
+        def __new__(cls, *items):
+            menus.append(dict(items))
+            return super().__new__(cls, items)
+    icon = SimpleNamespace(run_detached=lambda: None, notify=lambda text, title: got.append(text))
+    monkeypatch.setitem(sys.modules, "pystray", SimpleNamespace(Menu=Menu, MenuItem=lambda text, do, **k: (text, do), Icon=lambda *a: icon))
+    monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace(Image=SimpleNamespace(open=lambda p: None)))
+    monkeypatch.setattr(desktop, "call", lambda how, url, **k: got.append((how, url, k["json"]["text"])) or SimpleNamespace(raise_for_status=lambda: None))
+    assert desktop._start_tray(None, "http://127.0.0.1:1", None, lambda: None) is icon
+    menus[0]["Something's wrong: mark this moment"](icon)
+    assert got[0] == ("POST", "http://127.0.0.1:1/api/debug/mark", "Marked from the icon by the clock") and got[1].startswith("Marked.")

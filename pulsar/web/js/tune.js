@@ -8,6 +8,7 @@ import * as store from "./store.js";
 import * as spoken from "./spoken.js";
 import * as wave from "./wave.js";
 import { isIOS } from "./engine.js";
+import { use } from "./later.js";
 
 export const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 export const speedWords = (s) => `${Number(s)}x`;
@@ -176,6 +177,7 @@ export function menu(el) {
     { text: "Nightstand clock", icon: "i-moon", run: ctx.calm.nightstand },
     { text: "Car mode", icon: "i-car", run: ctx.car },
     { text: "What am I hearing?", icon: "i-info", run: () => hearing(t) },
+    { text: "Something's wrong", icon: "i-info", run: () => use("debug", (m) => m.mark()) },
   ]);
 }
 

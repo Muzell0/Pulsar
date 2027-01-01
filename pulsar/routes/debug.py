@@ -1,9 +1,12 @@
 """Settings > Debugging (trace.py), the device check-up, and who Pulsar talks to."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import logging
 import shutil
+import threading
 import time
 import zipfile
 from typing import Literal
@@ -23,6 +26,7 @@ from ..sources import tools
 from .settings import _is_local
 
 router = APIRouter(prefix="/api/debug")
+log = logging.getLogger("pulsar.debug")
 
 
 def _t(request: Request) -> tr.Trace:
@@ -58,7 +62,7 @@ def overview(request: Request):
     t, here = _t(request), _is_local(request)
     probs = [{**g, **(explain(g["kind"], g["what"], g.get("data")) or {})} for g in t.problems()[:80]]
     return {"detail": t.detail, "system": t.system(), "steps": t.steps, "problems": probs, "speed": t.speed()[:40], "devices": t.device_list(), "update": t.since_update(),
-            "checks": sorted(t.checks.values(), key=lambda c: -c["at"]), "events": len(t.events), "local": here, "folder": str(t.folder) if here else None}
+            "checks": sorted(t.checks.values(), key=lambda c: -c["at"]), "events": len(t.events), "local": here, "back": request.app.state.updater.status.back, "folder": str(t.folder) if here else None}
 
 
 @router.get("/events")
@@ -106,6 +110,30 @@ def mark(body: Mark, request: Request):
     s = st.player.snapshot(with_queue=False)
     return {"n": _t(request).note("mark", body.text.strip() or "Something was wrong here", "info", device=body.device,
                                   player={k: s[k] for k in ("playing", "position", "index", "volume", "external", "output", "speed", "crossfade")} | {"song": (s["current"] or {}).get("id")})["n"]}
+
+
+class Break(BaseModel):
+    what: Literal["answer", "thread", "job", "stall", "secret"]
+
+
+@router.post("/break")
+async def break_it(body: Break):
+    """Settings > Debugging > Test the recorder: goes wrong on purpose, the way real trouble does."""
+    def fail(where: str):
+        raise RuntimeError(f"A test error in {where}")
+    if body.what == "answer":
+        fail("an answer")
+    if body.what == "thread":
+        threading.Thread(target=fail, args=("the background",), name="A test").start()
+    if body.what == "job":
+        async def job():
+            fail("a job nobody waits for")
+        asyncio.get_running_loop().create_task(job())
+    if body.what == "stall":
+        time.sleep(2.5)  # on purpose not asyncio's: everything waits
+    if body.what == "secret":
+        log.warning("A test line with a made-up secret: token=pulsar-test-secret-1234 password: hunter2hunter2 someone@example.com")
+    return {"ok": True}
 
 
 class Result(BaseModel):

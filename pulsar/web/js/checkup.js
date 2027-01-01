@@ -1,9 +1,10 @@
-// Check this device: tries everything Pulsar needs here and says what works, with the way to fix the rest.
+// Check this device, and the PC Pulsar runs on (checkpc.py): tries everything Pulsar needs here and says what works, with the way to fix the rest.
 // The results go to Settings > Debugging, so a report shows what an iPhone or TV can really do.
 
 import { api, post, deviceName, streamUrl, getToken } from "./api.js";
 import { $, $$, esc } from "./ui.js";
 import { subHead } from "./you.js";
+import { checksHTML } from "./debug.js";
 
 const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const phone = matchMedia("(pointer: coarse)").matches;
@@ -119,10 +120,22 @@ export async function page(main, _, alive) {
     <div class="settings-row"><button class="pill" data-go>Start the check</button></div>
     <div class="lock-test" hidden></div>
     <p class="check-sum" role="status"></p>
-    <ul class="check-list">${TESTS.map(([n]) => `<li data-state="wait"><i></i><span><b>${esc(n)}</b><small></small></span></li>`).join("")}</ul></div>`;
+    <ul class="check-list">${TESTS.map(([n]) => `<li data-state="wait"><i></i><span><b>${esc(n)}</b><small></small></span></li>`).join("")}</ul>
+    <h2 class="shelf-title">Your PC</h2><p data-pc>Whether the PC Pulsar runs on has everything it needs.</p></div>`;
   const rows = $$(".check-list li", main), go = $("[data-go]", main), box = $(".lock-test", main), sum = $(".check-sum", main);
+  const pc = $("[data-pc]", main);
+  async function checkPC() {
+    main.querySelector("[data-pc] ~ .check-list")?.remove();
+    pc.textContent = "Looking at your PC…";
+    const c = await post("/api/debug/pc").catch(() => null);
+    if (!alive()) return null;
+    pc.textContent = c ? "Whether the PC Pulsar runs on has everything it needs." : "Your PC didn't answer. Is Pulsar open there?";
+    if (c) pc.insertAdjacentHTML("afterend", checksHTML(c));
+    return c;
+  }
   go.addEventListener("click", async () => {
     go.disabled = true;
+    const theirs = checkPC();
     sum.textContent = "";
     const el = new Audio(tone(3));  // has to start inside the tap, or phones refuse
     const started = new Promise((yes, no) => { el.addEventListener("playing", yes, { once: true }); el.play().catch(no); });
@@ -137,9 +150,10 @@ export async function page(main, _, alive) {
       $("small", rows[i]).textContent = r.detail;
       results.push({ name, ...r });
     }
-    const n = (s) => results.filter((r) => r.state === s).length;
-    sum.textContent = n("bad") ? `${n("ok")} work, ${n("bad")} ${n("bad") === 1 ? "doesn't" : "don't"}. The red ones say what to do.` : n("warn") ? `Everything important works. ${n("warn")} could be better.` : "Everything works.";
     post("/api/debug/checkup", { name: deviceName, results }).catch(() => {});
+    const all = [...results, ...((await theirs)?.results ?? [])], n = (s) => all.filter((r) => r.state === s).length;
+    if (!alive()) return;
+    sum.textContent = n("bad") ? `${n("ok")} work, ${n("bad")} ${n("bad") === 1 ? "doesn't" : "don't"}. The red ones say what to do.` : n("warn") ? `Everything important works. ${n("warn")} could be better.` : "Everything works.";
     go.disabled = false;
     go.textContent = "Check again";
   });

@@ -886,6 +886,21 @@ def _start_tray(window, local: str, data_dir: Path | None, leave):
     def show(*_):
         frame.forward(window)
 
+    def mark(icon, *_):
+        """Something's wrong right now: the report gets the minute before this, without the window in the way."""
+        p = peer()
+        base, headers = (p.url, {"x-pulsar-token": p.token}) if on_main() else (local, {})
+        try:
+            call("POST", f"{base}/api/debug/mark", timeout=5, headers=headers, json={"text": "Marked from the icon by the clock"}).raise_for_status()
+            said = "Marked. Copy the report in Settings, Updates and help, whenever you like."
+        except Exception as e:
+            log.info("Couldn't mark this moment: %r", e)
+            said = "Pulsar didn't answer, so this couldn't be marked."
+        try:
+            icon.notify(said, "Pulsar")
+        except Exception:  # some Linux desktops have no notifications
+            pass
+
     menu = pystray.Menu(
         pystray.MenuItem("Open Pulsar", show, default=True),
         pystray.MenuItem("Play / pause", cmd("toggle")),
@@ -894,6 +909,7 @@ def _start_tray(window, local: str, data_dir: Path | None, leave):
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Use main PC's Pulsar", toggle_main, checked=lambda _: on_main(),
                          visible=lambda _: bool(peer() and peer().paired)),
+        pystray.MenuItem("Something's wrong: mark this moment", mark),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit Pulsar", lambda *_: leave()),
     )
