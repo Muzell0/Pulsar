@@ -7,8 +7,9 @@
 ; in Settings > Apps that asks before deleting your library and settings (%APPDATA%\Pulsar).
 ;
 ; Pulsar's own updater (pulsar/updater.py) runs this same setup silently:
-;   Pulsar-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/NOLAUNCH]
-; and it reopens Pulsar afterwards unless /NOLAUNCH (Pulsar was quitting).
+;   Pulsar-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=... /OLDPID=... [/NOLAUNCH]
+; and it reopens Pulsar afterwards unless /NOLAUNCH (Pulsar was quitting). If you opened Pulsar again in the
+; meantime (any Pulsar but the one that's closing, /OLDPID), that one has to close for this, so it reopens too.
 
 #ifndef AppVer
   #define AppVer "0.0.0"
@@ -57,10 +58,11 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "..\dist\Pulsar\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
+; AppUserModelID is what Pulsar calls itself too (desktop.py), so its window and a pinned shortcut are one button.
 ; Same names as install.bat's shortcuts, so those get replaced instead of doubled.
-Name: "{userprograms}\Pulsar"; Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"; Comment: "Pulsar music player"
-Name: "{userdesktop}\Pulsar"; Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"; Comment: "Pulsar music player"; Tasks: desktopicon
-Name: "{userstartup}\Pulsar"; Filename: "{app}\Pulsar.exe"; Parameters: "--tray"; WorkingDir: "{app}"; Comment: "Pulsar music player"; Tasks: startup
+Name: "{userprograms}\Pulsar"; Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"; Comment: "Pulsar music player"; AppUserModelID: "Pulsar.Player"
+Name: "{userdesktop}\Pulsar"; Filename: "{app}\Pulsar.exe"; WorkingDir: "{app}"; Comment: "Pulsar music player"; AppUserModelID: "Pulsar.Player"; Tasks: desktopicon
+Name: "{userstartup}\Pulsar"; Filename: "{app}\Pulsar.exe"; Parameters: "--tray"; WorkingDir: "{app}"; Comment: "Pulsar music player"; AppUserModelID: "Pulsar.Player"; Tasks: startup
 
 [Registry]
 ; "Open with > Pulsar" on music files, and a place in Windows' Default apps. It never takes a file type over by itself.
@@ -98,9 +100,15 @@ Type: filesandordirs; Name: "{app}"
 Type: files; Name: "{userstartup}\Pulsar.lnk"
 
 [Code]
+var
+  ClosedAnother: Boolean;
+
+function SetEnvironmentVariable(Name, Value: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
 function ReopenAfterUpdate: Boolean;
 begin
-  Result := WizardSilent and (Pos('/NOLAUNCH', Uppercase(GetCmdTail)) = 0);
+  Result := WizardSilent and (ClosedAnother or (Pos('/NOLAUNCH', Uppercase(GetCmdTail)) = 0));
 end;
 
 function IsPulsarOrEmpty(Dir: String): Boolean;
@@ -133,27 +141,36 @@ begin
   end;
 end;
 
-{ Pulsar keeps running in the tray, so close the copy in this folder before changing it. Only
-  Pulsar.exe in that folder is matched, never this setup or another copy of Pulsar. }
-procedure StopPulsar(Dir: String);
+{ Pulsar keeps running in the tray, so close the copy in this folder before changing it, with the helpers it
+  started (ffmpeg, deno): those hold on to files too. Only Pulsar.exe and _internal in that folder are matched,
+  never this setup or another copy of Pulsar. The folder goes along as a variable, so a name with an
+  apostrophe in it is only ever a name. True when a Pulsar other than OldPid was running (an older updater
+  doesn't say which one that is, and then it stays closed). }
+function StopPulsar(Dir, OldPid: String): Boolean;
 var
   Code: Integer;
 begin
-  Exec('powershell.exe', '-NoProfile -NonInteractive -Command "$exe=''' + AddBackslash(Dir) + 'Pulsar.exe''; ' +
-    'Get-Process Pulsar -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe } ' +
-    '| Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500"',
-    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  SetEnvironmentVariable('PULSAR_DIR', AddBackslash(Dir));
+  SetEnvironmentVariable('PULSAR_OLDPID', OldPid);
+  Result := Exec('powershell.exe', '-NoProfile -NonInteractive -Command "$d = $env:PULSAR_DIR; $another = 0; ' +
+    'foreach ($i in 1..10) { ' +
+    '$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq ($d + ''Pulsar.exe'') ' +
+    '-or $_.Path.StartsWith($d + ''_internal\'', [StringComparison]::OrdinalIgnoreCase)) }); ' +
+    'if ($all.Count -eq 0) { break }; ' +
+    'if ($all | Where-Object { $_.Name -ieq ''Pulsar'' -and [string]$_.Id -ne $env:PULSAR_OLDPID }) { $another = 7 }; ' +
+    '$all | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300 }; exit $another"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 7) and (OldPid <> '');
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopPulsar(ExpandConstant('{app}'));
+  ClosedAnother := StopPulsar(ExpandConstant('{app}'), ExpandConstant('{param:OLDPID|}'));
   Result := '';
 end;
 
 function InitializeUninstall(): Boolean;
 begin
-  StopPulsar(ExpandConstant('{app}'));
+  StopPulsar(ExpandConstant('{app}'), '');
   Result := True;
 end;
 

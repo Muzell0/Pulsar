@@ -35,7 +35,7 @@ input[type="range"].looping { --loop: linear-gradient(90deg, transparent var(--l
 .balance-row input { flex: 1; max-width: 260px; }
 .balance-row span, .balance-row output { color: var(--haze); font-size: 13px; }
 @media (hover: none) { .row, .card { -webkit-touch-callout: none; } }
-.bar-side .sleep-btn.at-end .sleep-left { display: none; }  /* no room for the words there: the moon is lit, and the label under the title says it */
+.sleep-btn.at-end .sleep-left { display: none; }  /* no room for the words: the moon and the stop button are lit, and the label under the title says it */
 
 /* ---- stars, tags, notes (js/marks.js) ---- */
 .stars { --n: 0; font: 400 1em/1 sans-serif; letter-spacing: 1px; color: transparent; background: linear-gradient(90deg, #ffb02e calc(var(--n) * 20%), color-mix(in srgb, var(--star) 26%, transparent) 0); -webkit-background-clip: text; background-clip: text; white-space: nowrap; }
@@ -167,9 +167,9 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .alarm-more { margin: 14px 0; }
 .alarm-more summary { cursor: pointer; color: var(--star); font-size: 14px; }
 .alarm-snooze { display: flex; align-items: center; gap: 10px; font-size: 14px; }
-.alarm-snooze select, .focus-dialog select { font: inherit; font-size: 15px; color: var(--star); background: var(--night); border: 1px solid color-mix(in srgb, var(--star) 20%, transparent); border-radius: calc(8px * var(--round)); padding: 8px 10px; }
+.alarm-snooze select, .focus-dialog select, .field select { font: inherit; font-size: 15px; color: var(--star); background: var(--night); border: 1px solid color-mix(in srgb, var(--star) 20%, transparent); border-radius: calc(8px * var(--round)); padding: 8px 10px; }
 .focus-dialog label { display: grid; gap: 6px; font-size: 13px; margin-bottom: 16px; }
-.focus-dialog select { width: 100%; }
+:is(.focus-dialog, .field) select { width: 100%; }
 
 /* ---- the command box (js/command.js) ---- */
 .command-box { width: min(calc(92vw / var(--zoom)), 600px); max-width: 92vw; padding: 0; margin-top: 12vh; overflow: hidden; }
@@ -224,11 +224,15 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .tour-looks button:hover { background: color-mix(in srgb, var(--star) 8%, transparent); }
 .tour-looks [aria-pressed="true"] { border-color: var(--beam); }
 .tour-looks i { height: 56px; border-radius: 6px; background: linear-gradient(var(--c), var(--c)) 10px 12px / 46% 5px no-repeat, linear-gradient(var(--c), var(--c)) 10px 24px / 28% 5px no-repeat, radial-gradient(circle at 84% 72%, var(--b) 9px, transparent 10px), var(--a); border: 1px solid color-mix(in srgb, var(--star) 16%, transparent); }
+.tour-back { padding-right: 4px; } .tour-back button { border-radius: 999px; } .tour-back [data-back] { font-weight: 700; } .tour-back [data-done] { width: 32px; height: 32px; display: grid; place-items: center; font-size: 18px; opacity: .75; }
+.tour-back [data-done]:hover { opacity: 1; }
 .tour-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 26px; }
 
 @media (max-width: 1280px) { #btn-mini { display: none; } }
+@media (max-width: 1500px) { #btn-stop { display: none; } }  /* the sleep timer's menu has it too */
 @media (max-width: 720px) {
   .health-btn { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 30; background: var(--rise); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); height: 34px; }
+  body:has(> #btn-health) > .tour-back { top: calc(max(8px, env(safe-area-inset-top)) + 42px); }
   .command-box { margin-top: 6vh; }
   .tour { padding: 22px; }
   .tour-looks span { overflow: hidden; text-overflow: ellipsis; }
@@ -384,6 +388,7 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .pill.small { padding: 5px 14px; font-size: 13px; }
 .copies-dialog { width: min(calc(94vw / var(--zoom)), 560px); }
 .copy-list { max-height: 56vh; overflow: auto; margin-top: 0; }
+.copy-list small.better { color: var(--beam); }
 .copy-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .copy-hear { position: relative; flex: none; }
 .copy-hear svg { position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; color: #fff; filter: drop-shadow(0 0 5px #000); opacity: .9; }
@@ -433,6 +438,10 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .clock-grid [data-level="2"] { background: color-mix(in srgb, var(--beam) 55%, var(--void)); }
 .clock-grid [data-level="3"] { background: color-mix(in srgb, var(--beam) 78%, var(--void)); }
 .clock-grid [data-level="4"] { background: var(--beam); }
+.page [data-mood="happy"] { --mood: #e0a021; } .page [data-mood="dark"] { --mood: #cf4b53; } .page [data-mood="warm"] { --mood: #3aa37c; } .page [data-mood="quiet"] { --mood: #5a7fd8; }
+.clock-grid.moods button { background: var(--mood, color-mix(in srgb, var(--star) 22%, transparent)); }
+.mood-key:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; font-size: 14px; } .mood-key p { flex-basis: 100%; margin: 0; }
+.mood-key span, .mood-word { display: inline-flex; align-items: center; gap: 7px; } .mood-word { display: flex; margin-top: 3px; } :is(.mood-key, .mood-word) i { width: 11px; height: 11px; border-radius: 3px; background: var(--mood); }
 .clock-grid button:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--star); outline-offset: 1px; }
 .day-parts { width: 100%; max-width: 780px; border-collapse: collapse; }
 .day-parts :is(th, td) { text-align: left; padding: 13px 14px 13px 0; border-top: 1px solid var(--line); vertical-align: top; }
@@ -656,7 +665,8 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 @media (max-width: 480px) { .guess-picks { grid-template-columns: 1fr; } .guess-picks button { padding: 12px 14px; } .guess-ring, .guess-cover { width: 132px; height: 132px; margin-block: 10px 18px; } }
 
 /* where you were (js/places.js) */
-.sky { position: relative; height: 300px; margin: 18px 0; border-radius: 14px; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--beam) 18%, transparent), transparent 60%), radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff8, transparent), radial-gradient(1px 1px at 45% 80%, #fff6, transparent), radial-gradient(1px 1px at 85% 25%, #fff6, transparent), #0a0a14; overflow: hidden; }
+.sky { position: relative; aspect-ratio: 16 / 9; max-width: 860px; margin: 18px 0; border-radius: 14px; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--beam) 18%, transparent), transparent 60%), radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 60%, #fff8, transparent), radial-gradient(1px 1px at 45% 80%, #fff6, transparent), radial-gradient(1px 1px at 85% 25%, #fff6, transparent), #0a0a14; overflow: hidden; }
+.sky svg { position: absolute; inset: 0; width: 100%; height: 100%; } .sky path { fill: #ffffff14; stroke: #ffffff3d; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .sky button { position: absolute; width: max(var(--d), 32px); height: max(var(--d), 32px); translate: -50% -50%; display: grid; place-items: center; color: #fff; } .sky i { width: var(--d); height: var(--d); border-radius: 50%; background: radial-gradient(circle, #fff, color-mix(in srgb, var(--beam) 80%, transparent) 45%, transparent 72%); transition: scale .25s; } .sky button:is(:hover, .on) i { scale: 1.35; } .sky span { position: absolute; top: 100%; white-space: nowrap; font-size: 12px; text-shadow: 0 1px 4px #000; }
 .places-page .chips small { opacity: .65; margin-left: 3px; } .places-page .look-rows em { margin-left: auto; font-style: normal; color: var(--haze); font-size: 13px; }
 .make-row { margin-bottom: 14px; } .credit-rows .encore { padding-left: 10px; }
@@ -879,13 +889,13 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
   .feed-item { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; } .feed-art .cover { width: 96px; }
   .feed-acts { flex-wrap: wrap; gap: 6px; } .feed-acts .ghost { padding: 5px 10px; white-space: nowrap; }
   .look-doors { grid-template-columns: 1fr 1fr; }
-  .look-top .stat-card:nth-child(3):last-child { grid-column: 1 / -1; }
+  .look-top .stat-card:nth-child(odd):last-child { grid-column: 1 / -1; }
   .w-years { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .w-years a { padding: 28px 8px; font-size: 30px; text-align: center; }
   .who-grid { gap: 16px 10px; } .who-grid button { width: 78px; } .who-grid .avatar { width: 72px; height: 72px; font-size: 30px; }
 }
 
 /* a message shows up top while the phone player is open, so it isn't lying on the play button */
-@media (max-width: 720px) { body:has(.app.now-open) .toast { bottom: auto; top: calc(54px + env(safe-area-inset-top)); } }
+@media (max-width: 720px) { body:has(.app.now-open) .toast { bottom: auto; top: calc(54px + env(safe-area-inset-top)); z-index: 41; } }
 .toast { text-wrap: balance; }
 .hero + #list > .empty { padding: 28px var(--page-x, 26px); }
 @media (max-width: 720px) {
@@ -894,4 +904,5 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 }
 
 /* you're in another window (pace.js): what only drifts waits for you */
-:root[data-away] :is(.orb-art, .stage-art, .beam) { animation-play-state: paused !important; }
+:root[data-away] :is(.orb-art, .stage-art, .beam, .eq b, .dj-orb i, .g-record, .g-reel i, .g-spool i, .g-cog, .g-juke-spin, .g-marquee span, .g-vfd-line span,
+  .cm-back, .cv-art, .cz-sky, .cw-grid img, .cine .rest i, .bubble.typing i, .cw-row > div, .gift-wrap) { animation-play-state: paused !important; }

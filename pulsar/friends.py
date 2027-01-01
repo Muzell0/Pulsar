@@ -47,6 +47,7 @@ RELAY = "https://ntfy.sh"
 KEPT_FOR = 12 * 3600           # how long the relay keeps a note
 AGAIN_AFTER = 11 * 3600        # not confirmed: send it again just before it's forgotten
 GIVE_UP_AFTER = 14 * 86400
+PICK_FOR = 2 * 86400           # a song of the day is old news after this
 FEED_GAP = 5 * 60              # ntfy.sh allows 250 notes a day: what's playing goes out this often at most
 FEED_A_DAY = 150
 WEEK_EVERY = 3 * 3600
@@ -131,6 +132,28 @@ def slim(t: Track | dict) -> dict:
         if COVER.match(d.get("cover") or "") and len(d["cover"]) <= 250:
             out["cover"] = d["cover"]
     return out
+
+
+def fitted(note: dict) -> dict:
+    """The note, small enough to send: long names get shorter and long lists lose their end. What someone wrote stays whole."""
+    def fits() -> bool:
+        return len(json.dumps(note, separators=(",", ":"), ensure_ascii=False).encode()) <= MAX_NOTE - 250  # room for its id and a signature
+    if fits():
+        return note
+    note = json.loads(json.dumps(note))
+    songs = [t for t in (note.get("song"), *(note.get("songs") or [])) if isinstance(t, dict)]
+    for most in (80, 40, 24):
+        for t in songs:
+            t |= {"title": t["title"][:most], "artists": [a[:most] for a in t["artists"][:2]]}
+            if most < 80:
+                t.pop("cover", None)
+        for who in (note.get("members") or note.get("people") or []):
+            who[:] = [x[:most // 4 * 3] if i == (2 if "members" in note else 1) else x for i, x in enumerate(who)]
+        if fits():
+            return note
+    while len(note.get("artists") or []) > 5 and not fits():
+        note["artists"] = note["artists"][:-3]
+    return note
 
 
 # ---- the locks ------------------------------------------------------------------------------
@@ -224,6 +247,7 @@ class Friends:
         self._song: tuple[dict, float] | None = None
         self._feed_due: float | None = None
         self._feed_at = 0.0
+        self._feed_told = 0.0                       # the time in the last one that went out
         self._feed_days: list[float] = []
         self._week_at = 0.0
         self._seen: dict[str, None] = {}            # the relay's ids of notes already read
@@ -275,6 +299,7 @@ class Friends:
             if share is not None and share != self.me["share"]:
                 self.me["share"] = share
                 self._new_feed()  # off: what was sent stops opening for anyone who kept the old key
+                self.circles.send_pick()
             if renamed:
                 for f in self._all("friend"):
                     self._send(f["id"], self._hello())
@@ -348,6 +373,7 @@ class Friends:
         if r and r["state"] == "wants":
             return self.accept(fid)
         with self.db.conn() as c:
+            c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))  # a goodbye from before doesn't count anymore
             c.execute("INSERT OR REPLACE INTO friends (id, name, state, inbox, added_at) VALUES (?, ?, 'asked', ?, ?)",
                       (fid, name, inbox.hex(), time.time()))
         self._send(fid, {"k": "ask"}, note_id="ask" + fid)
@@ -360,13 +386,13 @@ class Friends:
             raise FriendError("They haven't asked you")
         self._set(fid, state="friend", inbox=None)
         self._send(fid, self._hello())
-        self.circles.send_five([fid])
-        self._soon()
+        self._soon(fid)
         self._changed.set()
         return self._get(fid)
 
     def remove(self, fid: str) -> None:
-        """Unfriend, take back a question, or say no to one. They aren't told, their list just updates."""
+        """Unfriend, take back a question, or say no to one. They aren't told, their list just updates. The goodbye is sent
+        again until their Pulsar says it got it, and answers whatever else they still send."""
         f = self._get(fid)
         with self.db.conn() as c:
             c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))
@@ -376,6 +402,7 @@ class Friends:
             else:
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
         if f["state"] == "friend":
+            self.circles.forget_friend(fid)
             self.together.forget_friend(fid)
             self.gifts.forget_friend(fid)
             self._send(fid, {"k": "bye"})
@@ -383,8 +410,10 @@ class Friends:
             self._save()
         self._changed.set()
 
-    def _soon(self) -> None:
-        """A new friend sees what's on now, not only the next song."""
+    def _soon(self, fid: str) -> None:
+        """A new friend sees your top five, your song of the day, and what's on now, not only the next song."""
+        self.circles.send_five([fid])
+        self.circles.send_pick([fid])
         self._week_at = 0.0
         if self.me["share"] and self._song:
             self._feed_due = max(time.time() + 5, self._feed_at + 30)
@@ -395,7 +424,7 @@ class Friends:
         text = text.strip()
         if not text and not track:
             raise FriendError("Write something first")
-        if len(text) > MAX_TEXT or len(text.encode()) > 1600:
+        if len(text) > MAX_TEXT or len(json.dumps(text, ensure_ascii=False).encode()) > 1600:
             raise FriendError("That message is too long. Send it in two parts.")
         return text, slim(track) if track else None
 
@@ -473,11 +502,12 @@ class Friends:
         self._work.set()
 
     def quiet(self) -> None:
-        """A private session started: the song on now isn't shared either."""
-        self._song = self._feed_due = None
+        """A private session started: the song on now isn't shared either, nor told to whoever sent it to you."""
+        self._song = self._feed_due = self.circles.on = None
 
     def _feed_note(self) -> dict:
-        note: dict = {"k": "feed", "at": self._song[1], "song": self._song[0]} if self._song else {"k": "feed", "at": time.time()}
+        # a little later than the last one, or friends would skip news that comes with a song they've seen
+        note: dict = {"k": "feed", "at": max(self._song[1], self._feed_told + .001), "song": self._song[0]} if self._song else {"k": "feed", "at": time.time()}
         if pick := self.circles.my_pick():
             note["pick"] = pick
         if time.time() - self._week_at > WEEK_EVERY:
@@ -495,8 +525,8 @@ class Friends:
         note_id = note_id or uuid.uuid4().hex
         now = time.time()
         with self.db.conn() as c:
-            if note["k"] == "hello":  # only the newest one counts
-                c.execute("DELETE FROM outbox WHERE friend_id = ? AND json_extract(body, '$.k') = 'hello'", (fid,))
+            if note["k"] in ("hello", "five", "pick"):  # only the newest one counts
+                c.execute("DELETE FROM outbox WHERE friend_id = ? AND json_extract(body, '$.k') = ?", (fid, note["k"]))
             c.execute("INSERT OR REPLACE INTO outbox (id, friend_id, body, first_at, next_at) VALUES (?, ?, ?, ?, ?)",
                       (note_id, fid, json.dumps({**note, "n": note_id}), now, now))
         self._work.set()
@@ -529,6 +559,24 @@ class Friends:
         self._wait_until = time.time() + (900 if r.status_code == 429 else 300)
         return False
 
+    def _locked(self, rid: str, fid: str, note: dict) -> tuple[str, str] | None:
+        """Where a note goes and how it looks there. None: it can't be sent, so it's out of the way of the others."""
+        try:
+            if fid.startswith("g:"):
+                secret = bytes.fromhex(self.circles.group(fid[2:])["key"])
+            else:
+                secret, note = self.keys.to(bytes.fromhex(fid)), fitted(note)
+            return topic(secret), lock(secret, note)
+        except (FriendError, ValueError) as e:
+            log.warning("Friends: a %s note couldn't be sent (%s)", note["k"], e)
+        with self.db.conn() as c:
+            c.execute("DELETE FROM outbox WHERE id = ?", (rid,))
+            for table in ("messages", "group_messages"):
+                c.execute(f"UPDATE {table} SET state = 'long' WHERE id = ?", (rid,))
+        if note["k"] == "msg":
+            self.tell({"type": "friends", **({"group": fid[2:]} if fid.startswith("g:") else {"chat": fid})})
+        return None
+
     async def send_waiting(self, http: httpx.AsyncClient) -> None:
         """One round: everything in the outbox that's due, then what you're playing."""
         now = time.time()
@@ -536,7 +584,7 @@ class Friends:
             due = c.execute("SELECT * FROM outbox WHERE next_at <= ? ORDER BY first_at LIMIT 40", (now,)).fetchall()
         for r in due:
             note, fid = json.loads(r["body"]), r["friend_id"]
-            if now - r["first_at"] > GIVE_UP_AFTER:
+            if now - r["first_at"] > (PICK_FOR if note["k"] == "pick" else GIVE_UP_AFTER):
                 with self.db.conn() as c:
                     c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
                     c.execute("UPDATE messages SET state = 'failed' WHERE id = ?", (r["id"],))
@@ -549,21 +597,14 @@ class Friends:
                         c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
                     continue
                 where, text = topic(bytes.fromhex(f["inbox"])), self._ask_note(bytes.fromhex(f["inbox"]), fid)
-            elif fid.startswith("g:"):
-                try:
-                    secret = bytes.fromhex(self.circles.group(fid[2:])["key"])
-                except FriendError:
-                    with self.db.conn() as c:
-                        c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
-                    continue
-                where, text = topic(secret), lock(secret, note)
+            elif (locked := self._locked(r["id"], fid, note)) is None:
+                continue
             else:
-                secret = self.keys.to(bytes.fromhex(fid))
-                where, text = topic(secret), lock(secret, note)
+                where, text = locked
             if not await self._post(http, where, text):
                 return
             with self.db.conn() as c:
-                if note["k"] in ("bye", "ack") or (fid.startswith("g:") and r["next_at"] > r["first_at"]):  # nobody confirms these
+                if note["k"] == "ack" or (fid.startswith("g:") and r["next_at"] > r["first_at"]):  # nobody confirms these
                     c.execute("DELETE FROM outbox WHERE id = ?", (r["id"],))
                 else:
                     c.execute("UPDATE outbox SET next_at = ? WHERE id = ?", (time.time() + AGAIN_AFTER, r["id"]))
@@ -594,7 +635,7 @@ class Friends:
                 note.pop("pick", None)
             text = lock(self.me["feed"], note)
         if await self._post(http, topic(self.me["feed"]), text):
-            self._feed_due, self._feed_at = None, now
+            self._feed_due, self._feed_at, self._feed_told = None, now, note["at"]
             self._feed_days.append(now)
             if "week" in note:
                 self._week_at = now
@@ -609,6 +650,9 @@ class Friends:
                 out[topic(bytes.fromhex(f["feed_key"]))] = ("feed", f["id"])
         for key, gid in self.circles.addresses().items():
             out[topic(key)] = ("group", gid)
+        with self.db.conn() as c:
+            for r in c.execute("SELECT friend_id FROM outbox WHERE json_extract(body, '$.k') = 'bye'"):
+                out.setdefault(topic(self.keys.by(bytes.fromhex(r["friend_id"]))), ("gone", r["friend_id"]))
         return out
 
     def receive(self, where: tuple[str, str], text: str) -> None:
@@ -617,6 +661,8 @@ class Friends:
             return self._asked(text)
         if kind == "group":
             return self.circles.receive(fid, text)
+        if kind == "gone":
+            return self._still_writes(fid, text)
         try:
             f = self._get(fid)
         except FriendError:
@@ -644,15 +690,33 @@ class Friends:
                 c.executemany("UPDATE messages SET state = 'delivered' WHERE id = ? AND friend_id = ? AND mine = 1", [(i, fid) for i in ids])
             self.tell({"type": "friends", "chat": fid})
         elif k == "bye":
+            self.circles.forget_friend(fid, tell=False)
             self.together.forget_friend(fid)
             self.gifts.forget_friend(fid)
             with self.db.conn() as c:
                 c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))
                 c.execute("DELETE FROM friends WHERE id = ?", (fid,))
+            self._confirm(fid, note)
             self._new_feed()
             self._save()
             self._changed.set()
             self.tell({"type": "friends"})
+
+    def _still_writes(self, fid: str, text: str) -> None:
+        """A note from someone you removed: their Pulsar got the goodbye, or it didn't and hears it again."""
+        if not (note := unlock(self.keys.by(bytes.fromhex(fid)), text)):
+            return
+        with self.db.conn() as c:
+            bye = c.execute("SELECT * FROM outbox WHERE friend_id = ? AND json_extract(body, '$.k') = 'bye'", (fid,)).fetchone()
+            if not bye:
+                return
+            if note.get("k") == "ack" and isinstance(note.get("ids"), list):
+                if bye["id"] in note["ids"]:
+                    c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))
+                    self._changed.set()
+            elif bye["next_at"] - time.time() < AGAIN_AFTER - 600:  # not for each of many notes
+                c.execute("UPDATE outbox SET next_at = ? WHERE id = ?", (time.time(), bye["id"]))
+                self._work.set()
 
     def _confirm(self, fid: str, note: dict) -> None:
         if isinstance(note.get("n"), str):
@@ -675,6 +739,7 @@ class Friends:
             r = c.execute("SELECT state FROM friends WHERE id = ?", (fid,)).fetchone()
             waiting = c.execute("SELECT COUNT(*) FROM friends WHERE state = 'wants'").fetchone()[0]
             if r is None and waiting < MAX_ASKS:
+                c.execute("DELETE FROM outbox WHERE friend_id = ?", (fid,))  # they ask again, so they know about a goodbye
                 c.execute("INSERT INTO friends (id, name, state, added_at) VALUES (?, ?, 'wants', ?)", (fid, name, time.time()))
         if r is None and waiting < MAX_ASKS:
             self.tell({"type": "friends", "asked": name})
@@ -688,7 +753,7 @@ class Friends:
         with self.db.conn() as c:
             c.execute("DELETE FROM outbox WHERE id = ?", ("ask" + fid,))
         self._send(fid, self._hello())
-        self._soon()
+        self._soon(fid)
         self._changed.set()
         self.tell({"type": "friends", "joined": name})
 

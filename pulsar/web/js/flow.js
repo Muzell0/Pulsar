@@ -73,15 +73,15 @@ export async function scenes() {
     const r = await attempt(() => api("/api/scenes"));
     if (!r) return;
     d.innerHTML = `<form method="dialog"><h2>Scenes</h2><p class="page-sub">A scene keeps the queue, the spot, the speaker, the volume and speed, and this device's sound and design.</p>
-      ${r.scenes.length ? `<ul class="scene-list">${r.scenes.map((s) => `<li><button type="button" data-go="${s.id}">${coverHTML(s.track?.cover)}<span><b>${esc(s.name)}</b><small>${esc(s.track?.title ?? "")}, ${clock(s.position)}${s.speaker ? ` • ${esc(s.speaker)}` : ""}</small></span></button>
-        <button type="button" class="icon-btn" data-drop="${s.id}" aria-label="Remove ${esc(s.name)}">${icon("i-trash")}</button></li>`).join("")}</ul>` : ""}
+      ${r.scenes.length ? `<ul class="scene-list">${r.scenes.map((s) => `<li><button type="button" data-go="${esc(s.id)}">${coverHTML(s.track?.cover)}<span><b>${esc(s.name)}</b><small>${esc(s.track?.title ?? "")}, ${clock(s.position)}${s.speaker ? ` • ${esc(s.speaker)}` : ""}</small></span></button>
+        <button type="button" class="icon-btn" data-drop="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">${icon("i-trash")}</button></li>`).join("")}</ul>` : ""}
       <label class="field">Save this moment as<input name="name" maxlength="60" placeholder="Rainy Sunday" autocomplete="off"></label>
       <div class="dialog-actions"><button type="button" class="ghost" data-close>Close</button><button class="pill">Save</button></div></form>`;
     $("form", d).onsubmit = async (e) => {
       e.preventDefault();
       const name = e.target.name.value.trim(), device = {};
       if (!name) return e.target.name.focus();
-      for (const k of DEVICE) { const v = localStorage.getItem(k); if (v) device[k] = v; }
+      for (const k of DEVICE) { device[k] = localStorage.getItem(k) ?? ""; }  // "": the way it comes
       if (await attempt(() => post("/api/scenes", { name, device }))) { toast(`${name} is saved`); draw(); }
     };
   };
@@ -95,7 +95,7 @@ export async function scenes() {
   d.showModal();
 }
 function wear(r) {
-  for (const k of DEVICE) if (r.device[k]) try { localStorage.setItem(k, r.device[k]); } catch { /* private window */ }
+  for (const k of DEVICE) if (k in r.device) try { r.device[k] ? localStorage.setItem(k, r.device[k]) : localStorage.removeItem(k); } catch { /* private window */ }
   dispatchEvent(new CustomEvent("pulsar:sound", { detail: loadSound() }));
   dispatchEvent(new CustomEvent("pulsar:eq", { detail: loadEq() }));
   applyTheme();
@@ -170,9 +170,9 @@ export async function year(main, arg, alive) {
 const CLIP = 15;
 export async function swipe(main, _, alive, cleanup) {
   const audio = new Audio();
-  let cards = [], kept = 0, playlist = null, loading = null, busy = false, stopAt = null;
-  cleanup(() => { audio.pause(); audio.src = ""; removeEventListener("keydown", keys); });
-  const more = () => (loading ??= api("/api/discover/cards").then((r) => { const have = new Set(cards.map((c) => c.id)); cards.push(...r.cards.filter((c) => !have.has(c.id))); return true; }).finally(() => { loading = null; }));
+  let cards = [], kept = 0, playlist = null, loading = null, busy = false, stopAt = null, failed = null;
+  cleanup(() => { audio.pause(); audio.src = ""; removeEventListener("keydown", keys, true); });
+  const more = () => (loading ??= api("/api/discover/cards").then((r) => { failed = null; const have = new Set(cards.map((c) => c.id)); cards.push(...r.cards.filter((c) => !have.has(c.id))); return true; }, (e) => { failed = e; throw e; }).finally(() => { loading = null; }));
   main.innerHTML = `<div class="page guess"><h1 class="page-title">Swipe to discover</h1><p class="lede">Songs you don't have, 15 seconds each. Right keeps it, left never shows it again.</p><p><button class="pill" data-start>Start</button></p></div>`;
   const clip = () => {
     const t = cards[0], at = t.duration ? Math.min(t.duration * 0.3, 60) : 0;
@@ -184,6 +184,8 @@ export async function swipe(main, _, alive, cleanup) {
   };
   const draw = () => {
     if (!alive()) return;
+    if (!cards.length) audio.pause();
+    if (!cards.length && failed) { main.innerHTML = `<div class="page guess"><p class="empty">Pulsar couldn't get more songs. ${esc(failed.message)}</p><p><button class="pill" data-start>Try again</button></p>${done()}</div>`; return; }
     if (!cards.length) { main.innerHTML = `<div class="page guess"><p class="empty">That's all for now. Like or play something else and there will be more.</p>${done()}</div>`; return; }
     main.innerHTML = `<div class="page guess swipe-page"><div class="swipe-deck">${cards.slice(0, 3).reverse().map((t, i, a) => `<article class="swipe-card${i === a.length - 1 ? " front" : ""}" style="--back:${a.length - 1 - i}">${coverHTML(t.cover)}<i class="run"></i><b>${esc(t.title)}</b><small>${esc(artists(t))}</small><small class="why">${t.because ? `Because of ${esc(t.because)}` : ""}</small><span class="yes">Keep</span><span class="no">Never</span></article>`).join("")}</div>
       <div class="swipe-acts"><button data-no aria-label="Never show it again">${icon("i-x")}</button><button data-again aria-label="Play it again">${icon("i-play")}</button><button data-yes aria-label="Keep it">${icon("i-heart")}</button></div>${done()}</div>`;
@@ -203,7 +205,7 @@ export async function swipe(main, _, alive, cleanup) {
     if (!r) { el.className = "swipe-card front"; el.style.transform = ""; return; }
     cards.shift();
     if (keep) { kept += 1; playlist = r.playlist; store.refreshLibrary(); }
-    if (cards.length < 4) { const wait = more().catch(() => {}); if (!cards.length) await wait; }
+    if (cards.length < 4) { const wait = more().catch(() => {}); if (!cards.length) { main.innerHTML = `<div class="page guess"><p class="empty"><span class="spinner" aria-hidden="true"></span> Finding more songs…</p></div>`; await wait; } }
     draw();
   };
   const drag = (el) => {
@@ -218,10 +220,11 @@ export async function swipe(main, _, alive, cleanup) {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.start !== undefined) {
+      const words = b.textContent;
       b.disabled = true; b.textContent = "Finding songs…";
       audio.play().catch(() => {});  // from this tap on, the phone lets it play
       ctx.pause();
-      if (await attempt(more)) draw(); else if (alive()) { b.disabled = false; b.textContent = "Start"; }
+      if (await attempt(more)) draw(); else if (alive()) { b.disabled = false; b.textContent = words; }
     }
     if (b.dataset.yes !== undefined) decide(true);
     if (b.dataset.no !== undefined) decide(false);
@@ -318,16 +321,18 @@ let practising = null;
 export function practise() {
   const s = ctx.state(), t = s.current;
   if (!s.loop) return toast("Loop a section first, then practise it");
+  // What the speed was: back to that afterwards, for this kind of track (long ones remember theirs).
+  const was = practising?.was ?? s.speed ?? 1, long = !!t.spoken || (t.duration || 0) >= 1200;
   practising?.stop();
   const el = Object.assign(document.createElement("div"), { className: "practice" });
   el.setAttribute("role", "group"); el.setAttribute("aria-label", "Practice");
   let speed = 0.7, passes = 0, last = ctx.position(), auto = true;
-  const set = (v) => { speed = Math.round(Math.max(0.5, Math.min(1, v)) * 100) / 100; passes = 0; attempt(() => post("/api/player/speed", { speed })); draw(); };
+  const set = (v) => { speed = Math.round(Math.max(0.5, Math.min(1, v)) * 100) / 100; passes = 0; attempt(() => post("/api/player/speed", { speed, long })); draw(); };
   const draw = () => {
     el.innerHTML = `<b>${Math.round(speed * 100)}%</b><div class="practice-bar"><i style="width:${((speed - 0.5) / 0.5) * 100}%"></i></div><button class="ghost small" data-slow>Slower</button><button class="pill small" data-got>${speed >= 1 ? "Full speed" : "Got it"}</button>
       <label class="switch"><input type="checkbox"${auto ? " checked" : ""}>Speed up every 3 times</label><button class="icon-btn" data-x aria-label="Stop practising">${icon("i-x")}</button><span class="practice-dots" aria-hidden="true">${"<i></i>".repeat(passes)}</span>`;
   };
-  const stop = () => { clearInterval(watch); el.remove(); practising = null; if (ctx.state()?.speed !== 1) post("/api/player/speed", { speed: 1 }).catch(() => {}); };
+  const stop = () => { clearInterval(watch); el.remove(); practising = null; post("/api/player/speed", { speed: was, long }).catch(() => {}); };
   const watch = setInterval(() => {
     const now = ctx.state();
     if (now?.current?.id !== t.id || !now.loop) return stop();
@@ -338,6 +343,6 @@ export function practise() {
   el.onclick = (e) => { const b = e.target.closest("button")?.dataset; if (!b) return; if (b.slow !== undefined) set(speed - 0.05); if (b.got !== undefined && speed < 1) set(speed + 0.05); if (b.x !== undefined) stop(); };
   el.onchange = (e) => { auto = e.target.checked; };
   document.body.append(el);
-  practising = { stop };
+  practising = { stop, was };
   set(0.7);
 }

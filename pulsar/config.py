@@ -7,11 +7,15 @@ Where pulsar.toml lives:
 """
 from __future__ import annotations
 
+import logging
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+log = logging.getLogger("pulsar.config")
 
 COOKIE_BROWSERS = ("firefox", "chrome", "edge", "brave", "opera", "vivaldi")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +54,8 @@ class Settings:
     youtube_cookies: str = ""
     # The ntfy server friends' notes go through (friends.py). Friends must all use the same one.
     friends_relay: str = "https://ntfy.sh"
+    # Other names this Pulsar may be opened by, like one your own reverse proxy gives it (guard.py).
+    allowed_hosts: list[str] = field(default_factory=list)
     # The file these settings came from (and get saved back to).
     path: Path | None = None
 
@@ -82,6 +88,36 @@ def default_config_path() -> Path:
     return app_home() / "pulsar.toml" if FROZEN else PROJECT_ROOT / "pulsar.toml"
 
 
+def _read(path: Path) -> dict:
+    """What's in the file. One with a mistake in it never stops Pulsar: it's put aside as pulsar.toml.broken,
+    and every setting in it that still makes sense is used."""
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")  # some editors put a mark in front
+    except UnicodeDecodeError:
+        text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "cp1252", "replace")
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        log.warning("There's a mistake in %s (%s). Using what's readable. The file as it was is next to it, as %s.broken", path, e, path.name)
+    raw: dict = {}
+    for part in re.split(r"^(?=[A-Za-z_]+[ \t]*=)", text, flags=re.M):
+        first = part.split("\n", 1)[0]
+        for t in (part, part.replace("\\", "/"), first, first.replace("\\", "/")):  # C:\Music in quotes is the usual mistake
+            try:
+                raw |= tomllib.loads(t)
+                break
+            except tomllib.TOMLDecodeError:
+                continue
+    if not raw.get("token"):
+        raw.pop("host", None)  # without its secret, Pulsar is only open to this PC
+    try:
+        path.with_name(path.name + ".broken").write_bytes(data)
+    except OSError as e:
+        log.warning("Couldn't put it aside: %s", e)
+    return raw
+
+
 def load_settings(path: Path | None = None) -> Settings:
     s = Settings()
     path = path or _find_config()
@@ -89,14 +125,14 @@ def load_settings(path: Path | None = None) -> Settings:
         s.path = default_config_path()
         return s
     s.path = path
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    raw = _read(path)
     base = path.parent
     if "host" in raw:
         s.host = str(raw["host"])
     if "port" in raw:
-        s.port = int(raw["port"])
+        s.port = int(raw["port"]) if re.fullmatch(r"\d{1,5}", str(raw["port"])) else s.port
     if "music_dirs" in raw:
-        s.music_dirs = [_resolve(base, p) for p in raw["music_dirs"]]
+        s.music_dirs = [_resolve(base, p) for p in ([raw["music_dirs"]] if isinstance(raw["music_dirs"], str) else raw["music_dirs"])]
     if "data_dir" in raw:
         s.data_dir = _resolve(base, raw["data_dir"])
     if "token" in raw:
@@ -104,13 +140,15 @@ def load_settings(path: Path | None = None) -> Settings:
     if "audio_quality" in raw:
         q = str(raw["audio_quality"]).lower()
         if q not in ("compat", "best"):
-            raise ValueError("audio_quality must be 'compat' or 'best'")
-        s.audio_quality = q
+            log.warning("audio_quality must be 'compat' or 'best', not %s", q)
+        else:
+            s.audio_quality = q
     if "whisper_model" in raw:
         w = str(raw["whisper_model"]).lower()
         if w not in ("off", "base", "small", "medium"):
-            raise ValueError("whisper_model must be off, base, small or medium")
-        s.whisper_model = w
+            log.warning("whisper_model must be off, base, small or medium, not %s", w)
+        else:
+            s.whisper_model = w
     if "spotify_client_id" in raw:
         s.spotify_client_id = str(raw["spotify_client_id"]).strip()
     if "tidal_client_id" in raw:
@@ -123,16 +161,18 @@ def load_settings(path: Path | None = None) -> Settings:
         b = str(raw["youtube_cookies"]).lower().strip()
         s.youtube_cookies = b if b in COOKIE_BROWSERS or b == "pulsar" else ""
     if "friends_relay" in raw:
-        s.friends_relay = str(raw["friends_relay"]).strip().rstrip("/")
-        if not s.friends_relay.startswith(("https://", "http://")):
-            raise ValueError("friends_relay must be a web address, like https://ntfy.sh")
+        relay = str(raw["friends_relay"]).strip().rstrip("/")
+        if not relay.startswith(("https://", "http://")):
+            log.warning("friends_relay must be a web address, like https://ntfy.sh, not %s", relay)
+        else:
+            s.friends_relay = relay
+    if "allowed_hosts" in raw:
+        s.allowed_hosts = [str(h).strip() for h in ([raw["allowed_hosts"]] if isinstance(raw["allowed_hosts"], str) else raw["allowed_hosts"]) if str(h).strip()]
     return s
 
 
-def save_settings(s: Settings) -> Path:
-    """Write the settings back to pulsar.toml (comments are not preserved)."""
-    path = s.path or default_config_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+def settings_text(s: Settings, leave: tuple = ()) -> str:
+    """The settings as pulsar.toml, one line each. leave: settings that don't go in."""
 
     def q(v: str) -> str:
         return '"' + str(v).replace("\\", "/").replace('"', '\\"') + '"'
@@ -151,10 +191,18 @@ def save_settings(s: Settings) -> Path:
         f"spotify_playback = {'true' if s.spotify_playback else 'false'}",
         f"youtube_cookies = {q(s.youtube_cookies)}",
         *([f"friends_relay = {q(s.friends_relay)}"] if s.friends_relay != Settings.friends_relay else []),
+        *([f"allowed_hosts = [{', '.join(q(h) for h in s.allowed_hosts)}]"] if s.allowed_hosts else []),
         f"data_dir = {q(s.data_dir)}",
         "",
     ]
-    path.write_text("\n".join(lines), encoding="utf-8")
+    return "\n".join(ln for ln in lines if ln.split(" = ")[0] not in leave)
+
+
+def save_settings(s: Settings) -> Path:
+    """Write the settings back to pulsar.toml (comments are not preserved)."""
+    path = s.path or default_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(settings_text(s), encoding="utf-8")
     s.path = path
     return path
 
@@ -180,7 +228,7 @@ def move_old_install() -> str | None:
         return None
     home.mkdir(parents=True, exist_ok=True)
     s = load_settings(old_toml) if old_toml.is_file() else Settings()
-    if not old_toml.is_file() or "data_dir" not in tomllib.loads(old_toml.read_text(encoding="utf-8")):
+    if not old_toml.is_file() or "data_dir" not in _read(old_toml):
         s.data_dir = old_data  # that copy's default: data next to the code
     moved = []
     if s.data_dir.resolve() == old_data.resolve() and old_data.is_dir():

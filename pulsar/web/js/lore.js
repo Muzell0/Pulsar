@@ -3,6 +3,7 @@
 
 import { api, post } from "./api.js";
 import * as store from "./store.js";
+import { outlines } from "./geo.js";
 import { $, $$, artists, attempt, coverHTML, esc, openDialog, plural, starsHTML, toast } from "./ui.js";
 
 let ctx;
@@ -93,26 +94,72 @@ export async function editGoals(r = null, done = null) {
 }
 
 // ---------- where your artists are from ----------
-let shapes = null;
 export async function world(main, _, alive) {
-  const [w, map] = await Promise.all([api("/api/world"), shapes ?? fetch("world.json").then((r) => r.json())]);
+  const [first, map] = await Promise.all([api("/api/world"), outlines()]);
   if (!alive()) return;
-  shapes = map;
-  const have = Object.keys(w.countries), most = Math.max(1, ...have.map((c) => w.countries[c].artists));
-  const heat = (c) => (w.countries[c] ? `style="--k:${(0.35 + 0.65 * Math.sqrt(w.countries[c].artists / most)).toFixed(2)}" class="on"` : "");
-  const tops = have.sort((a, b) => w.countries[b].artists - w.countries[a].artists);
+  let w = first, picked = null;
+  const shape = (c, d) => (typeof d === "string" ? `<path data-c="${c}" d="${d}"><title>${esc(land(c))}</title></path>` : `<circle data-c="${c}" cx="${d[0]}" cy="${d[1]}" r="2.6"><title>${esc(land(c))}</title></circle>`);
   main.innerHTML = `<div class="page look world-page"><a class="look-back" href="#/look">Look back</a><h1 class="page-title">Where your artists are from</h1>
-    <p class="lede">${have.length ? `${plural(have.length, "country").replace("countrys", "countries")} so far.` : "The map fills in as Pulsar looks your artists up."} ${w.looking ? `Still looking up ${plural(w.looking, "artist")}, a few seconds each. You can leave this page.` : ""}</p>
-    <div class="world"><svg viewBox="0 0 1000 480" role="img" aria-label="A map of the world">${Object.entries(map).map(([c, d]) => (typeof d === "string" ? `<path data-c="${c}" d="${d}" ${heat(c)}><title>${esc(land(c))}</title></path>` : `<circle data-c="${c}" cx="${d[0]}" cy="${d[1]}" r="2.6" ${heat(c)}><title>${esc(land(c))}</title></circle>`)).join("")}</svg></div>
+    <p class="lede" aria-live="polite"></p>
+    <div class="world"><div><svg viewBox="0 0 1000 480" role="img" aria-label="A map of the world">${Object.entries(map).map(([c, d]) => shape(c, d)).join("")}</svg></div><button class="ghost small" data-zoom aria-pressed="false">Zoom in</button></div>
     <div class="world-pick" aria-live="polite"></div>
-    ${tops.length ? `<h2 class="shelf-title">Your countries</h2><div class="chips flat">${tops.map((c) => `<button class="chip" data-c="${c}">${esc(land(c))} <small>${n(w.countries[c].artists)}</small></button>`).join("")}</div>` : ""}</div>`;
+    <h2 class="shelf-title" hidden>Your countries</h2><div class="chips flat world-list"></div></div>`;
   const pick = (c) => {
+    picked = c;
     const x = w.countries[c], box = $(".world-pick", main);
     $$("[data-c]", main).forEach((e) => { e.classList.toggle("picked", e.dataset.c === c); });
     box.innerHTML = `<h2>${esc(land(c))}</h2>${x ? `<p class="page-sub">${plural(x.artists, "artist")}, ${plural(x.plays, "play")}</p><ul class="world-top">${x.top.map((a) => `<li><a href="${a.id ? `#/artist/${esc(a.id)}` : `#/search/${encodeURIComponent(a.name)}`}">${coverHTML(a.cover, { round: true })}<span><b>${esc(a.name)}</b><small>${plural(a.plays, "play")}</small></span></a></li>`).join("")}</ul>` : `<p class="page-sub">Nobody from here yet.</p>`}`;
   };
-  $(".world-page", main).onclick = (e) => { const c = e.target.closest("[data-c]")?.dataset.c; if (c) pick(c); };
-  if (tops[0]) pick(tops[0]);
+  const draw = () => {
+    const have = Object.keys(w.countries).sort((a, b) => w.countries[b].artists - w.countries[a].artists), most = Math.max(1, ...have.map((c) => w.countries[c].artists));
+    const so = have.length ? `${plural(have.length, "country").replace("countrys", "countries")} so far.` : w.on ? "The map fills in as Pulsar looks your artists up." : "";
+    const more = w.on ? `Still looking up ${w.looking ? plural(w.looking, "artist") : "your artists"}, a few seconds each. You can leave this page.`
+      : w.failed ? `MusicBrainz, where Pulsar looks this up, didn't answer. <button class="ghost small" data-again>Try again</button>`
+      : have.length ? "" : `Play some music first, or <a href="#/import"><b>import your history</b></a>.`;
+    $(".lede", main).innerHTML = `${so} ${more}`;
+    $$("[data-c]", $("svg", main)).forEach((e) => {
+      const x = w.countries[e.dataset.c];
+      e.classList.toggle("on", !!x);
+      if (x) e.style.setProperty("--k", (0.35 + 0.65 * Math.sqrt(x.artists / most)).toFixed(2));
+    });
+    $(".shelf-title", main).hidden = !have.length;
+    const list = $(".world-list", main), focused = list.contains(document.activeElement) ? document.activeElement.dataset.c : null;
+    list.innerHTML = have.map((c) => `<button class="chip${c === picked ? " picked" : ""}" data-c="${c}">${esc(land(c))} <small>${n(w.countries[c].artists)}</small></button>`).join("");
+    if (focused) $(`[data-c="${focused}"]`, list)?.focus();
+    if (!picked && have[0]) pick(have[0]);
+  };
+  const follow = async () => {  // while artists are being looked up, the map fills in by itself
+    while (w.on) {
+      await new Promise((go) => setTimeout(go, 5000));
+      if (!alive()) return;
+      const r = await api("/api/world?look=false").catch(() => ({ ...w, on: false, failed: true }));
+      if (!alive()) return;
+      w = r;
+      draw();
+    }
+  };
+  $(".world-page", main).onclick = async (e) => {
+    const c = e.target.closest("[data-c]")?.dataset.c, b = e.target.closest("button");
+    if (c) return pick(c);
+    if (b?.dataset.again !== undefined) {
+      b.disabled = true;
+      const r = await attempt(() => api("/api/world"));
+      if (!alive()) return;
+      if (!r) { b.disabled = false; return; }
+      w = r;
+      draw();
+      follow();
+    }
+    if (b?.dataset.zoom !== undefined) {
+      const box = $(".world > div", main), big = box.classList.toggle("big"), edge = box.getBoundingClientRect();
+      b.setAttribute("aria-pressed", String(big));
+      b.textContent = big ? "Zoom out" : "Zoom in";
+      const at = big && picked ? $(`svg [data-c="${picked}"]`, main)?.getBoundingClientRect() : null;  // onto the country you picked
+      if (at) box.scrollTo(at.x + at.width / 2 - edge.x - edge.width / 2, at.y + at.height / 2 - edge.y - edge.height / 2);
+    }
+  };
+  draw();
+  follow();
 }
 
 // ---------- the discography checklist ----------
@@ -121,9 +168,9 @@ export async function discography(main, id, alive) {
   const d = await api(`/api/discography/${encodeURIComponent(id)}`);
   if (!alive()) return;
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/artist/${esc(id)}">${esc(d.name)}</a><h1 class="page-title">${esc(d.name)}, every album</h1>
-    <div class="disco-sum"><strong>${d.percent}%</strong><i class="bar" style="--p:${d.percent / 100}"></i><span>${d.done} of ${plural(d.albums.length, "album")} finished</span></div>
+    ${d.albums.length ? `<div class="disco-sum"><strong>${d.percent}%</strong><i class="bar" style="--p:${d.percent / 100}"></i><span>${d.done} of ${plural(d.albums.length, "album")} finished</span></div>` : ""}
     <ul class="disco">${d.albums.map((a, i) => `<li class="${a.done ? "done" : ""}"><button class="tick" data-tick="${i}" aria-pressed="${a.done}" aria-label="${esc(a.title)}: ${a.done ? "finished" : "mark as finished"}"><svg><use href="#i-check"/></svg></button><a href="#/album/${esc(a.id)}">${coverHTML(a.cover)}<span><b>${esc(a.title)}</b><small>${esc([a.year ?? a.subtitle, a.ticked && a.heard < a.total ? "ticked by you" : a.total ? `${a.heard} of ${a.total} heard` : ""].filter(Boolean).join(", "))}</small><i class="bar" style="--p:${a.done ? 1 : a.total ? a.heard / a.total : 0}"></i></span></a></li>`).join("")}</ul>
-    ${d.albums.length ? `<p class="fine">Albums tick themselves off when you've heard every song. Heard one somewhere else? Tick it yourself.</p>` : `<p class="empty">No albums on their page.</p>`}</div>`;
+    ${d.albums.length ? `<p class="fine">Albums tick themselves off when you've heard every song. Heard one somewhere else? Tick it yourself.</p>` : `<p class="empty">Only singles on their page so far, no albums.</p>`}</div>`;
   $$("[data-tick]", main).forEach((b) => { b.onclick = async () => {
     const a = d.albums[b.dataset.tick];
     if (a.done && !a.ticked) return toast("You've heard every song on this one");

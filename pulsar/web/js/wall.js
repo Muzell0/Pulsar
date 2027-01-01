@@ -2,6 +2,7 @@
 // playing (?watch) without being one of your devices.
 
 import { on as karaoke, sing, stop } from "./karaoke.js";
+import { frames } from "./pace.js";
 
 const $ = (s) => document.querySelector(s);
 let token = "", spell = false, to = "";
@@ -23,7 +24,9 @@ async function load(t) {
   $("#title").textContent = t?.title ?? "Nothing playing";
   $("#artist").textContent = t?.artists?.join(", ") ?? "";
   document.title = t ? `${t.title}, lyrics` : "Pulsar lyrics";
-  for (const img of [$("#cover"), ...document.querySelectorAll(".blobs img")]) { img.hidden = !t?.cover; if (t?.cover) img.src = art(t.cover); }
+  $("#cover").hidden = !t?.cover;
+  if (t?.cover) $("#cover").src = art(t.cover);
+  light(t?.cover ? art(t.cover) : null);
   big(t ? t.title : "Play something");
   if (!t) return;
   const r = await call("/api/lyrics", t);
@@ -65,11 +68,61 @@ function place() {
 setInterval(place, 150);
 addEventListener("resize", () => { now = -2; place(); });
 
+// ---- the light behind the words: three soft pieces of the cover, slowly turning ----
+// [middle x and y, size, seconds one way, strength], sizes as parts of the screen
+const BLOBS = [[0.2, 0.25, 1, 46, 0.85], [0.8, 0.8, 1, 61, 0.85], [0.52, 0.5, 0.72, 77, 0.6]];
+const TINY = 8, SOFT = 48;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let soft = null, drew = null;
+/** The cover as a soft round patch of its colors, made once a song. */
+async function light(url) {
+  drew = url;
+  const img = new Image();
+  if (url) { img.src = url; await img.decode().catch(() => {}); }
+  if (drew !== url) return;
+  soft = null;
+  if (img.naturalWidth) {
+    const pad = (n) => Object.assign(document.createElement("canvas"), { width: n, height: n }), few = pad(TINY), g0 = few.getContext("2d");
+    g0.imageSmoothingQuality = "high";
+    g0.drawImage(img, 0, 0, TINY, TINY);
+    soft = pad(SOFT);
+    const g = soft.getContext("2d"), edge = g.createRadialGradient(SOFT / 2, SOFT / 2, 0, SOFT / 2, SOFT / 2, SOFT / 2);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(few, 0, 0, SOFT, SOFT);
+    edge.addColorStop(0.35, "#000");
+    edge.addColorStop(1, "transparent");
+    g.globalCompositeOperation = "destination-in";
+    g.fillStyle = edge;
+    g.fillRect(0, 0, SOFT, SOFT);
+  }
+  paint(performance.now());
+}
+function paint(now) {
+  const c = $(".blobs"), g = c.getContext("2d"), w = c.width, h = c.height;
+  g.clearRect(0, 0, w, h);
+  if (!soft) return;
+  BLOBS.forEach(([x, y, size, long, strong], i) => {
+    const p = (now / 1000 / long + i * 0.3) % 2, t = p > 1 ? 2 - p : p, k = t * t * (3 - 2 * t), s = w * size * (1 + 0.25 * k);
+    g.save();
+    g.globalAlpha = strong;
+    g.translate(w * (x + 0.12 * (i % 2 ? -k : k)), h * (y + 0.1 * (i % 2 ? -k : k)));
+    g.rotate(k * 0.9);
+    g.drawImage(soft, -s / 2, -s / 2, s, s);
+    g.restore();
+  });
+}
+// six times a second is as smooth as it needs to be, and it waits while a game is on
+frames((now) => { if (soft && !still.matches && !document.hidden) paint(now); }, 6, { away: 6, game: 0 });
+const busy = (on) => document.documentElement.toggleAttribute("data-gaming", !!on);
+const here = ["127.0.0.1", "localhost"].includes(location.hostname);  // a TV doesn't have to hold back for the PC
+if (here) fetch("/api/pc/watch", { headers: head }).then((r) => r.json()).then((r) => busy(r.gaming)).catch(() => {});
+
 const q = new URLSearchParams({ client: id, name: "Lyrics on a screen", watch: "1", ...(token ? { token } : {}) });
 new EventSource(`/api/events?${q}`).onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.state) { s = m.state; at = performance.now(); if (s.current?.id !== song || (!s.current && now === -2)) load(s.current); }
   else if (m.type === "position" && s) { s.position = m.position; s.playing = m.playing; at = performance.now(); }
+  else if (m.type === "gaming" && here) busy(m.on);
 };
 
 // ---- the buttons hide while nobody moves the mouse, and the screen stays awake ----

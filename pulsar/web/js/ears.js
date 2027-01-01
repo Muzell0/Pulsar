@@ -4,6 +4,7 @@
 import { clientId, getToken } from "./api.js";
 import { $, $$, esc, notice, toast } from "./ui.js";
 import { loadSound, saveSound } from "./sound.js";
+import { isIOS } from "./engine.js";
 
 export const TONES = [500, 1000, 2000, 4000, 8000, 12000];
 const TEST = "pulsar.ears", WEEK = "pulsar.earweek";
@@ -111,7 +112,7 @@ export function init(k) {
     if (off && (total >= 1 || hot > 20)) {
       w.told = Date.now();
       notice(total >= 1 ? "Your ears had a full week" : "That's quite loud", total >= 1 ? "You've reached the amount of loud music that's safe for a week. Quieter from here, or a break, keeps your hearing the way it is." : `About ${Math.round(db)} dB for ${Math.round(hot)} minutes now. A bit lower makes a big difference.`,
-        [["Turn it down a bit", () => ctx.quieter()], ["See my week", () => { location.hash = "#/ears"; }]]);
+        [...(isIOS() ? [] : [["Turn it down a bit", () => ctx.quieter()]]), ["See my week", () => { location.hash = "#/ears"; }]]);
     }
     write(WEEK, w);
   }, EVERY * 1000);
@@ -120,7 +121,7 @@ const cap = () => { const w = setup(); ctx.cap(w.on && w.cap ? w.cap : 1); };
 
 export function page(main, alive, onLeave) {
   onLeave(endTest);
-  const apple = /iP(hone|ad|od)/.test(navigator.userAgent);
+  const apple = isIOS();
   main.innerHTML = `<div class="page ears-page"><h1 class="page-title">Your ears</h1><section class="ear-tune"></section><section class="ear-week"></section></div>`;
   const tune = $(".ear-tune", main), wk = $(".ear-week", main);
   const drawTune = () => {
@@ -138,7 +139,7 @@ export function page(main, alive, onLeave) {
       ctx.pause();
       runTest(tune, (heard) => {
         if (!alive()) return;
-        if (heard) { const t = tuning(heard); write(TEST, { at: Date.now(), heard, tune: t }); if ([...t.l, ...t.r].some(Boolean)) saveSound({ ears: t }); }
+        if (heard) { const t = tuning(heard); write(TEST, { at: Date.now(), heard, tune: t }); saveSound({ ears: [...t.l, ...t.r].some(Boolean) ? t : null }); }
         drawTune();
       });
     };
@@ -152,8 +153,8 @@ export function page(main, alive, onLeave) {
         <div class="ear-meter" role="img" aria-label="${part}% of a safe week"><i style="--w:${Math.min(100, part)}%"${k.dose >= 1 ? " class=over" : ""}></i></div><p>${words}</p>
         <div class="ear-days">${k.days.map((d) => `<span title="${Math.round(d.min)} minutes${d.min ? `, about ${Math.round(d.sum / d.min)} dB` : ""}"><i style="--h:${d.min / most}"></i><small>${d.d.toLocaleDateString(undefined, { weekday: "narrow" })}</small></span>`).join("")}</div>` : `<p class="page-sub">It starts counting with the next song you play here.</p>`}
         <h3 class="setting-h">Where's this device's own volume, usually?</h3><div class="chips flat">${LEVELS.map(([n, v]) => `<button class="chip" data-level="${v}" aria-pressed="${w.level === v}">${n}</button>`).join("")}</div>
-        <h3 class="setting-h">Never louder than</h3><div class="chips flat">${[[0, "No limit"], [0.8, "80%"], [0.6, "60%"], [0.4, "40%"]].map(([v, n]) => `<button class="chip" data-cap="${v}" aria-pressed="${w.cap === v}">${n}</button>`).join("")}</div>
-        <p class="setting-sub">A guess for ordinary headphones, from Pulsar's volume and how loud each song is. Yours may be louder or quieter. The safe week is the World Health Organization's: 40 hours at 80 dB, half that for every 3 dB more.</p>` : `<p class="page-sub">It counts the minutes and how loud they were, and says so gently when a week gets to be too much.</p>`}`;
+        ${apple ? "" : `<h3 class="setting-h">Never louder than</h3><div class="chips flat">${[[0, "No limit"], [0.8, "80%"], [0.6, "60%"], [0.4, "40%"]].map(([v, n]) => `<button class="chip" data-cap="${v}" aria-pressed="${w.cap === v}">${n}</button>`).join("")}</div>`}
+        <p class="setting-sub">A guess for ordinary headphones, from ${apple ? "what you picked above (a web app can't see an iPhone's volume)" : "Pulsar's volume"} and how loud each song is. Yours may be louder or quieter. The safe week is the World Health Organization's: 40 hours at 80 dB, half that for every 3 dB more.</p>` : `<p class="page-sub">It counts the minutes and how loud they were, and says so gently when a week gets to be too much.</p>`}`;
   };
   wk.onchange = (e) => { if ("week" in e.target.dataset) { write(WEEK, { ...setup(), on: e.target.checked }); cap(); drawWeek(); } };
   wk.onclick = (e) => {

@@ -69,6 +69,22 @@ def test_the_secure_link_leaves_your_other_things_alone():
     assert link.status()["url"] is None and link.turn_on()["url"] == "https://pc.tail1.ts.net:8443"
 
 
+def test_a_phone_on_your_own_network_counts_as_home(make):
+    phones = {"100.64.0.2": "192.168.1.30:41641", "100.64.0.3": "81.2.69.160:3333", "100.64.0.4": "", "100.64.0.5": "[fe80::1%eth0]:41641"}
+    asked = []
+
+    def ts(args):
+        asked.append(args)
+        return 0, json.dumps({"Peer": {ip: {"TailscaleIPs": [ip], "CurAddr": at} for ip, at in phones.items()}})
+    link = SecureLink(lambda: 8777, ts, lambda: "tailscale")
+    assert [link.near(ip) for ip in (*phones, "100.64.0.9")] == [True, False, None, True, None]
+    assert len(asked) == 1, "asked once for all of them"
+    assert SecureLink(lambda: 8777, ts, lambda: None).near("100.64.0.2") is None
+    c, app = make(client=("127.0.0.1", 1))
+    app.state.secure = link
+    assert c.get("/api/secure/near", headers={"host": "pc.tail1.ts.net", "x-forwarded-for": "100.64.0.2", "X-Pulsar-Token": "secret-token"}).json() == {"home": True}
+
+
 def test_what_the_secure_link_says_when_it_cannot():
     with pytest.raises(LinkError, match="Install Tailscale"):
         SecureLink(lambda: 1, Tailscale(), lambda: None).turn_on()

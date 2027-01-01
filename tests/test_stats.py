@@ -16,9 +16,9 @@ def test_stats_count_plays_songs_artists_and_minutes(client):
     b = yt_track("b1", "Beta", "Band B", duration=240)
     mix = yt_track("m1", "Long Mix", "Band A", duration=7200)
     now = time.time()
-    for _ in range(3):
-        _play(db, a, now - 60)
-    _play(db, b, now - 30)
+    for i in range(3):
+        _play(db, a, now - 900 + 200 * i)
+    _play(db, b, now - 300)
     _play(db, mix, now - 10)
     s = client.get("/api/stats?range=all").json()
     assert (s["plays"], s["songs"], s["artists"]) == (5, 3, 2)

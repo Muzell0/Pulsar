@@ -116,11 +116,26 @@ def file_format(path: str) -> dict:
     return {"codec": codec, "kbps": kbps / 1000 or None, "hz": getattr(info, "sample_rate", None), "bits": getattr(info, "bits_per_sample", None)}
 
 
+LOSSLESS = ("FLAC", "ALAC", "WAV", "AIFF")
+# How far a codec gets with the same number of kbps, next to AAC.
+WORTH = {"Opus": 1.3, "MP3": 0.75, "Vorbis": 1.1}
+
+
+def _codec(f: dict) -> str:
+    codec = (f.get("codec") or "").lower()
+    return next((v for k, v in CODECS.items() if codec.startswith(k)), codec.upper())
+
+
+def quality(f: dict) -> float | None:
+    """One number to tell which of two copies sounds better, or None when that isn't known."""
+    name = _codec(f)
+    return 10_000 if name in LOSSLESS else round(f["kbps"] * WORTH.get(name, 1)) if f.get("kbps") else None
+
+
 def format_words(f: dict) -> str:
     """"AAC, 128 kbps, 44.1 kHz\""""
-    codec = (f.get("codec") or "").lower()
-    name = next((v for k, v in CODECS.items() if codec.startswith(k)), codec.upper())
-    lossless = name in ("FLAC", "ALAC", "WAV", "AIFF")
+    name = _codec(f)
+    lossless = name in LOSSLESS
     return ", ".join(x for x in (
         name, "lossless" if lossless else "", f"{f['bits']}-bit" if lossless and f.get("bits") else "",
         f"{round(f['kbps'])} kbps" if f.get("kbps") else "", f"{f['hz'] / 1000:g} kHz" if f.get("hz") else "") if x)

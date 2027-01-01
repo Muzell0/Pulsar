@@ -166,6 +166,51 @@ def test_big_and_odd_playlists(tmp_path):
         a.together.share(huge, [bo])
 
 
+def test_a_full_playlist_keeps_everyones_songs(tmp_path, monkeypatch):
+    monkeypatch.setattr(together, "MAX_SONGS", 4)
+    net, a, b, c, pa, pb, pc, sid = shared(tmp_path)
+    a.together.tick()
+    a.db.add_to_playlist(pa, [song(x, x) for x in ("s3", "s4", "s5", "s6", "s7")])
+    a.together.tick()
+    net.turn()
+    assert len(ids(b, pb)) == 4 and len(ids(a, pa)) == 7
+    assert [(m["shared_full"], m["left"]) for m in a.heard if m.get("shared_full")] == [("Road trip", 3)]
+    got = a.together.of(pa)
+    assert (got["left_out"], got["most"], b.together.of(pb)["left_out"]) == (3, 4, 0)
+    b.db.remove_from_playlist(pb, 0)
+    b.together.tick()
+    net.turn()
+    assert ids(a, pa) == [song(x).id for x in ("two", "s3", "s4", "s5", "s6", "s7")]  # only what Bo took out went
+    a.together.tick()
+    net.turn()
+    assert len(ids(b, pb)) == 4 and a.together.of(pa)["left_out"] == 2  # and the next one took its place
+    assert sum(1 for m in a.heard if m.get("shared_full")) == 1
+    a.db.add_to_playlist(pa, [song("one", "One")])  # the one that was taken out, added again while it's full
+    a.together.tick()
+    b.db.replace_playlist_items(pb, list(reversed(b.db.playlist(pb)["tracks"]))[1:])
+    b.together.tick()
+    net.turn()
+    assert song("one").id in ids(a, pa)
+
+
+def test_songs_keep_the_name_of_who_left(tmp_path):
+    net, a, b, c, pa, pb, pc, sid = shared(tmp_path)
+    b.db.add_to_playlist(pb, [song("three", "Three")])
+    b.together.tick()
+    net.turn()
+    b.together.leave(sid)
+    net.turn()
+    three_ = song("three").id
+    assert a.together.of(pa)["who"][three_] == "Bo" == c.together.of(pc)["who"][three_]
+    c.together.leave(sid)
+    net.turn()
+    a.together.share(pa, [c.keys.public.hex()])  # someone who comes later sees it too
+    net.turn()
+    again = c.together.join(sid)["playlist"]
+    net.turn()
+    assert c.together.of(again)["who"][three_] == "Bo"
+
+
 # ---- party ----
 def party(client):
     st = client.app.state
@@ -255,3 +300,43 @@ def test_starting_needs_other_devices_on(client):
     assert r["on"] and r["rules"]["most"] == 3
     if r["url"]:
         assert r["url"].endswith(r["code"]) and client.get("/api/guests/code.svg").text.startswith("<?xml")
+
+
+def test_flags_in_long_mixes_come_along(tmp_path):
+    """Yours go with a mix you share, new ones follow, and nobody gets them twice."""
+    from pulsar.books import add_marks
+    net, a, b, c, pa, pb, pc, sid = shared(tmp_path)
+
+    def flags(x, t):
+        with x.db.conn() as con:
+            return [(r["position"], r["note"]) for r in con.execute("SELECT position, note FROM bookmarks WHERE track_id = ? ORDER BY position", (t.id,))]
+    mix, short = song("mix", "Sunrise set").model_copy(update={"duration": 5400}), song("one", "One")
+    add_marks(b.db, mix.id, [(600, "the drop"), (3000, "")])
+    add_marks(b.db, short.id, [(30, "not a mix")])
+    b.db.add_to_playlist(pb, [mix])
+    b.together.tick()
+    net.turn()
+    assert flags(a, mix) == flags(c, mix) == [(600, "the drop"), (3000, "")] and flags(a, short) == []
+    add_marks(c.db, mix.id, [(4000.5, "x" * 200)])
+    c.together.tick()
+    net.turn()
+    assert flags(a, mix)[-1] == flags(b, mix)[-1] == (4000.5, "x" * 60) and len(flags(c, mix)) == 3
+    n = net.relay.n
+    for x in (a, b, c):
+        x.together.tick()
+    net.turn()
+    assert net.relay.n == n  # it settles
+    ann = b._get(a.keys.public.hex())
+    for bad in ([[9999999, "after the end"]], [["nan", "x"]], "no", [[1]], [[-4, "x"]]):
+        b.together._pl_note(ann, {"id": sid, "ops": [{"i": mix.id, "at": 1, "m": bad}]})
+    assert len(flags(b, mix)) == 3
+
+
+def test_a_friends_songs_for_guess_the_song(tmp_path):
+    a, b, bo, ann = (net := Net(tmp_path, "Ann", "Bo")).friends()
+    a.db.like(song("a")), b.db.like(song("b", "His"))
+    with pytest.raises(fr.FriendError, match="Blend"):
+        a.together.theirs(bo)
+    a.together.blend(bo), b.together.blend(ann)
+    net.turn()
+    assert [t.title for t in a.together.theirs(bo)] == ["His"]

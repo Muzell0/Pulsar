@@ -77,6 +77,14 @@ def test_the_lyrics_window_takes_the_second_screen(screens, tmp_path):
     assert w.made[-1][1]["on_top"] and w.made[-1][1]["frameless"]
 
 
+def test_the_second_screen_is_the_one_that_isnt_your_main_one(tmp_path):
+    left, main = SimpleNamespace(x=-1920, y=0), SimpleNamespace(x=0, y=0)
+    for order in ([left, main], [main, left]):  # Windows lists them in any order
+        w = Webview(order)
+        Desk(w, None, "http://here", SimpleNamespace(data_dir=tmp_path), None).wall()
+        assert w.made[0][1]["screen"] is left
+
+
 def test_the_window_icon_and_lyrics_need_the_app_on_this_pc(client):
     assert client.post("/api/pc/icon", json={"name": "deezer"}).status_code == 200
     assert client.post("/api/pc/icon", json={"name": "../x"}).status_code == 422

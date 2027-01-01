@@ -2,7 +2,7 @@
 // Discord, Siri, the alarm's snooze buttons, the mini player and the focus timer's menu.
 
 import { api, post, getToken } from "./api.js";
-import { $, $$, esc, toast, notice, attempt, confirmBox, openDialog, copyText } from "./ui.js";
+import { $, $$, esc, toast, notice, attempt, confirmBox, openDialog, copyText, topSpot } from "./ui.js";
 import * as store from "./store.js";
 import * as safe from "./safe.js";
 
@@ -22,20 +22,22 @@ function drawHealth(h) {
   if (!b) {
     b = Object.assign(document.createElement("button"), { id: "btn-health", className: "health-btn" });
     b.addEventListener("click", showHealth);
-    $(".top-right").prepend(b);
+    topSpot().prepend(b);
   }
   b.dataset.light = h.light;
-  b.innerHTML = `<i></i><span>${h.light === "red" ? "YouTube isn't working" : "YouTube"}</span>`;
+  const what = h.fix === "backup" ? "Backups" : "YouTube";
+  b.innerHTML = `<i></i><span>${h.light === "red" ? "YouTube isn't working" : what}</span>`;
   b.title = h.title;
-  b.setAttribute("aria-label", `YouTube: ${h.title}`);
+  b.setAttribute("aria-label", `${what}: ${h.title}`);
 }
 async function showHealth() {
-  const r = await refreshHealth();
+  const was = health.fix, r = await refreshHealth();
   if (!r) return;
-  if (r.health.light === "ok") return toast("YouTube is working again");
+  if (r.health.light === "ok") return toast(was === "backup" ? "Backups work again" : "YouTube is working again");
   notice(r.health.title, r.health.text, fixes(r));
 }
 const fixes = (r) => r.health.fix === "signin" ? [["Sign in to YouTube", () => (location.hash = "#/settings/devices")]]
+  : r.health.fix === "backup" ? [["See your backups", () => (location.hash = "#/settings/about")]]
   : r.health.fix === "restart" && r.can_restart ? [["Restart Pulsar", restart]]
   : r.can_restart ? [["Update the helpers", updateHelpers], ["Test YouTube", () => (location.hash = "#/settings/about")]] : [];
 async function restart() {
@@ -71,6 +73,7 @@ export async function drawBackups() {
   const name = (b) => new Date(b.at * 1000).toLocaleString(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
   const KIND = { night: "", hand: "Made by you", restore: "From just before you put one back" };
   body.innerHTML = `<p>Every night Pulsar copies your likes, playlists, plays, tags and settings for every profile. It keeps two weeks of them, then one a month. Downloaded songs aren't in it.</p>
+    ${r.error ? `<p role="alert"><b>The last backup didn't work (${esc(new Date(r.error.at * 1000).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" }))}).</b> ${esc(r.error.text)}</p>` : ""}
     ${r.editable ? `<div class="settings-row"><button class="pill" id="backup-now">Back up now</button></div>` : ""}
     ${r.backups.length ? `<ul class="backup-list">${r.backups.map((b, i) => `<li${i > 4 ? " hidden" : ""}><div><b>${esc(name(b))}</b><small>${[KIND[b.kind], size(b.size)].filter(Boolean).join(" • ")}</small></div>
       ${r.editable ? `<button class="ghost small" data-back="${esc(b.name)}">Put back</button>` : ""}</li>`).join("")}</ul>
@@ -81,13 +84,15 @@ export async function drawBackups() {
     e.target.disabled = true;
     if (await attempt(() => post("/api/backups"))) toast("Backed up");
     drawBackups();
+    refreshHealth();
   });
   $("#backup-more")?.addEventListener("click", (e) => { $$(".backup-list li", body).forEach((li) => (li.hidden = false)); e.target.remove(); });
   $$("[data-back]", body).forEach((b) => b.addEventListener("click", async () => {
     const which = r.backups.find((x) => x.name === b.dataset.back);
     if (!(await confirmBox("Put this backup back?", `Every profile goes back to how it was on ${name(which)}. Pulsar copies how things are now first, so you can undo this.`, "Put it back"))) return;
-    if (await attempt(() => post("/api/backups/restore", { name: which.name }))) {
-      toast("Your library is back to how it was then");
+    const got = await attempt(() => post("/api/backups/restore", { name: which.name }));
+    if (got) {
+      toast(safe.cameBack(got));
       store.refreshLibrary();
       drawBackups();
     }
@@ -185,6 +190,7 @@ export function onAlarm(m) {
   const el = $("#notice");
   if (!m.ringing) {
     if (el?.dataset.alarm) { el.hidden = true; delete el.dataset.alarm; }
+    if (m.missed) notice("Your alarm didn't go off", `This PC was asleep at ${new Date(m.missed).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Pulsar can't wake it, so turn off sleep in Windows for the next one.`, [["See your alarm", () => (location.hash = "#/settings/playback")]]);
     if (m.again_at) toast(`Snoozing until ${new Date(m.again_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
     return;
   }

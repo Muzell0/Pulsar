@@ -43,6 +43,7 @@ def test_which_language(tmp_path):
 # ---- finding a song by its words ----
 def test_search_by_words(client):
     db, w = client.app.state.db, client.app.state.words
+    db.delete_local_paths(list(db.local_mtimes()))
     a, b, c = song("a", "Alpha"), song("b", "Beta"), song("c", "Not mine")
     db.like(a)
     db.like(b)
@@ -73,7 +74,8 @@ def test_getting_the_rest(client, monkeypatch):
         w.get_all()
         await w.task
     asyncio.run(go())
-    assert len(asked) == 2 and w.status()["have"] == 2 and not w.status()["getting"]
+    assert sorted(asked[:2]) == [song("a").id, song("b").id] and all(x.startswith("local:") for x in asked[2:])
+    assert w.status()["have"] == w.status()["songs"] == len(asked) == 4 and not w.status()["getting"]
 
 
 # ---- credits ----

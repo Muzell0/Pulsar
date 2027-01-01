@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from .. import keep, shape
 from ..db import song_key
 from ..models import Track
+from ..sources import local
 from .library import _decorate, _editable, _st
 from .settings import _is_local
 
@@ -121,8 +124,10 @@ async def fix(body: FixIn, request: Request):
         path = st.db.local_path(body.track.id)
         if not path:
             raise HTTPException(400, "That song isn't one of your own files")
+        picked = body.cover if str(body.cover or "").startswith(("/api/playlist-cover/", "https://", "http://")) else None
         try:
-            await asyncio.to_thread(shape.write_file, path, new)
+            wrote = await asyncio.to_thread(shape.write_file, path, new, await _picture(st, picked) if picked else None)
+            st.db.upsert_local([await asyncio.to_thread(local.read_tags, Path(path), Path(path).stat().st_mtime)])
         except Exception as e:
             raise HTTPException(400, f"Couldn't write into the file: {e}")
     before = st.fixes.set(body.track, new)
@@ -132,7 +137,21 @@ async def fix(body: FixIn, request: Request):
     def undo() -> None:
         st.fixes.set(t, before and {k: v for k, v in before.items() if k != "was"})
         st.player._changed()
-    return {"track": _decorate(request, [body.track])[0], "undo": None if body.file else st.undo.add(undo)}
+    return {"track": _decorate(request, [body.track])[0], "undo": None if body.file else st.undo.add(undo),
+            **({"wrote": wrote, "cover_left_out": bool(picked) and "cover" not in wrote} if body.file else {})}
+
+
+async def _picture(st, url: str) -> bytes | None:
+    """A cover you picked, or one from the web."""
+    name = url.rsplit("/", 1)[-1]
+    if url.startswith("/api/playlist-cover/"):
+        path = st.settings.data_dir / "covers" / name
+        return path.read_bytes() if keep.COVER_NAME.fullmatch(name) and path.is_file() else None
+    try:
+        r = await st.http.get(url, timeout=20)
+        return r.content if r.status_code == 200 and len(r.content) <= keep.MAX_COVER else None
+    except httpx.HTTPError:
+        return None
 
 
 @router.post("/fix/{track_id}/back")
@@ -156,7 +175,9 @@ async def fix_cover(request: Request, file: UploadFile = File(...)):
 def _genres(st) -> dict[str, list[dict]]:
     plays = Counter(p.key for p in st.past.plays())
     songs = [t for t in st.past.songs().values() if not t.get("spoken")]
-    return shape.by_genre(songs, st.facts.genres(), st.fixes.all(), plays)
+    have = {song_key(t) for t in songs}
+    songs += [t.model_dump() for t in st.db.local_tracks(limit=-1) if song_key(t) not in have]
+    return shape.by_genre(songs, st.facts.genres(), st.fixes.all(), plays, shape.own_genres(st.db))
 
 
 @router.get("/genres-mine")
@@ -183,5 +204,5 @@ async def fits(track: Track, request: Request):
 
     def look() -> list[dict]:
         lists = [{**p, "tracks": [t.model_dump() for t in st.db.playlist(p["id"])["tracks"]]} for p in st.db.playlists() if p["origin"] != "spotify-sync" and p["count"] >= 4]
-        return shape.fits(track.model_dump(), lists, st.ear.all(), st.facts.genres(), st.fixes.all())
+        return shape.fits(track.model_dump(), lists, st.ear.all(), st.facts.genres(), st.fixes.all(), own=shape.own_genres(st.db))
     return {"fits": await asyncio.to_thread(look)}

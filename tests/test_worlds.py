@@ -72,3 +72,27 @@ def test_covers_stand_in_order_on_the_wall():
       console.log(JSON.stringify([-3, -1, 0, 1, 3].map((d) => place(d))));
     """)
     assert [round(p["x"], 2) for p in r] == [-1.22, -0.62, 0, 0.62, 1.22] and r[2] == {"x": 0, "z": 0, "turn": 0, "dim": 0}
+
+
+@needs_node
+def test_a_look_someone_shared_goes_into_the_gallery(tmp_path):
+    """tools/add_look.py reads exactly what the Share button writes."""
+    from tools import add_look
+
+    code = node("""
+      const t = await import(dir + "/theme.js");
+      const kept = {}; localStorage.getItem = (k) => kept[k] ?? null; localStorage.setItem = (k, v) => { kept[k] = v; };
+      t.rememberThemes([{ id: "a", name: "Mine", base: "spotify", colors: { night: "#101010", star: "#ffffff", beam: "#ff8800" } }]);
+      console.log(JSON.stringify(t.lookCode({ ...t.look(), theme: "mine:a", glow: 20 })));
+    """)
+    gallery = tmp_path / "looks.json"
+    gallery.write_text(before := OURS.read_text("utf-8"), "utf-8")
+    entry = add_look.add(f"A look for the gallery.\n\n{code}\n\nThanks!", "  My  look ", "someone", gallery)
+    after = gallery.read_text("utf-8")
+    assert entry["name"] == "My look" and entry["look"]["glow"] == 20 and entry["look"]["mine"]["colors"]["beam"] == "#ff8800"
+    assert after.splitlines()[:len(before.splitlines()) - 2] == before.splitlines()[:-2], "the others stay as they are, line for line"
+    assert clean(json.loads(after))[-1] == {"name": "My look", "by": "someone", "look": entry["look"]}
+    for text, name in ((code, "MY LOOK"), (code, "Another"), ("no code here", "x"), (code[:40], "x"), ("pulsar-look:e30=", "x")):
+        with pytest.raises(add_look.NotALook):
+            add_look.add(text, name, "", gallery)
+    assert gallery.read_text("utf-8") == after

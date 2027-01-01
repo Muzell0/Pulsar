@@ -5,15 +5,19 @@ Skips aren't written down anywhere: a play is a skip when the next song started 
 """
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import json
 import random
 import re
+import threading
 import time
+import uuid
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from . import keep
 from .db import _fold, song_key
 from .models import Track
 
@@ -121,8 +125,11 @@ class Rest:
         self._save({**self.all(), track.id: {"track": track.model_dump(), "until": until, "key": song_key(track)}})
         return until
 
-    def stop(self, track_id: str) -> None:
-        self._save({i: r for i, r in self.all().items() if i != track_id})
+    def stop(self, track_id: str, track: Track | None = None) -> None:
+        """Back from resting, whichever copy of the song was put to rest."""
+        rows = self.all()
+        keys = {rows[track_id]["key"]} if track_id in rows else {song_key(track)} if track else set()
+        self._save({i: r for i, r in rows.items() if i != track_id and r["key"] not in keys})
 
     def has(self, t: Track | dict) -> bool:
         r = self.all()
@@ -138,6 +145,7 @@ class Capsules:
 
     def __init__(self, past):
         self.past = past
+        self._lock = threading.Lock()  # the page and the day's check may both find one that's due
 
     def _all(self) -> dict[str, dict]:
         return self.past.get("capsules", {})
@@ -154,25 +162,49 @@ class Capsules:
             raise ValueError("Put some songs in it first")
         if opens < time.time() + 60:
             raise ValueError("Pick a day that hasn't come yet")
-        self.past.put("capsules", {**self._all(), pid: {"name": p["name"], "description": p["description"], "tracks": [t.model_dump() for t in p["tracks"]],
-                                                        "dates": [a for a, _ in p["added"]], "sealed": time.time(), "opens": opens}})
-        db.delete_playlist(pid)
-        with db.conn() as c:  # the trash would be a way to peek
-            c.execute("DELETE FROM trash WHERE id = ?", (pid,))
+        with self._lock, db.conn() as c:  # into the capsule and out of your library in one go
+            sealed, whole = time.time(), keep.whole(c, pid)
+            # "tracks" and "dates" are all an older Pulsar needs to open it. "whole" has the cover, folder and older days too.
+            self._put(c, {**self._in(c), pid: {"name": p["name"], "description": p["description"], "tracks": [t.model_dump() for t in p["tracks"]],
+                                               "dates": [a for a, _ in p["added"]], "sealed": sealed, "opens": opens, "whole": base64.b64encode(keep.pack(whole)).decode()}})
+            c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{pid}",))
+            c.execute("DELETE FROM playlists WHERE id = ?", (pid,))  # not into the trash: that would be a way to peek
+            c.execute("INSERT OR REPLACE INTO sync_gone (kind, id, at, sealed) VALUES ('playlist', ?, ?, 1)", (pid, sealed))
+
+    @staticmethod
+    def _in(c) -> dict[str, dict]:
+        r = c.execute("SELECT value FROM keep_kv WHERE key = 'capsules'").fetchone()
+        return json.loads(r["value"]) if r else {}
+
+    @staticmethod
+    def _put(c, all_: dict[str, dict]) -> None:
+        c.execute("INSERT OR REPLACE INTO keep_kv (key, value) VALUES ('capsules', ?)", (json.dumps(all_),))
 
     def open_due(self, now: float | None = None, only: str | None = None) -> list[dict]:
         """The ones whose day has come are playlists again. only: undo of a seal."""
-        now, all_ = now or time.time(), self._all()
-        due = {i: c for i, c in all_.items() if (i == only if only else c["opens"] <= now)}
-        if not due:
+        now, out = now or time.time(), []
+        is_due = lambda i, c: i == only if only else c["opens"] <= now  # noqa: E731
+        if not any(is_due(i, c) for i, c in self._all().items()):
             return []
-        self.past.put("capsules", {i: c for i, c in all_.items() if i not in due})
-        db, out = self.past.db(), []
-        for c in due.values():
-            words = c["description"] if only else f"{c['description']} A time capsule from {datetime.fromtimestamp(c['sealed']):%B} {datetime.fromtimestamp(c['sealed']).day}, {datetime.fromtimestamp(c['sealed']).year}.".strip()
-            pid = db.create_playlist(c["name"], words)
-            db.add_to_playlist(pid, [Track.model_validate(t) for t in c["tracks"]], c["dates"])
-            out.append({"id": pid, "name": c["name"], "sealed": c["sealed"]})
+        with self._lock, self.past.db().conn() as c:  # the playlist is there before the capsule is gone, or neither happens
+            all_ = self._in(c)
+            due = {i: k for i, k in all_.items() if is_due(i, k)}
+            for pid, k in due.items():
+                at = datetime.fromtimestamp(k["sealed"])
+                words = k["description"] if only else f"{k['description']} A time capsule from {at:%B} {at.day}, {at.year}.".strip()
+                if k.get("whole"):
+                    d = keep.unpack(base64.b64decode(k["whole"]))
+                else:  # sealed by an older Pulsar
+                    tracks = [Track.model_validate(t) for t in k["tracks"]]
+                    d = {"playlist": {"name": k["name"], "created_at": k["sealed"], "songs_at": k["sealed"]},
+                         "items": [{"track_id": t.id, "track": t.model_dump_json(), "added_at": a or 0, "added_by": None} for t, a in zip(tracks, k["dates"])]}
+                if c.execute("SELECT 1 FROM playlists WHERE id = ?", (pid,)).fetchone():
+                    pid = uuid.uuid4().hex[:12]  # it came back some other way: this one is next to it
+                d["playlist"] |= {"id": pid, "description": words}
+                keep.put_whole(c, d)
+                out.append({"id": pid, "name": k["name"], "sealed": k["sealed"]})
+            if due:
+                self._put(c, {i: k for i, k in all_.items() if i not in due})
         return out
 
 

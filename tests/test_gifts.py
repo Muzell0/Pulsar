@@ -8,6 +8,7 @@ import wave
 import pytest
 
 from pulsar import friends as fr
+from pulsar import gifts
 from tests.test_circles import three
 from tests.test_people import Net, song
 
@@ -100,6 +101,69 @@ def test_a_battle(tmp_path):
     a.gifts._put("battles", all_)
     a.gifts.tick()
     assert a.gifts.battles(g)[0]["state"] == "done"
+
+
+def battle(tmp_path):
+    net, a, b, c, ann, bo, cy = three(tmp_path)
+    g = a.circles.create("Crew", [bo, cy])["id"]
+    net.turn()
+    a.gifts.start_battle(g, "Best bassline")
+    net.turn()
+    return net, a, b, c, g, a.gifts.battles(g)[0]["id"]
+
+
+def test_everyone_sees_how_many_sent_and_voted(tmp_path):
+    net, a, b, c, g, bid = battle(tmp_path)
+    b.gifts.enter(bid, song("y", "Bo's"))
+    net.turn()
+    assert c.gifts.battles(g)[0]["sent"] == 0  # not at once each time: the relay counts notes
+    a.gifts._told[bid] -= 1000
+    a.gifts.tick()
+    net.turn()
+    assert [x.gifts.battles(g)[0]["sent"] for x in (a, b, c)] == [1, 1, 1]
+    n = net.relay.n
+    a.gifts._told[bid] -= 1000
+    a.gifts.tick()
+    net.turn()
+    assert net.relay.n == n  # only when there's something new
+
+
+def test_a_vote_waits_for_everyone_and_can_be_a_tie(tmp_path):
+    net, a, b, c, g, bid = battle(tmp_path)
+    b.gifts.enter(bid, song("y", "Bo's")), c.gifts.enter(bid, song("z", "Cy's"))
+    net.turn()
+    a.gifts.next(bid)  # Ann sent nothing
+    net.turn()
+    at = {s["title"]: i for i, s in enumerate(a.gifts.battles(g)[0]["songs"])}
+    b.gifts.vote(bid, at["Cy's"]), c.gifts.vote(bid, at["Bo's"])
+    net.turn()
+    assert a.gifts.battles(g)[0]["state"] == "votes"  # two songs, two votes, but Ann hasn't
+    a.circles.change(g, remove=[b.keys.public.hex()])
+    all_ = a.gifts._get("battles")
+    all_[bid]["by"][a.keys.public.hex()] = at["Cy's"]
+    all_[bid]["by"].pop(b.keys.public.hex())
+    a.gifts._put("battles", all_)
+    a.gifts.tick()  # everyone who's still there has
+    net.turn()
+    assert a.gifts.battles(g)[0]["state"] == "done"
+    assert [m["gift"] for m in c.heard if m.get("gift")][-1].endswith(" tied")
+
+
+def test_who_won():
+    row = lambda who, n: {"at": 0, "who": who, "votes": n}  # noqa: E731
+    assert gifts.winners([row("A", 2), row("B", 2), row("C", 1)]) == ["A", "B"]
+    assert gifts.winners([row("A", 2), row("B", 1)]) == ["A"] and gifts.winners([row("A", 0), row("B", 0)]) == [] == gifts.winners([])
+
+
+def test_a_voice_note_is_kept_when_it_cant_be_converted(tmp_path, monkeypatch):
+    net = Net(tmp_path, "Ann", "Bo")
+    a, b, bo, ann = net.friends()
+    monkeypatch.setattr(gifts, "ffmpeg_path", lambda: None)
+    a.gifts._send(bo, {"t": "voice", "id": "e" * 32, "d": "T2dnUw=="})
+    net.turn()
+    assert b.gifts.voice("e" * 32).suffix == ".ogg"  # most phones play it like this
+    monkeypatch.setattr(gifts, "_ffmpeg", lambda args, data: b"mp3")
+    assert b.gifts.voice("e" * 32).read_bytes() == b"mp3" and [p.suffix for p in b.gifts.voices.iterdir()] == [".mp3"]
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")

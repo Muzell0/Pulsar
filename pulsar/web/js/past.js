@@ -52,16 +52,18 @@ export async function look(main, arg, alive) {
     main.innerHTML = `<div class="page look"><h1 class="page-title">Look back</h1><p class="empty">Play some music and it adds up here. Or bring years of it at once: <a href="#/import"><b>import your Spotify, YouTube or Last.fm history</b></a>.</p></div>`;
     return;
   }
-  const s = d.streak, lists = { mile: d.milestones, first: d.firsts, ...Object.fromEntries(d.day.map((x) => [`d${x.year}`, x.tracks])) };
+  const s = d.streak, lists = { mile: d.milestones, first: d.firsts, liked: d.liked, gone: d.dropped, ...Object.fromEntries(d.day.map((x) => [`d${x.year}`, x.tracks])) };
   const has = new Set(Object.keys(d.calendar).map((k) => Number(k.slice(5, 7))));
   main.innerHTML = `<div class="page look">
     <h1 class="page-title">Look back</h1>
     <p class="lede">${plural(d.plays, "play")} since ${at(d.since)}. <a href="#/import">Add another app's history</a> or see <a href="#/apps">what each app gets used for</a>.</p>
-    <div class="look-doors"><a href="#/wrapped/${d.years[0]}"><b>Wrapped ${d.years[0]}</b><small>Your year as a story</small></a><a href="#/chart"><b>Your weekly chart</b><small>A top 40, new every Friday</small></a><a href="#/ask"><b>Ask</b><small>About your listening, in your own words</small></a><a href="#/versus"><b>Two years</b><small>What rose, what vanished</small></a><a href="#/river"><b>River of genres</b><small>Your taste across the years</small></a><a href="#/yearbook"><b>Yearbook</b><small>Your year on paper</small></a><a href="#/places"><b>Where you were</b><small>The songs of each place</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a><a href="#/trophies"><b>Trophies</b><small>What it all adds up to</small></a><a href="#/world"><b>Your world map</b><small>Where your artists are from</small></a><a href="#/games"><b>Games</b><small>Play with your own music</small></a><button data-goals><b>Goals</b><small>Rings that fill on Home</small></button></div>
+    <div class="look-doors"><a href="#/wrapped${d.stories.length ? `/${d.stories[0]}` : ""}"><b>Wrapped${d.stories.length ? ` ${d.stories[0]}` : ""}</b><small>Your year as a story</small></a><a href="#/chart"><b>Your weekly chart</b><small>A top 40, new every Friday</small></a><a href="#/ask"><b>Ask</b><small>About your listening, in your own words</small></a><a href="#/versus"><b>Two years</b><small>What rose, what vanished</small></a><a href="#/river"><b>River of genres</b><small>Your taste across the years</small></a><a href="#/yearbook"><b>Yearbook</b><small>Your year on paper</small></a><a href="#/places"><b>Where you were</b><small>The songs of each place</small></a><a href="#/when"><b>When you play what</b><small>Your week, hour by hour</small></a><a href="#/eras"><b>Your eras</b><small>The phases you went through</small></a><a href="#/trophies"><b>Trophies</b><small>What it all adds up to</small></a><a href="#/world"><b>Your world map</b><small>Where your artists are from</small></a><a href="#/games"><b>Games</b><small>Play with your own music</small></a><button data-goals><b>Goals</b><small>Rings that fill on Home</small></button></div>
     <div class="look-top">
       <div class="stat-card"><span class="stat-name">Streak</span><strong class="stat-big">${n(s.now)}</strong><small>${s.now ? `${s.now === 1 ? "day" : "days in a row"} with music${s.played_today ? "" : ". Play something today to keep it"}` : "Play something today to start one"}</small></div>
       <div class="stat-card"><span class="stat-name">Longest streak</span><strong class="stat-big">${n(s.best)}</strong><small>days in a row${s.best_end ? `, up to ${at(new Date(`${s.best_end}T12:00`) / 1000)}` : ""}</small></div>
       <div class="stat-card"><span class="stat-name">Days with music</span><strong class="stat-big">${n(s.days)}</strong><small>since ${at(d.since)}</small></div>
+      <div class="stat-card" data-month="artists"><span class="stat-name">New artists</span><strong class="stat-big">…</strong><small>you hadn't played before this month</small></div>
+      <div class="stat-card" data-month="albums"><span class="stat-name">Albums finished</span><strong class="stat-big">…</strong><small>heard all the way through this month</small></div>
     </div>
     <h2 class="shelf-title">On this day</h2>
     ${d.day.length ? d.day.map((x) => `<h3>${x.year}<small>${plural(new Date().getFullYear() - x.year, "year")} ago, ${plural(x.plays, "play")}</small></h3>${rowsHTML(`d${x.year}`, x.tracks, (t) => (t.plays > 1 ? plural(t.plays, "play") : ""))}`).join("")
@@ -73,10 +75,13 @@ export async function look(main, arg, alive) {
     ${d.milestones.length ? `<h2 class="shelf-title">Milestones</h2>${rowsHTML("mile", d.milestones, (t) => `<b>${n(t.plays)}</b> plays<small>${at(t.at)}</small>`)}` : ""}
     <h2 class="shelf-title">First and last</h2><p class="lede">Your most played songs, and when each one started.</p>
     ${rowsHTML("first", d.firsts, (t) => `${plural(t.plays, "play")}<small>${at(t.first)} to ${at(t.last)}</small>`)}
+    ${d.liked.length ? `<h3>The first song you ever liked</h3>${rowsHTML("liked", d.liked, (t) => at(t.at))}` : ""}
+    ${d.dropped.length ? `<h3>Dropped<small>You played these a lot, and not once in the last year</small></h3>${rowsHTML("gone", d.dropped, (t) => `${plural(t.plays, "play")}<small>last on ${at(t.last)}</small>`)}` : ""}
   </div>`;
   $("[data-goals]", main).onclick = () => editGoals();
   wire($(".look", main), lists);
   $(".cal", main).addEventListener("click", (e) => { const b = e.target.closest("[data-day]"); if (b) location.hash = `#/look/${b.dataset.day}`; });
+  api("/api/past/month").catch(() => null).then((m) => $$("[data-month]", main).forEach((c) => (m ? ($("strong", c).textContent = n(m[c.dataset.month])) : c.remove())));
   const box = $(".cal", main);  // this year: today is at the right end
   if (d.year === new Date().getFullYear()) box.scrollLeft = (new Date().getMonth() / 12) * box.scrollWidth - box.clientWidth / 2;
 }
@@ -174,7 +179,7 @@ export async function apps(main, _, alive) {
       <p class="setting-sub">This only knows the history Pulsar has. <a href="#/import">Import each app's history</a> for a fair count.</p></section>
     <h2 class="shelf-title">Only in one app</h2>
     ${d.only.length ? `<p class="lede">Songs in one app's playlists and in none of the others. Save them as a Pulsar playlist before you cancel anything.</p>${d.only.map((o, i) => `<section class="block only-app"><div class="settings-row"><h2>${esc(o.name)}<small>${n(o.count)} of ${plural(o.total, "song")}</small></h2><button class="ghost" data-keep="${i}">Save as a playlist</button><button class="ghost" data-show="${i}" aria-expanded="false">Show them</button></div><div class="only-list" hidden></div></section>`).join("")}`
-      : `<p class="lede">Nothing: everything from your other apps is in more than one place.</p>`}</div>`;
+      : `<p class="lede">${d.apps.length > 1 ? "Nothing: everything from your other apps is in more than one place." : "Once <a href=\"#/import\"><b>your other apps are in Pulsar too</b></a>, this shows what only one of them has."}</p>`}</div>`;
   const setCost = async (app, name, now) => {
     const v = await ask({ title: `What does ${name} cost?`, text: "For one month. 0 if you stopped paying.", value: String(now ?? "") });
     if (v === null) return;
@@ -182,16 +187,27 @@ export async function apps(main, _, alive) {
     if (v === "" || !Number.isFinite(cost)) return toast("Type a number, like 11.99");
     if (await attempt(() => api("/api/past/apps/cost", { method: "PUT", body: { app, cost } }))) kit.ctx.go();
   };
+  const keepOnly = async (o) => {
+    const name = await ask({ title: "New playlist", value: `Only in ${o.name}`, ok: "Create" });
+    const r = name && await attempt(() => post("/api/past/apps/save", { app: o.app, name }));
+    if (!r) return;
+    await store.refreshLibrary();
+    toast(`Created ${name} with ${plural(r.count, "song")}`, { action: "Open it", run: () => (location.hash = `#/playlist/${r.id}`) });
+  };
   main.onclick = (e) => {
     const c = e.target.closest("[data-cost]"), keep = e.target.closest("[data-keep]"), show = e.target.closest("[data-show]");
     if (c) setCost(c.dataset.cost, c.dataset.name, c.dataset.now);
-    if (keep) { const o = d.only[keep.dataset.keep]; store.absorb(o.tracks); store.createPlaylist(o.tracks); }
+    if (keep) keepOnly(d.only[keep.dataset.keep]);
     if (show) {
       const box = $(".only-list", show.closest(".only-app"));
       box.hidden = !box.hidden;
       show.setAttribute("aria-expanded", String(!box.hidden));
       show.textContent = box.hidden ? "Show them" : "Hide them";
-      if (!box.childElementCount) new kit.TrackList(box, store.absorb(d.only[show.dataset.show].tracks));
+      if (!box.childElementCount) {
+        const o = d.only[show.dataset.show];
+        new kit.TrackList(box, store.absorb(o.tracks));
+        if (o.count > o.tracks.length) box.insertAdjacentHTML("beforeend", `<p class="setting-sub">These are the first ${n(o.tracks.length)}. Save as a playlist takes all ${n(o.count)}.</p>`);
+      }
     }
   };
   $("[data-add]", main)?.addEventListener("change", (e) => e.target.value && setCost(e.target.value, d.names[e.target.value]));

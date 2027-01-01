@@ -219,11 +219,14 @@ def test_guessing():
       const g = await import(process.argv[1]), p = await import(process.argv[2]);
       const songs = Array.from({ length: 20 }, (_, i) => ({ id: "s" + i, title: "Song " + (i % 18), artists: ["Artist " + (i % 4)] }));
       const q = g.questions(songs, 8);
-      const sky = p.sky([{ id: "a", lat: 41, lon: -87, plays: 9 }, { id: "b", lat: 42, lon: -86, plays: 1 }, { id: "c", lat: null, plays: 4 }]);
+      const sky = p.sky([{ id: "a", lat: 41, lon: -87, plays: 9 }, { id: "b", lat: 42, lon: -86, plays: 1 }, { id: "c", lat: null, plays: 4 }, { id: "d", lat: 41.01, lon: -87.01, plays: 2 }]);
       console.log(JSON.stringify({ q: q.map((x) => ({ right: x.choices.includes(x.song), n: new Set(x.choices.map((c) => c.title)).size })), pts: [0, 5, 60].map(g.points), sky }));
     """, (WEB / "js/guess.js").as_uri(), (WEB / "js/places.js").as_uri()], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     r = json.loads(r.stdout)
     assert len(r["q"]) == 8 and all(x["right"] and x["n"] == 4 for x in r["q"])
     assert r["pts"] == [1000, 700, 100]
-    assert [s["id"] for s in r["sky"]] == ["a", "b"] and r["sky"][0]["y"] > r["sky"][1]["y"] and all(0 < s[k] < 100 for s in r["sky"] for k in "xy")
+    dots, (left, top, w, h) = r["sky"]["dots"], r["sky"]["box"]
+    assert [s["id"] for s in dots] == ["a", "b"] and dots[0]["y"] > dots[1]["y"] and all(0 < s[k] < 100 for s in dots for k in "xy")
+    # Chicago is where the map has the middle of North America, and a place next door shares its dot
+    assert 250 < left + w * dots[0]["x"] / 100 < 300 and 80 < top + h * dots[0]["y"] / 100 < 140 and dots[0]["more"] == ["d"]

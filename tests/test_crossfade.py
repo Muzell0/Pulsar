@@ -371,3 +371,113 @@ def test_engine_on_iphone_keeps_one_player(tmp_path):
       assert.equal(+main.volume.toFixed(4), 0.09);
       console.log("ok");
     """)
+
+
+@needs_node
+def test_engine_pausing_says_paused_while_it_still_fades(tmp_path):
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA).replace("posts.push(String(url));", "posts.push(String(url)); if (opts.body) said.push(JSON.parse(opts.body));").replace("const posts = [];", "const posts = [], said = [];") + """
+      const e = new Engine(main, {});
+      e.sync(st(7, A), true);
+      main.at(50);
+      e.setPlaying(false);
+      assert.equal(main.paused, false, "it fades first");
+      e.report(true);
+      assert.deepEqual(said.at(-1), { position: 50, playing: false, version: 7 });
+      console.log("ok");
+    """)
+
+
+@needs_node
+def test_engine_sleep_timer_ends_in_silence(tmp_path):
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA) + """
+      const e = new Engine(main, {});
+      e.sync(st(1, A, { sleep: { remaining: 1 } }), true);
+      main.at(50);
+      e.setDusk(0.1);
+      assert.ok(main.volume < 0.07);
+      e.sync(st(2, B, { sleep: { remaining: 1 } }), true);
+      assert.ok(e.audio.volume < 0.07, "a new song doesn't come in at full volume");
+      e.audio.at(20);
+      e.setDusk(0);
+      let loudest = 0;
+      const v = e.audio, at = Object.getOwnPropertyDescriptor(v, "volume").value;
+      let now = at;
+      Object.defineProperty(v, "volume", { get: () => now, set: (x) => { now = x; if (!v.paused) loudest = Math.max(loudest, x); } });
+      e.sync(st(3, B, { playing: false, position: 20 }), true);
+      await wait(600);
+      assert.equal(v.paused, true);
+      assert.equal(loudest, 0, "nothing is heard once it has faded out");
+      e.sync(st(4, B, { position: 20 }), true);
+      await wait(600);
+      assert.equal(+v.volume.toFixed(4), 0.64, "and the next time it plays as loud as before");
+      console.log("ok");
+    """)
+
+
+@needs_node
+def test_engine_starts_in_the_middle_of_a_song_that_still_downloads(tmp_path):
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA) + """
+      const e = new Engine(main, {});
+      e.sync(st(1, A, { position: 45 }), true);
+      main.dispatchEvent(new Event("loadedmetadata"));
+      assert.match(main.src, /whole/, "a stream can't jump, so it gets the whole song");
+      assert.equal(main.currentTime, 0);
+      main.seekable = { length: 1, start: () => 0, end: () => 200 };
+      main.dispatchEvent(new Event("loadedmetadata"));
+      assert.equal(main.currentTime, 45);
+      assert.equal(main.paused, false);
+      console.log("ok");
+    """)
+
+
+@needs_node
+def test_engine_waits_for_a_preview_on_iphones(tmp_path):
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)") + """
+      const e = new Engine(main, {});
+      e.sync(st(1, A), true);
+      main.at(40);
+      e.hold(true);
+      assert.equal(main.paused, true);
+      e.sync(st(2, A), true);
+      assert.equal(main.paused, true, "still listening to the other song");
+      e.hold(false);
+      assert.equal(main.paused, false);
+      assert.ok(!posts.includes("/api/player/pause"), "other devices don't see a pause");
+      e.hold(true);
+      e.sync(st(3, A, { playing: false }), true);
+      e.hold(false);
+      assert.equal(main.paused, true, "paused meanwhile: it stays paused");
+      console.log("ok");
+    """)
+
+
+@needs_node
+def test_engine_hurries_through_pauses_in_podcasts(tmp_path):
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA) + """
+      const e = new Engine(main, {}), P = { ...A, spoken: true };
+      main.playbackRate = 1;
+      let loud = 0.2;
+      e.ear = { getFloatTimeDomainData: (b) => b.fill(loud) };
+      e.heard = new Float32Array(8);
+      const on = (v, extra) => e.sync(st(v, A, { current: P, skip_silence: true, speed: 1.2, ...extra }), true);
+      on(1);
+      main.at(50);
+      await wait(700);
+      assert.equal(main.playbackRate, 1.2, "talking plays at your speed");
+      loud = 0.001;
+      await wait(300);
+      assert.equal(main.playbackRate, 1.2, "a breath isn't a pause");
+      await wait(500);
+      assert.equal(main.playbackRate, 3);
+      on(2);
+      assert.equal(main.playbackRate, 3, "a message from the server doesn't break it off");
+      loud = 0.2;
+      await wait(120);
+      assert.equal(main.playbackRate, 1.2, "and back as soon as there are words");
+      loud = 0;
+      await wait(800);
+      on(3, { skip_silence: false });
+      assert.equal(main.playbackRate, 1.2);
+      assert.equal(e.pauseTimer, null);
+      process.exit(0);
+    """)

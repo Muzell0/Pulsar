@@ -279,7 +279,7 @@ export function open(box, id, ask) {
   };
   const step = () => { if (!on) return; fit(); if (!document.hidden) it.frame?.(el, ask()); };
   step();
-  frames(step, 60, { away: 24 });
+  const end = frames(step, 60, { away: 24 });
   return {
     draw(s) {
       const t = s?.current;
@@ -290,6 +290,6 @@ export function open(box, id, ask) {
       it.draw?.(el, t, s);
     },
     tick: (pos, dur) => it.tick?.(el, pos, dur),
-    stop() { on = false; box.replaceChildren(); box.className = "stage-gadget"; },
+    stop() { on = false; end(); box.replaceChildren(); box.className = "stage-gadget"; },
   };
 }

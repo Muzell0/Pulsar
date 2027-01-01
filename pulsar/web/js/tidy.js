@@ -4,6 +4,8 @@
 import { api, post } from "./api.js";
 import * as store from "./store.js";
 import * as sift from "./sift.js";
+import { eqRow } from "./equalizer.js";
+import { partyRow } from "./mood.js";
 import { $, $$, artists, attempt, clock, confirmBox, coverHTML, esc, openDialog, plural, toast, totalTime, undoToast } from "./ui.js";
 
 let ctx, TrackList, page;  // page: heroHTML, actionsHTML, wireActions from views.js
@@ -163,9 +165,19 @@ export async function copies(t, done = again) {
   store.absorb(r.copies.map((c) => c.track));
   const off = (c) => { const s = c.track.duration - t.duration; return t.duration && c.track.duration && Math.abs(s) >= 2 ? `, ${Math.round(Math.abs(s))} s ${s > 0 ? "longer" : "shorter"}` : ""; };
   $("[role=status]", d).outerHTML = r.copies.length ? `<ul class="copy-list">${r.copies.map((c, i) => `<li><button class="copy-hear" data-hear="${i}" aria-label="Listen to ${esc(c.track.title)}">${coverHTML(c.track.cover)}<svg aria-hidden="true"><use href="#i-play"/></svg></button>
-      <span><b>${esc(c.track.title)}</b><small>${esc(artists(c.track))}</small><small>${esc(c.where)}, ${clock(c.track.duration)}${off(c)}</small></span>${r.have ? `<button class="ghost small" data-use="${i}">Use this one</button>` : ""}</li>`).join("")}</ul>
+      <span><b>${esc(c.track.title)}</b><small>${esc(artists(c.track))}</small><small>${esc(c.where)}, ${clock(c.track.duration)}${off(c)}</small><small data-sound="${i}"></small></span>${r.have ? `<button class="ghost small" data-use="${i}">Use this one</button>` : ""}</li>`).join("")}</ul>
       ${r.have ? `<p class="setting-sub">Listen first. The one you pick takes this song's place in every playlist and in Liked Songs.</p>` : ""}`
     : `<p class="setting-sub">No other copy that's surely the same song.</p>`;
+  // How the likeliest ones sound, next to the one you have: each has to be asked, so they fill in one by one.
+  const sound = (x) => api(`/api/format/${encodeURIComponent(x.id)}`).catch(() => null);
+  const mine = r.copies.length ? sound(t) : null;
+  r.copies.slice(0, 4).forEach(async (c, i) => {
+    const [had, f] = await Promise.all([mine, sound(c.track)]), el = $(`[data-sound="${i}"]`, d);
+    if (!f?.quality || !el) return;
+    const better = had?.quality && f.quality > had.quality * 1.1;
+    el.textContent = `${f.words}${better ? ". Better than yours" : had?.quality && had.quality > f.quality * 1.1 ? ". Yours is better" : ""}`;
+    el.classList.toggle("better", !!better);
+  });
   d.onclick = async (e) => {
     if (e.target.closest("[data-close]")) return d.close();
     const hear = e.target.closest("[data-hear]"), use = e.target.closest("[data-use]");
@@ -325,7 +337,18 @@ export function ruleWords(r, f = FIELDS.fields) {
   return r.rules.map(word).join(r.all ? ", and " : ", or ");
 }
 
-export async function smart(main, id, alive) {
+/** #/smart on its own: what they are, the ones you have, and the maker, open. */
+function smartStart(main, leave) {
+  const mine = store.summary.smart ?? [];
+  main.innerHTML = `<div class="page"><h1 class="page-title">Smart playlists</h1><p class="lede">You say what fits, like songs you love but haven't played in a while. Pulsar keeps the list up to date by itself.</p>
+    <p class="settings-row"><button class="pill" data-make>Make one</button></p>
+    ${mine.length ? `<h2 class="shelf-title">Yours</h2>${mine.map((s) => `<a class="friend-row" href="#/smart/${esc(s.id)}"><span class="avatar"><svg aria-hidden="true"><use href="#i-tune"/></svg></span><span><b>${esc(s.name)}</b></span></a>`).join("")}` : ""}</div>`;
+  $("[data-make]", main).onclick = () => editRules();
+  leave(() => $("#smart-dialog")?.close());
+  return editRules();
+}
+export async function smart(main, id, alive, leave) {
+  if (!id) return smartStart(main, leave);
   const [d] = await Promise.all([api(`/api/smart/${encodeURIComponent(id)}`), fields()]);
   if (!alive()) return;
   store.absorb(d.tracks);
@@ -336,6 +359,8 @@ export async function smart(main, id, alive) {
   new TrackList($("#list"), d.tracks, { empty: "No song fits these rules right now. They fill in as you listen, or change the rules from the menu." });
   page.wireActions(main, () => d.tracks, { "page-more": (b) => ctx.menu(b, [
     { text: "Edit the rules", icon: "i-tune", run: () => editRules(d) },
+    eqRow(`#/smart/${d.id}`),
+    partyRow(`#/smart/${d.id}`),
     { text: "Save today's songs as a playlist", icon: "i-plus", run: () => store.createPlaylist(d.tracks).then((pid) => pid && (location.hash = `#/playlist/${pid}`)) },
     { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => deleteSmart(d.id, d.name) }]) });
 }
@@ -346,72 +371,4 @@ export async function weeks(main, now, alive) {
   if (!alive() || w.length < 2) return;
   const name = (m) => { const d = new Date(`${m}T12:00`); return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) }); };
   $(".actions", main)?.insertAdjacentHTML("afterend", `<nav class="chips flat week-chips" aria-label="Earlier weeks">${w.map((x, i) => `<a class="chip" href="#/mix/${encodeURIComponent(x.id)}" ${x.id === now ? 'aria-current="page"' : ""}>${i ? name(x.monday) : "This week"}</a>`).join("")}</nav>`);
-}
-
-// ---------- files dropped on the window ----------
-const AUDIO = /\.(mp3|flac|m4a|m4b|aac|ogg|opus|wav|zip)$/i;
-
-async function filesIn(data) {
-  const out = [];
-  const walk = async (entry) => {
-    if (out.length >= 200) return;
-    if (entry.isFile) { const f = await new Promise((ok, no) => entry.file(ok, no)).catch(() => null); if (f && AUDIO.test(f.name)) out.push(f); return; }
-    const reader = entry.createReader();
-    for (;;) {
-      const some = await new Promise((ok, no) => reader.readEntries(ok, no)).catch(() => []);
-      if (!some.length) return;
-      for (const e of some.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) await walk(e);
-    }
-  };
-  const entries = [...(data.items ?? [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);  // read now: the list empties after the event
-  const plain = [...data.files];
-  if (entries.length) for (const e of entries) await walk(e);
-  else out.push(...plain.filter((f) => AUDIO.test(f.name)));
-  return out;
-}
-
-export function dropZone(open) {
-  let box = null, leave;
-  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
-  const here = () => { const id = /^#\/playlist\/([\w-]+)/.exec(location.hash)?.[1]; return store.summary.playlists?.find((p) => p.id === id && p.origin !== "spotify-sync"); };
-  const close = () => { box?.remove(); box = null; };
-  const busy = (e) => document.querySelector("dialog[open]") || document.querySelector("#main .drop") || e.target.closest?.(".drop");
-  addEventListener("dragover", (e) => {
-    if (!hasFiles(e) || (!box && busy(e))) return;
-    e.preventDefault();
-    clearTimeout(leave);
-    leave = setTimeout(close, 400);  // the pointer left the window: no more of these arrive
-    if (!box) {
-      const p = here();
-      box = Object.assign(document.createElement("div"), { className: "file-drop" });
-      box.innerHTML = [["play", "i-play", "Play now"], ["queue", "i-list", "Add to the queue"], ...(p ? [["list", "i-plus", `Add to ${esc(p.name)}`]] : [])]
-        .map(([k, icon, words]) => `<div data-to="${k}"><svg aria-hidden="true"><use href="#${icon}"/></svg><b>${words}</b></div>`).join("");
-      box.list = p;
-      document.body.append(box);
-    }
-    const over = e.target.closest?.("[data-to]");
-    $$("[data-to]", box).forEach((x) => x.classList.toggle("over", x === over));
-  });
-  addEventListener("drop", async (e) => {
-    if (!box) return;
-    e.preventDefault();
-    clearTimeout(leave);
-    const to = e.target.closest?.("[data-to]")?.dataset.to ?? "play", list = box.list;
-    close();
-    const files = await filesIn(e.dataTransfer);
-    if (!files.length) return toast("No songs in there. Pulsar plays mp3, flac, m4a, m4b, aac, ogg, opus and wav files.");
-    toast(files.length > 1 ? `Reading ${plural(files.length, "song")}…` : `Reading ${files[0].name}…`);
-    const form = new FormData();
-    files.forEach((f) => form.append("files", f));
-    const r = await attempt(() => api("/api/files/drop", { method: "POST", form }));
-    if (!r) return;
-    store.absorb(r.tracks);
-    store.refreshLibrary();
-    if (!r.tracks.length) return toast("Those files couldn't be read as music");
-    const names = r.tracks.length > 1 ? plural(r.tracks.length, "song") : r.tracks[0].title;
-    if (to === "play") await ctx.play(r.tracks, 0, { shuffle: false, source: null }, `Playing ${names}`);
-    if (to === "queue" && await attempt(() => post("/api/player/add", { tracks: r.tracks.map(store.clean) }))) toast(`Added ${names} to the queue`);
-    if (to === "list" && await store.addToPlaylist(list.id, r.tracks)) open?.(list.id);
-    if (r.skipped.length) toast(`Couldn't read ${r.skipped.slice(0, 2).join(", ")}${r.skipped.length > 2 ? ` and ${r.skipped.length - 2} more` : ""}`);
-  });
 }

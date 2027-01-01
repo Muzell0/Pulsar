@@ -106,7 +106,7 @@ export async function page(main, arg, alive, { list, ctx }) {
   if (!alive()) return;
   const [kind, ...rest] = (arg || "").split("/");
   let tag = kind === "tag" ? rest.join("/") : "";
-  const at = kind || (m.rated ? "rated" : m.tags.length ? "tag" : "notes");
+  const at = kind || (m.rated ? "rated" : m.tags.length ? "tag" : m.notes ? "notes" : "rated");
   if (at === "tag" && !tag) tag = m.tags[0]?.tag ?? "";
   const { tracks } = await api(`/api/marks/${at}?tag=${encodeURIComponent(tag)}`);
   if (!alive()) return;

@@ -58,8 +58,8 @@ def test_albums_to_finish(client, fake_yt, monkeypatch):
     play(client, lp[0], 5)
     a = client.get("/api/unfinished").json()["albums"][0]
     assert a["id"] == "MPREb_lp" and a["subtitle"] == "Mara Vale. 1 of 6 heard"
-    for t in lp[1:]:
-        play(client, t, 1)
+    for i, t in enumerate(lp[1:]):
+        play(client, t, 1 + i / 100)
     assert client.get("/api/unfinished").json()["albums"] == [] and asked == ["MPREb_lp"]
 
 
@@ -114,5 +114,34 @@ def test_following_a_label(client, monkeypatch):
     n = len(asked)
     d = client.get("/api/labels").json()
     assert d["labels"][0]["name"] == "Night Records" and d["releases"] and len(asked) == n  # looked at just now
+    assert client.get("/api/releases").json()["unseen"] == 0  # what it had out already isn't news
     client.delete(f"/api/labels/{'0' * 36}")
     assert client.get("/api/labels").json() == {"labels": [], "releases": []}
+
+
+def test_surprise_knows_your_own_files(client):
+    db = client.app.state.db
+    db.upsert_local([{"id": "local:1", "path": "/m/1.mp3", "mtime": time.time() - 90 * DAY, "title": "On disk", "artists": ["Me"], "album": None, "duration": 200, "has_cover": 0},
+                     {"id": "local:2", "path": "/m/2.mp3", "mtime": time.time(), "title": "Just ripped", "artists": ["Me"], "album": None, "duration": 200, "has_cover": 0}])
+    assert [t["title"] for t in client.get("/api/surprise").json()["tracks"]] == ["On disk"]
+
+
+def test_finished_albums_make_room(client, fake_yt, monkeypatch):
+    """Fourteen albums you finished don't hide the one you didn't."""
+    asked = []
+
+    async def album(bid):
+        asked.append(bid)
+        return {"name": bid, "artists": ["Mara Vale"], "cover": None, "tracks": [song(f"{bid[5:]}_{i}", f"{bid} {i}").model_dump() for i in range(5)]}
+    monkeypatch.setattr(fake_yt, "album", album)
+    rows, now = [], time.time() - 5 * DAY
+    for n in range(16):
+        for i in range(5 if n < 15 else 3):
+            t = song(f"a{n}_{i}", f"MPREa{n} {i}").model_copy(update={"album_id": f"MPREa{n}"})
+            client.app.state.db.like(t)
+            rows.append(t)
+    for i, t in enumerate(rows):
+        client.app.state.db.add_history(t, at=now + 300 * i)
+    for _ in range(2):
+        assert [a["id"] for a in client.get("/api/unfinished").json()["albums"]] == ["MPREa15"]
+    assert len(asked) == 16

@@ -24,7 +24,7 @@ export function eqHTML() {
         <div class="chips flat eq-mode"><button class="chip" data-eq-mode="bands" aria-pressed="${!curve}">Sliders</button><button class="chip" data-eq-mode="curve" aria-pressed="${curve}">Curve</button></div>
         <div data-eq-part="bands" ${curve ? "hidden" : ""}>
         <div class="chips eq-presets" style="padding:14px 0 6px">
-          ${PRESETS.map((p) => `<button class="chip" data-eq-preset="${p.id}" aria-pressed="${eq.preset === p.id}">${esc(p.name)}</button>`).join("")}
+          ${PRESETS.map((p) => `<button class="chip" data-eq-preset="${esc(p.id)}" aria-pressed="${eq.preset === p.id}">${esc(p.name)}</button>`).join("")}
           <button class="chip" data-eq-preset="custom" aria-pressed="${eq.preset === "custom"}" disabled>Custom</button>
         </div>
         <div class="eq-bands">

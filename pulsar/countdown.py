@@ -11,6 +11,7 @@ log = logging.getLogger("pulsar.countdown")
 
 OFF_BY = 0.07    # closer than this is on time
 TRIES = 4
+GONE = 5         # seconds after the moment that it still counts
 
 
 class Countdown:
@@ -43,11 +44,19 @@ class Countdown:
             if tell:
                 self._tell()
 
+    def _missed(self) -> None:
+        """The PC slept right through it. Nothing starts hours late."""
+        log.info("The countdown's moment passed while this PC was asleep")
+        self.on, self._task = None, None
+        self.player._broadcast({"type": "countdown", "countdown": None, "missed": True})
+
     async def _run(self) -> None:
         s, p = self.on, self.player
         try:
             while (left := s["at"] - s["moment"] - self.clock()) > 0:
                 await self.sleep(min(left, 5))
+            if self.clock() > s["at"]:
+                return self._missed()
             p.play([s["track"]], start=0, at=max(0.0, s["moment"] - (s["at"] - self.clock())))
             if p.speed_song != 1:
                 p.set_speed(1)
@@ -63,6 +72,8 @@ class Countdown:
                     p.seek(max(0.0, s["moment"] - (s["at"] - self.clock()) + early))
             while (left := s["at"] - self.clock()) > 0:
                 await self.sleep(min(left, 1))
+            if left < -GONE:
+                return self._missed()
             self.player._broadcast({"type": "countdown", "countdown": None, "now": True})
         except asyncio.CancelledError:
             raise

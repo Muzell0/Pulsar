@@ -16,12 +16,14 @@ from .alarm import Alarm
 from .concerts import Concerts
 from .db import Database
 from .friends import Friends
+from .labels import Labels
 from .podcasts import Podcasts
 from .importers import Importer
 from .platforms import Platforms
 from .mixes import Mixes
 from .offline import Offline
 from .profiles import OWNER, Profiles
+from .past import Past
 from .releases import Releases
 from .spotify import Spotify
 from .undo import UndoBook
@@ -29,7 +31,7 @@ from .undo import UndoBook
 log = logging.getLogger("pulsar.people")
 
 # What app.state.<name> points at the active profile's
-PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms", "podcasts")
+PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms", "podcasts", "labels")
 
 
 class Person:
@@ -67,6 +69,8 @@ class People:
         me = self.all[pid] = Person(pid)
         db = me.db = self.owner_db if pid == OWNER else Database(folder / "pulsar.db", shared=self.owner_db.path)
 
+        db.on_moved = self._moved
+
         def new_releases(found):
             """Tell every open device (a message, and the dot on the bell)."""
             self._tell(me, lambda: {"type": "releases", "unseen": db.unseen_releases(), "found": [
@@ -77,12 +81,14 @@ class People:
         me.undo = UndoBook()
         me.spotify = Spotify(db, st.settings, st.youtube, http, folder)
         me.mixes = Mixes(db, st.youtube, folder)
-        me.mixes.ear = st.ear
-        me.releases = Releases(db, st.youtube, on_new=new_releases)
+        me.mixes.ear, me.mixes.past = st.ear, st.past
+        me.labels = Labels(Past(lambda: db), st.musicbrainz)
+        me.releases = Releases(db, st.youtube, on_new=new_releases, labels=me.labels)
         me.importer = Importer(db, st.youtube)
         me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir), settings=st.settings)
         me.alarm = Alarm(folder, st.player, db)
         me.alarm.morning = lambda tracks, quiet: st.day.morning(tracks, quiet)
+        me.alarm.notify = lambda title, text: st.desktop.offer(title, text, "show") if getattr(st, "desktop", None) else None
         me.alarm.lights = lambda: getattr(st, "lights", None) if pid == self.profiles.active_id else None
         me.offline = Offline(db, st.downloads, lambda: st.settings.audio_quality, self._prefs.get("offline"), self._save_prefs,
                              lambda: st.player.current.id if st.player.current else None)
@@ -148,10 +154,12 @@ class People:
         if new is old:
             return
         st = self.state
+        st.left_off.flush()
         old.queue = st.player.put_away()
         self._point_at(new)
         st.spotify_playback.use(new.spotify, new.db)
-        st.player.bring_back(new.queue)
+        st.left_off.move(self.profiles.folder(new.id))
+        st.player.bring_back(new.queue or st.left_off.read())
         st.player.drop_blocked()
         new.offline.wake()
         st.player._broadcast({"type": "profile"})  # every open page starts over as this person
@@ -161,6 +169,15 @@ class People:
         p = self.profiles.create(**kwargs)
         self._start(self._make(p["id"]))
         return p
+
+    def adopt(self, saved: dict, ids: list[str]) -> list[str]:
+        """Profiles that come back with a backup. Called from a worker thread. Returns their names."""
+        new = self.profiles.adopt(saved, ids)
+        for p in new:
+            me = self._make(p["id"])
+            if self._running:
+                self.state.loop.call_soon_threadsafe(self._start, me)
+        return [p["name"] for p in new]
 
     def change(self, pid: str, changes: dict) -> dict:
         p = self.profiles.change(pid, changes)
@@ -182,6 +199,14 @@ class People:
         self.profiles.delete(pid)
         self.owner_offline_wake()
 
+    def _moved(self) -> None:
+        """Files of yours turned up in another place (relink.py), from the scan's own thread."""
+        for p in self.all.values():
+            p.db.forget_kept()
+        self.state.past.forget_kept()
+        if self._running:
+            self.state.loop.call_soon_threadsafe(self.state.player._broadcast, {"type": "synced"})
+
     def owner_offline_wake(self) -> None:
         self.all[OWNER].offline.wake()
 
@@ -189,7 +214,7 @@ class People:
 # What a kid profile can't do. Everything else that changes something is their own library or the player.
 _KEPT_FROM_KIDS = ("/api/settings", "/api/update", "/api/profiles", "/api/sync/peer", "/api/sync/remote", "/api/spotify/",
                    "/api/diagnostics", "/api/concerts/setup", "/api/friends", "/api/platforms", "/api/tidal", "/api/incoming",
-                   "/api/backups", "/api/shop", "/api/copies", "/api/move", "/api/space", "/api/helpers", "/api/scrobble", "/api/restart", "/api/debug/report", "/api/secure", "/api/claude", "/api/brain", "/api/plugins", "/api/pc/hotkeys", "/api/pc/discord")
+                   "/api/backups", "/api/shop", "/api/copies", "/api/move", "/api/space", "/api/helpers", "/api/scrobble", "/api/restart", "/api/debug/report", "/api/debug/break", "/api/secure", "/api/claude", "/api/brain", "/api/plugins", "/api/pc/hotkeys", "/api/pc/discord")
 _FINE_FOR_KIDS = ("/api/profiles/switch", "/api/spotify/load/", "/api/spotify/sync")
 
 

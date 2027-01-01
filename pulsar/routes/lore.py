@@ -60,10 +60,15 @@ async def set_goals(body: GoalsIn, request: Request):
 
 
 @router.get("/world")
-async def world(request: Request):
+async def world(request: Request, look: bool = True):
+    """look: start looking up the artists Pulsar doesn't know yet. The page asks again without it, to see how far that is."""
     st = _st(request)
-    looking = st.facts.start("artists")
-    return {**await asyncio.to_thread(lore.world, st), "looking": looking["left"]}
+    if look:
+        st.facts.start("artists")
+        await asyncio.sleep(0.2)  # long enough to know how many there are
+    now = st.facts.status()
+    on = now["on"] == "artists"
+    return {**await asyncio.to_thread(lore.world, st), "looking": now["left"] if on else 0, "on": on, "failed": now["failed"]}
 
 
 @router.get("/discography/{channel_id}")

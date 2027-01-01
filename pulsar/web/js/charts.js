@@ -26,13 +26,13 @@ export async function chart(main, arg, alive) {
   if (d.error) { main.innerHTML = `<div class="page look">${back}<h1 class="page-title">Your chart</h1><p class="empty">${esc(d.error)}</p></div>`; return; }
   const one = d.rows[0], c = one.chart, lists = { c: d.rows, o: d.out, n: d.ones };
   main.innerHTML = `<div class="page look chart-page">${back}<h1 class="page-title">Your top ${d.rows.length}</h1>
-    <div class="chart-nav"><a class="round-btn${d.before ? "" : " off"}" ${d.before ? `href="#/chart/${d.before}"` : ""} aria-label="The week before">${icon("i-chev-left")}</a><b>${day(d.date)}</b><a class="round-btn${d.after ? "" : " off"}" ${d.after ? `href="#/chart/${d.after}"` : ""} aria-label="The week after">${icon("i-chev-right")}</a>${d.date === d.newest ? `<small>A new one every Friday</small>` : `<a class="ghost small" href="#/chart">Newest</a>`}</div>
+    <div class="chart-nav"><a class="round-btn${d.before ? "" : " off"}" ${d.before ? `href="#/chart/${esc(d.before)}"` : ""} aria-label="The week before">${icon("i-chev-left")}</a><b>${day(d.date)}</b><a class="round-btn${d.after ? "" : " off"}" ${d.after ? `href="#/chart/${esc(d.after)}"` : ""} aria-label="The week after">${icon("i-chev-right")}</a>${d.date === d.newest ? `<small>A new one every Friday</small>` : `<a class="ghost small" href="#/chart">Newest</a>`}</div>
     <div class="chart-one"><button data-play="c.0" aria-label="Play ${esc(one.title)}">${coverHTML(one.cover)}</button><div><small>Number one${c.ones > 1 ? `, ${plural(c.ones, "week")}` : ""}</small><h2>${esc(one.title)}</h2><p>${esc(artists(one))}</p>
       <p class="lineup-acts"><button class="pill" data-show>${icon("i-radio")}Play the countdown</button><button class="ghost" data-all>Play from number one</button></p><small>The countdown goes from ${d.rows.length} to 1, and the DJ tells you the moves in between.</small></div></div>
     <ol class="chart-rows">${d.rows.map((t, i) => `<li><b class="at">${t.chart.at}</b>${moveHTML(t.chart)}<button data-play="c.${i}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(artists(t))}</small></span></button><small class="num" title="Best place">Best ${t.chart.best}</small><small class="num">${plural(t.chart.weeks, "week")}</small></li>`).join("")}</ol>
     ${d.out.length ? `<h2 class="shelf-title">Dropped out</h2>${rowsHTML("o", d.out, () => "")}` : ""}
     <h2 class="shelf-title">Every number one</h2>${rowsHTML("n", d.ones, (t) => `${plural(t.weeks, "week")}<small>from ${day(t.date, { month: "short", day: "numeric", year: "numeric" })}</small>`)}</div>`;
-  wire(main, lists);
+  wire($(".look", main), lists);
   $("[data-all]", main).onclick = () => ctx.play(store.absorb(d.rows), 0, { shuffle: false, source: { href: `#/chart/${d.date}`, title: `Your top ${d.rows.length}`, kind: "Chart" } });
   $("[data-show]", main).onclick = async (e) => { const b = e.currentTarget; b.disabled = true; const r = await attempt(() => post(`/api/chart/show?day=${d.date}`)); b.disabled = false; if (r) toast(`Here we go: ${r.songs} songs, and number one comes last`); };
 }
@@ -56,7 +56,7 @@ export async function versus(main, arg, alive) {
     ${heard.length ? `<h2 class="shelf-title">Your sound</h2><p class="lede">${moved.length ? `Your music got ${moved.join(" and ")}.` : "It sounds much the same."}</p>${heard.map((k) => { const [a, b] = s(k); return k === "bpm" ? line("Beats a minute", a, b, (z) => n(Math.round(z))) : line({ energy: "Energy", mood: "Happy" }[k], a * 100, b * 100, (z) => `${Math.round(z)}%`); }).join("")}` : ""}
     <div class="versus-cols">${names("Rose", `Played more in ${v.b}`, v.rose, (r) => `${n(r.then)} to ${n(r.now)} plays${r.was && r.is < r.was ? `, up from ${r.was} to ${r.is}` : ""}`)}${names("Faded", `Played less in ${v.b}`, v.fell, (r) => `${n(r.then)} to ${n(r.now)} plays`)}${names("New", `Not there in ${v.a}`, v.new, (r) => plural(r.now, "play"))}${names("Vanished", `Not once in ${v.b}`, v.gone, (r) => `${plural(r.then, "play")} in ${v.a}`)}</div>
     <div class="versus-cols two">${[["then", v.a], ["now", v.b]].map(([k, z]) => `<section><h2 class="shelf-title">Top songs of ${z}</h2>${rowsHTML(k, v[k].top, (t) => plural(t.plays, "play"))}</section>`).join("")}</div></div>`;
-  wire(main, { then: v.then.top, now: v.now.top });
+  wire($(".look", main), { then: v.then.top, now: v.now.top });
   wireTop();
 }
 
@@ -125,7 +125,7 @@ export async function yearbook(main, arg, alive) {
     ${pairs.map((p) => sheet("yb-months", p.map((m) => `<article><h3>${month(m.month)}</h3><p>${plural(m.plays, "song")} played, mostly ${esc(m.artist)}</p><ul>${m.songs.map((t) => song(t)).join("")}</ul>${note(`m${m.month}`, `What happened in ${month(m.month)}?`)}</article>`).join(""))).join("")}
     ${b.gigs.length ? sheet("yb-gigs", `<h3>Shows you went to</h3><ul>${b.gigs.map((g) => `<li><b>${esc(g.artist)}</b><small>${esc([g.venue, g.city, g.day && day(g.day, { month: "long", day: "numeric" })].filter(Boolean).join(", "))}</small>${g.note ? `<p>${esc(g.note)}</p>` : ""}</li>`).join("")}</ul>${note("gigs", "The one you'll remember")}`) : ""}
     ${sheet("yb-back", `<h3>Next year</h3>${note("back", "What do you want to hear next year?")}<p>Made with Pulsar</p>`)}</div></div>`;
-  main.addEventListener("focusout", (e) => { const k = e.target.dataset?.note, text = e.target.innerText?.trim() ?? ""; if (k && text !== (b.notes[k] ?? "")) { b.notes[k] = text; attempt(() => api(`/api/yearbook/${year}`, { method: "PUT", body: { page: k, text: text.slice(0, 2000) } })); } });
+  $(".yearbook", main).addEventListener("focusout", (e) => { const k = e.target.dataset?.note, text = e.target.innerText?.trim() ?? ""; if (k && text !== (b.notes[k] ?? "")) { b.notes[k] = text; attempt(() => api(`/api/yearbook/${year}`, { method: "PUT", body: { page: k, text: text.slice(0, 2000) } })); } });
   $("[data-print]", main).onclick = async () => {
     await Promise.all($$(".yb img", main).map((i) => { i.loading = "eager"; return i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; setTimeout(ok, 6000); }); }));
     const was = document.title;

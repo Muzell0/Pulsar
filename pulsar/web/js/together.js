@@ -77,10 +77,12 @@ export async function onClick(b) {
 
 // ---------- shared playlists ----------
 export const withWho = (s) => { const n = [...(s.mine ? [] : [s.by]), ...s.people.filter((p) => p.on && p.name !== s.by).map((p) => p.name)]; return n.length ? `With ${n.join(", ")}` : "Nobody has said yes yet"; };
+/** Above the songs, when the playlist can't hold more. */
+export const fullHTML = (s) => (s?.left_out ? `<p class="status-line">A shared playlist holds ${s.most} songs. ${plural(s.left_out, "song")} here ${s.left_out === 1 ? "is" : "are"} only yours: the others don't get ${s.left_out === 1 ? "it" : "them"} until you take some out.</p>` : "");
 export async function shareWith(p, has = []) {
   const from = pals().filter((f) => !has.includes(f.id));
   if (!from.length) return toast(pals().length ? "All your friends are in it" : "Add a friend first (Friends, in the top bar)");
-  const got = await pickPeople({ title: `Share ${p.name}`, ok: "Share", from });
+  const got = await pickPeople({ title: `Share ${p.name}`, ok: "Share", from, text: "They get the songs, and the flags you put in long mixes." });
   if (!got?.ids.length) return;
   const r = await attempt(() => post("/api/shared", { playlist: p.id, friends: got.ids }));
   if (r) { toast(`Asked ${plural(got.ids.length, "friend")}. Everyone who says yes can add songs and take them out.`); people.reload(); ctx.go(); }
@@ -109,6 +111,7 @@ export function onEvent(msg) {
   if (msg.shared_new) open(`${msg.by} shared a playlist with you: ${msg.shared_new}`, "#/friends");
   if (msg.shared_joined) open(`${msg.by} joined ${msg.shared_joined}`, `#/playlist/${msg.playlist}`);
   if (msg.shared_gone) toast(`${msg.shared_gone} isn't shared anymore. You keep the songs.`);
+  if (msg.shared_full) toast(`${msg.shared_full} is full. ${plural(msg.left, "song")} you added stay${msg.left === 1 ? "s" : ""} with you, the others don't get ${msg.left === 1 ? "it" : "them"}.`);
   if (msg.shared_added) open(`${msg.by} added ${plural(msg.shared_added, "song")} to ${msg.in}`, `#/playlist/${msg.playlist}`);
   if (msg.playlist) { store.refreshLibrary(); if (location.hash === `#/playlist/${msg.playlist}`) ctx.go(); }
 }

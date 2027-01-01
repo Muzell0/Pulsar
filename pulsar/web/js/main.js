@@ -4,7 +4,7 @@
 import { curve } from "./loudness.js";
 import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiError } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, pic, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, pic, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText, plural } from "./ui.js";
 import * as store from "./store.js";
 import * as safe from "./safe.js";
 import * as views from "./views.js";
@@ -18,14 +18,11 @@ import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
 import * as aura from "./aura.js";
-import * as gadgets from "./gadgets.js";
 import * as wave from "./wave.js";
-import * as vinyl from "./vinyl.js";
 import * as speakers from "./speakers.js";
 import * as access from "./access.js";
 import "./layout.js";
 import * as origins from "./origins.js";
-import * as guess from "./guess.js";
 import * as guests from "./guests.js";
 import * as places from "./places.js";
 import "./designs.js";
@@ -44,11 +41,13 @@ import * as assist from "./assist.js";
 import * as plugins from "./plugins.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
+import { buzz } from "./swipe.js";
 import * as tune from "./tune.js";
 import * as spoken from "./spoken.js";
 import * as marks from "./marks.js";
 import * as find from "./find.js";
-import * as tidy from "./tidy.js";
+import { dropZone } from "./drop.js";
+import { keepAll, setup, use } from "./later.js";
 import * as mood from "./mood.js";
 import * as timing from "./timing.js";
 import * as pc from "./pc.js";
@@ -56,24 +55,17 @@ import * as command from "./command.js";
 import * as car from "./car.js";
 import * as tour from "./tour.js";
 import * as trace from "./trace.js";
-import * as debug from "./debug.js";
 import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as calm from "./calm.js";
 import * as flow from "./flow.js";
 import * as shape from "./shape.js";
-import * as scout from "./scout.js";
-import * as quiz from "./quiz.js";
-import * as records from "./records.js";
-import * as clip from "./clip.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import * as desk from "./desk.js";
 import * as gamepad from "./gamepad.js";
-import * as run from "./run.js";
 import * as day from "./day.js";
 import * as ears from "./ears.js";
-import * as blind from "./blind.js";
 import * as sharein from "./sharein.js";
 import { menu as designMenu } from "./designs.js";
 
@@ -95,7 +87,7 @@ const isOutput = () => state?.output?.id === clientId;
 // opts.shuffle: true/false also turns shuffle on or off (the Shuffle play button).
 // When this replaced a queue you'd built up, a message offers to bring it back (message: what to say).
 // What the page on screen is, so Recents can say which playlist or album songs were played from.
-const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder", "podcast", "book"];
+const PLAYED_FROM = ["playlist", "smart", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder", "podcast", "book"];
 function pageSource() {
   const title = PLAYED_FROM.includes(shownPage?.split("/")[0]) && $("#main .hero h1")?.textContent.trim();
   return title ? { href: `#/${shownPage}`, title, kind: $("#main .hero-kind")?.textContent.trim() ?? "" } : null;
@@ -106,10 +98,13 @@ async function play(tracks, start = 0, opts = {}, message = "") {
   if (start !== null && tracks[start]?.blocked) { if (!desk.warn(tracks, start, () => play(tracks, start, opts, message))) toast(tracks[start].blocked); return; }
   opts = { source: pageSource(), ...opts };
   if (tracks.some((t) => t.lookup)) {  // some are only names from another app's history
-    const first = tracks[start ?? 0];
-    if (!(await store.real(first))) return;
-    tracks = tracks.filter((t) => !t.lookup);
-    start = start === null ? null : tracks.indexOf(first);
+    const got = await store.withNames(tracks, start, opts.shuffle ?? state?.shuffle);
+    if (!got) return;
+    ({ tracks, start } = got);
+    if (got.later.length) {
+      opts.later = got.later;
+      message = `${message ? `${message}. ` : ""}Looking up ${plural(got.later.length, "more song")}`;
+    }
   }
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
@@ -178,14 +173,14 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
-      ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
+      ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => use("tidy", (m) => m.copies(t)) }]),
       ...(t.lookup ? [] : [{ text: "Fix its details", icon: "i-paint", run: () => shape.fix(t) }]),
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
     ] }, ...spoken.bookRow(t)]),
     ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
-    ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => clip.open(t, state?.current?.id === t.id ? currentPosition() : 0) }] : []),
+    ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => use("clip", (m) => m.open(t, state?.current?.id === t.id ? currentPosition() : 0)) }] : []),
     ...(t.spoken ? [] : desk.songRow(t)),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
@@ -338,6 +333,7 @@ $("#np-close").addEventListener("click", () => {
 // Phones: swipe Now playing down to close it, like Spotify.
 (() => {
   const np = $(".np"), scroller = $(".np-scroll");
+  const skip = (by) => { buzz(); by < 0 ? controls.next() : post("/api/player/previous").catch(() => {}); };  // like a page: pulled left, the next one comes
   let startY = null, dy = 0;
   np.addEventListener("touchstart", (e) => {
     if (!location.hash.startsWith("#/now") || e.touches.length !== 1) return;
@@ -370,7 +366,7 @@ $("#np-close").addEventListener("click", () => {
     if (!from) return;
     from = null;
     orb.style.transform = "";
-    if (Math.abs(dx) > 70) dx < 0 ? controls.next() : post("/api/player/previous").catch(() => {});
+    if (Math.abs(dx) > 70) skip(dx);
     dx = 0;
   };
   orb.addEventListener("touchend", letGo);
@@ -389,7 +385,7 @@ $("#np-close").addEventListener("click", () => {
     if (start === null) return;
     start = null;
     mini.style.transform = "";
-    if (ev === "touchend" && Math.abs(by) > 60) by < 0 ? controls.next() : post("/api/player/previous").catch(() => {});
+    if (ev === "touchend" && Math.abs(by) > 60) skip(by);
   });
 
   const end = () => {
@@ -417,6 +413,7 @@ let failuresInARow = 0;  // songs in a row that wouldn't play (see songFailed)
 const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
   onError: () => songFailed(),
+  onNoEffects: (e) => trace.note("sound", `The equalizer and even volume couldn't start: ${e.message}`, "warn"),
   onEnergy: motion.beat,
   wantsEnergy: motion.beats,
   onPlaying: () => { failuresInARow = 0; },
@@ -445,6 +442,7 @@ async function songFailed() {
       const res = await fetch(streamUrl(t.id), { headers: { Range: "bytes=0-1" } });
       if (!res.ok) reason = (await res.json().catch(() => ({}))).detail || `error ${res.status}`;
     } catch { reason = "Pulsar didn't answer"; }
+    if (state?.external || state?.current?.id !== t.id) return;  // Spotify plays it now, or you went on yourself
   }
   failuresInARow += 1;
   if (/not a bot/.test(reason)) { // every song would fail the same way, so stop instead of skipping
@@ -459,8 +457,8 @@ async function songFailed() {
     failuresInARow = 0;
     return;
   }
-  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => tidy.copies(t)]] : []);
-  setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
+  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => use("tidy", (m) => m.copies(t))]] : []);
+  setTimeout(() => { if (state?.current?.id === t?.id) post("/api/player/next").catch(() => {}); }, 1500);
 }
 
 // ---------- player bar ----------
@@ -489,6 +487,7 @@ const controls = {
   },
   sleep: (el) => sleepMenu(el),
   tune: (el) => tune.menu(el),
+  stop: () => (state?.current ? tune.stopAfter() : toast("Play something first")),
   repeat: async () => {
     const mode = { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"];
     if (await attempt(() => post("/api/player/repeat", { mode }))) {
@@ -583,19 +582,19 @@ connect.init({
 });
 
 mood.init({ play });
-command.HERE.push(["background sounds", "Rain, a fireplace, a café and more", () => ambient.open()], ["sleep sounds", "They fade away while you fall asleep", () => ambient.open({ sleep: true })],
+command.HERE.push(["something's wrong", "Mark this moment, so it can be found later", () => use("debug", (m) => m.mark())], ["background sounds", "Rain, a fireplace, a café and more", () => ambient.open()], ["sleep sounds", "They fade away while you fall asleep", () => ambient.open({ sleep: true })],
   ["fit my drive", "Music that ends when you arrive", flow.drive], ["scenes", "Bring back a whole moment", flow.scenes], ["songs in this mix", "And your flags", () => state?.current && flow.mixDialog()], ["path between songs", "From this song to that one", () => flow.pathFrom(state?.current)],
   ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
 flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
 calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
-watch.init({ play, openLink: views.openLink });
+watch.init({ openLink: views.openLink, playing: () => !!state?.playing });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.39 : 1)); } });
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
 ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
-  playing: () => (isOutput() && state?.playing && !state.external ? { volume: curve(Math.min(state.volume, engine.cap ?? 1)), lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (engine.audio.pulsarDb || 0) } : null) });
-blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source });
+  playing: () => (isOutput() && state?.playing && !state.external ? { volume: canSetVolume ? curve(Math.min(state.volume, engine.cap ?? 1)) : 1, lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (canSetVolume ? engine.audio.pulsarDb || 0 : 0) } : null) });
+setup("blind", (m) => m.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source }));
 let loudWas = null;  // what the volume was before a workout turned it down
-run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
+setup("run", (m) => m.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } }));
 gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
   search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isFull() });
 stage.init(() => {
@@ -608,12 +607,12 @@ stage.init(() => {
 }, (t) => attempt(() => post("/api/player/seek", { value: t })));
 aura.init({ state: () => state, hear: () => stage.heard(), surprise: () => find.surprise() });
 views.usePlayer({ dock: (box) => stage.dock(box, () => stage.draw(state)), undock: stage.undock });
-vinyl.init({ play });
+setup("vinyl", (m) => m.init({ play }));
 origins.init({ play, current: () => state?.current });
-quiz.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
-guess.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
+setup("quiz", (m) => m.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) }));
+setup("guess", (m) => m.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) }));
 places.init({ play, speaker: () => !!state?.playing && isOutput() });
-gadgets.init({
+setup("gadgets", (m) => m.init({
   volume: () => state?.volume ?? 1, setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
   seek: (x) => attempt(() => post("/api/player/seek", { value: x * (state?.current?.duration ?? 0) })),
   lists: () => (store.summary.playlists ?? []).filter((p) => p.count),
@@ -624,18 +623,18 @@ gadgets.init({
   },
   seekBy: (d) => attempt(() => post("/api/player/seek", { value: Math.max(0, currentPosition() + d) })),
   jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
-});
+}));
 addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
-tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
+tune.init({ state: () => state, mine: () => isOutput() && !state?.external, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
   flow,
   calm: { ambient: ambient.row, countdown: () => calm.countdownDialog(), nightstand: calm.nightstand },
   focus: { words: pc.focusWords, stop: pc.focusStop } });
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
 assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.47 : 1)); } });
-touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); } });
+touch.init({ duck: (on) => { if (!canSetVolume) return engine.hold(on && isOutput()); if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); } });
 touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
 
 // ---------- sleep timer ----------
@@ -697,7 +696,7 @@ const FADE_SECONDS = 10;
 function sleepFade() {
   if (!isOutput() || state?.external || !state?.sleep || state.sleep.end_of_song || !state.playing) return;
   const left = sleepLeft();
-  if (left !== null && left < FADE_SECONDS) engine.setVolume(Math.max(0, state.volume * (left / FADE_SECONDS)));
+  if (left !== null) engine.setDusk(Math.min(1, Math.max(0, left / FADE_SECONDS)));
 }
 
 // ---------- queue ----------
@@ -743,14 +742,17 @@ queueEl.addEventListener("drop", (e) => {
 const QUEUE_BEHIND = 10, QUEUE_AHEAD = 150; // big queues only draw what's near the current song
 let behind = 0;       // songs before this one on show ("Already played")
 let before = null;    // what played before this queue, once you asked for it
+let older = null;     // and where the history goes on before that (null: that's all of it)
+let pastOf = null;    // the queue these three are about
 async function showPast() {
   if (behind < state.index) behind += behind ? 50 : QUEUE_BEHIND;
   else {
-    const r = await attempt(() => api("/api/history?limit=60"));
-    if (!r) return;
-    const inQueue = new Set(state.queue.map((t) => t.id)), seen = new Set();
-    before = store.absorb(r.tracks).filter((t) => !inQueue.has(t.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, 30).reverse();
-    if (!before.length) toast("Nothing played before this queue");
+    const r = await attempt(() => api(`/api/history?limit=60${older ? `&before=${older}` : ""}`));
+    if (!r || pastOf !== state.queue_id) return;
+    const seen = new Set([...state.queue, ...(before ?? [])].map((t) => t.id));
+    before = [...store.absorb(r.tracks).filter((t) => !seen.has(t.id) && seen.add(t.id)).reverse(), ...(before ?? [])];
+    older = r.next;
+    if (!before.length && !older) toast("Nothing played before this queue");
   }
   drawnQueue = "";
   const from = queueEl.scrollHeight - queueEl.scrollTop;
@@ -758,13 +760,14 @@ async function showPast() {
   queueEl.scrollTop = queueEl.scrollHeight - from;  // what you were looking at stays put
 }
 let drawnQueue = "";
-const drawEnds = () => { $("#queue-ends").textContent = state ? sift.endWords(state, currentPosition()) : ""; };
+const drawEnds = () => { $("#queue-ends").textContent = state ? sift.endWords(state, currentPosition(), new Date(), state.sleep && !state.sleep.end_of_song ? sleepLeft() : null) : ""; };
 setInterval(drawEnds, 20000);
 function renderQueue(stay = false) {
   const s = state;
   drawEnds();
   drawOther(s.other_queue);
-  const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
+  if (s.queue_id !== pastOf) [pastOf, before, older, behind] = [s.queue_id, null, null, 0];
+  const drawKey = `${s.queue_id}:${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
   $("#q-clear").hidden = s.queue.length - Math.max(s.index, 0) < 2; // nothing after this song: nothing to clear
@@ -778,10 +781,10 @@ function renderQueue(stay = false) {
   const from = Math.max(0, s.index - behind), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
   const more = s.queue.length - to;
   queueEl.classList.toggle("show-past", behind > 0);
-  const past = before ? `<li class="q-label">Before this queue</li>${before.map((t, i) => `<li class="q-item q-old" data-old="${i}">
+  const button = from || !before || older ? `<li><button class="q-more" data-past>${from ? `Show what played before (${from.toLocaleString()})` : before ? "Show more" : "Show what played before this queue"}</button></li>` : "";
+  const past = button + (from || !before?.length ? "" : `<li class="q-label">Before this queue</li>${before.map((t, i) => `<li class="q-item q-old" data-old="${i}">
       ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
-      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub"><span>${esc(artists(t))}</span></div></div></li>`).join("")}`
-    : `<li><button class="q-more" data-past>${from ? `Show what played before (${from.toLocaleString()})` : "Show what played before this queue"}</button></li>`;
+      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub"><span>${esc(artists(t))}</span></div></div></li>`).join("")}`);
   queueEl.innerHTML = past + s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
       ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
@@ -903,6 +906,8 @@ function currentPosition() {
 
 setInterval(() => {
   if (!state || seeking) return;
+  if (state.sleep) sleepFade();
+  if (document.hidden) return;  // nobody's looking: the rest is only drawing
   const pos = Math.min(currentPosition(), Number(seek.max));
   const dur = state.current?.duration ?? 0;
   for (const [input, label] of seekers) { input.value = pos; setFill(input); label.textContent = clock(pos); }
@@ -914,7 +919,7 @@ setInterval(() => {
   nowpage.tick(pos, dur);
   views.tick(pos, dur);
   stage.tick(pos, dur);
-  if (state.sleep) { drawSleep(); sleepFade(); }
+  if (state.sleep) drawSleep();
 }, 250);
 
 // ---------- media keys / lock screen ----------
@@ -945,14 +950,15 @@ function nudgeVolume(by) {
 }
 function nudgeSeek(by) {
   if (!state?.current) return;
-  const to = Math.min(Math.max(0, currentPosition() + by), Math.max(0, (state.current.duration || 0) - 1));
+  const end = state.current.duration;  // not every song says how long it is
+  const to = Math.max(0, Math.min(currentPosition() + by, end ? end - 1 : Infinity));
   attempt(() => post("/api/player/seek", { value: to }));
 }
 document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && e.key === "k") { e.preventDefault(); return command.open(); }
-  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); return debug.mark(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); return void use("debug", (m) => m.mark()); }
   if (mod && !e.shiftKey && e.key === "l") { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing) return;
@@ -1006,9 +1012,9 @@ function onEvent(msg) {
   } else if (msg.type === "speaker") {
     around.onSpeaker(msg);
   } else if (msg.type === "disc") {
-    records.onEvent(msg);
+    use("records", (m) => m.onEvent(msg));
   } else if (msg.type === "out-now") {
-    scout.outNow(msg);
+    use("scout", (m) => m.outNow(msg));
   } else if (msg.type === "podcasts") {
     spoken.onEvent(msg);
   } else if (msg.type === "releases") {
@@ -1016,11 +1022,14 @@ function onEvent(msg) {
     views.setNewDot(msg.unseen);
     const f = msg.found ?? [];
     if (f.length === 1) toast(`New ${(f[0].kind || "release").toLowerCase()} from ${f[0].artist}: ${f[0].title}`);
-    else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
+    else if (f.length > 1) toast(`${f.length} new releases from artists and labels you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
   } else if (["gaming", "back", "copied"].includes(msg.type)) {
     watch.onEvent(msg);
+  } else if (msg.type === "steps") {  // something went wrong on the PC, or someone marked this moment
+    trace.keep();
+    trace.send();
   } else if (msg.type === "pad") {
     gamepad.remote(msg);
   } else if (msg.type === "onair" || msg.type === "game") {
@@ -1029,9 +1038,10 @@ function onEvent(msg) {
     day.onEvent(msg);
   } else if (msg.type === "countdown") {
     calm.onCountdown(msg);
+  } else if (msg.type === "call") {
+    speakers.onCall(msg);
   } else if (["health", "alarm", "focus"].includes(msg.type)) {
     pc.onEvent(msg);
-    if (msg.type === "call") speakers.onCall(msg);
     if (state) tune.draw(state);
   } else if (["profile", "profiles", "friends", "concerts"].includes(msg.type)) {
     people.onEvent(msg);
@@ -1040,7 +1050,7 @@ function onEvent(msg) {
   } else if (msg.type === "finished") {
     sift.finished(msg, isOutput());
   } else if (msg.type === "stand-in") {
-    toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
+    toast(msg.where === "Spotify" ? `Nothing else would play ${msg.title}, so it plays in the Spotify app` : `YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
   } else if (msg.type === "milestone") {
     toast(`${msg.title}: your ${msg.plays.toLocaleString()}th play`, { action: "Look back", run: () => (location.hash = "#/look") });
   } else if (msg.type === "signin") { // the Sign in here window finished
@@ -1149,7 +1159,7 @@ async function start() {
   plugins.init({ play });
   phone.init({ play, tokenQuery: () => (getToken() ? `?token=${encodeURIComponent(getToken())}` : "") });
   speakers.init({ engine, state: () => state, mine: () => isOutput() && !state?.external, redraw: connect.redraw });
-  tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });
+  dropZone(play, (id) => { if (location.hash === `#/playlist/${id}`) route(); });
   api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});
   api("/api/alarm").then((a) => a.ringing && pc.onAlarm({ ringing: true, snooze: a.snooze_minutes })).catch(() => {});
   tour.maybe(!info.used && !store.summary.liked && !store.summary.playlists?.length);
@@ -1170,6 +1180,6 @@ async function start() {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
   });
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").then(() => setTimeout(keepAll, 20000)).catch((e) => trace.note("page", `Pulsar can't be kept on this device: ${e.message}`, "warn"));
 }
 start();

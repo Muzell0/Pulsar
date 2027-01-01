@@ -5,6 +5,7 @@ import pytest
 
 from pulsar import charts
 from pulsar.past import Play
+from pulsar.sources.youtube import SourceError
 from tests.conftest import yt_track
 
 
@@ -95,7 +96,7 @@ def test_the_pages(client):
     for i in range(12):
         t = yt_track(f"c{i}", f"Song {i}", "Novak")
         st.db.like(t)
-        rows += [("spotify", (now - timedelta(days=8, minutes=5 * n + i)).timestamp(), t) for n in range(14 - i)]
+        rows += [("spotify", (now - timedelta(days=8, minutes=60 * n + 4 * i)).timestamp(), t) for n in range(14 - i)]
     with st.db.conn() as c:
         c.executemany("INSERT INTO history (id, track, played_at) VALUES (?, ?, ?)", [(t.id, t.model_dump_json(), at) for _, at, t in rows])
     st.past.forget_kept()
@@ -110,3 +111,30 @@ def test_the_pages(client):
     client.put(f"/api/yearbook/{y}", json={"page": "cover", "text": "Good one"})
     assert client.get(f"/api/yearbook/{y}").json()["notes"] == {"cover": "Good one"}
     assert client.post("/api/ask-past", json={"text": "my top song"}).json()["tracks"][0]["title"] == "Song 0"
+
+
+def test_last_winter_is_the_one_that_ended():
+    january, july = datetime(2027, 1, 10), datetime(2027, 7, 10)
+    def at(text, now):
+        (a, b, words), _, _ = charts.when(text, {}, now)
+        return date.fromtimestamp(a), words
+    assert at("what did I play last winter", january) == (date(2025, 12, 1), "last winter")
+    assert at("what did I play this winter", january) == (date(2026, 12, 1), "this winter")
+    assert at("what did I play in winter", january) == (date(2026, 12, 1), "this winter")
+    assert at("what did I play last winter", july) == (date(2026, 12, 1), "last winter")
+    assert at("what did I play last summer", july) == (date(2026, 6, 1), "last summer")
+    assert at("what did I play last summer", january) == (date(2026, 6, 1), "last summer")
+
+
+def test_the_show_goes_on_without_songs_it_cannot_find(client):
+    st, now = client.app.state, datetime.now()
+    rows = [("spotify", int((now - timedelta(days=8, minutes=30 * n + i)).timestamp()), f"song {i}|novak|", f"Song {i}", "Novak", None, 200, None) for i in range(6) for n in range(9 - i)]
+    st.past.add(rows)
+
+    async def find(youtube, title, artist):
+        if title == "Song 2":
+            raise SourceError("no answer")
+        return yt_track(title.replace(" ", ""), title, artist)
+    st.past.find = find
+    assert client.post("/api/chart/show").json() == {"songs": 5}
+    assert st.player.current.title == "Song 5" and st.player.queue[-1].title == "Song 0"

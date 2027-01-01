@@ -58,7 +58,7 @@ def _blocks(request: Request, songs: list[dict]) -> None:
 @_said_no
 async def gifts(request: Request):
     f = _friends(request)
-    return f.gifts.status() if f.me else {"tapes": [], "swaps": [], "battles": {}}
+    return f.gifts.status() if f.me else {"tapes": [], "swaps": [], "given": [], "battles": {}}
 
 
 @router.post("/tapes")
@@ -173,10 +173,10 @@ async def send_voice(fid: str, request: Request, sound: UploadFile = File(), tra
 @router.get("/friends/voice/{mid}.mp3")
 @_said_no
 async def voice(mid: str, request: Request):
-    p = _friends(request).gifts.voice(mid)
+    p = await asyncio.to_thread(_friends(request).gifts.voice, mid)
     if not p:
         raise HTTPException(404, "The voice note hasn't arrived yet")
-    return FileResponse(p, media_type="audio/mpeg")
+    return FileResponse(p, media_type="audio/mpeg" if p.suffix == ".mp3" else "audio/ogg")
 
 
 @router.get("/list-page")

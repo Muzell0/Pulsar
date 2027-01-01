@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .. import pc, webfetch
+from .. import covers, pc, webfetch
 from ..cache import DownloadError
 from ..cache import mime_for as cache_mime
 from ..models import Track, source_of
@@ -48,18 +48,27 @@ async def stream(track_id: str, request: Request):
         return FileResponse(saved, media_type=cache_mime(saved))
 
     if track_id.startswith("yt:"):
-        other = app.tidy.standing.get(track_id)
-        if not other:
+        if other := app.tidy.standing.get(track_id):
             try:
-                return await _youtube(request, track_id)
-            except HTTPException as e:
-                if e.status_code != 502:
+                return await _other_copy(request, other)
+            except HTTPException:
+                app.tidy.standing.pop(track_id, None)  # that one stopped working too: start over
+                if _from_later(request):
                     raise
-                t = _known_track(app, track_id)
-                app.tidy.note_dead(track_id, str(e.detail))
-                other = await app.tidy.stand_in(t) if pc.load(app.settings.data_dir).get("stand_in", True) else None
-                if not other:
-                    raise
+        try:
+            return await _youtube(request, track_id)
+        except HTTPException as e:
+            if e.status_code != 502 or _from_later(request):  # halfway a song, another copy would be at another spot
+                raise
+            t = _known_track(app, track_id)
+            app.tidy.note_dead(track_id, str(e.detail))
+            if not pc.load(app.settings.data_dir).get("stand_in", True):
+                raise
+            other = await app.tidy.stand_in(t)
+            if not other:
+                if await app.spotify_playback.take_over(t):
+                    app.tidy.changed({"type": "stand-in", "title": t.title, "where": "Spotify"})
+                raise
         return await _other_copy(request, other)
     if track_id.startswith("sc:") and track_id[3:].isdigit():
         track = _known_track(app, track_id)
@@ -79,6 +88,12 @@ async def stream(track_id: str, request: Request):
             return FileResponse(got, media_type=local.mime_for(got))
         return await _elsewhere(request, got)
     raise HTTPException(400, "Unknown track source")
+
+
+def _from_later(request: Request) -> bool:
+    """The browser asks for a part after the beginning."""
+    m = RANGE_RE.fullmatch((request.headers.get("range") or "").strip())
+    return bool(m and int(m.group(1) or 1) > 0)
 
 
 async def _episode(request: Request, track_id: str):
@@ -149,8 +164,7 @@ async def _via_download(request: Request, track_id: str):
     asyncio.get_running_loop().create_task(register())
 
     path, task = await app.downloads.growing(track)
-    seeking = (m := RANGE_RE.fullmatch((request.headers.get("range") or "").strip())) and m.group(1) and int(m.group(1)) > 0
-    seeking = seeking or request.query_params.get("whole") == "1"  # the player wants to jump around
+    seeking = _from_later(request) or request.query_params.get("whole") == "1"  # the player wants to jump around
     if path is None or task.done() or seeking:
         # finished already, failed, or the browser wants a later part: use the whole file
         try:
@@ -222,7 +236,14 @@ async def _proxy_youtube(request: Request, track_id: str):
         headers = dict(s.headers)
         if upstream_range:
             headers["Range"] = upstream_range
-        upstream = await http.send(http.build_request("GET", s.url, headers=headers), stream=True)
+        try:
+            upstream = await http.send(http.build_request("GET", s.url, headers=headers), stream=True)
+        except httpx.HTTPError as e:  # it didn't answer, or broke off
+            yt.forget(track_id)
+            if attempt == 1 and not isinstance(e, httpx.TimeoutException):  # that took long enough already
+                continue
+            log.info("No sound from YouTube for %s: %s", track_id, e.__class__.__name__)
+            raise HTTPException(502, "YouTube's sound didn't arrive")
         if upstream.status_code in (403, 410) and attempt == 1:
             # The link expired or got blocked: throw it away and resolve a fresh one.
             await upstream.aclose()
@@ -273,13 +294,14 @@ def _clamp_range(header: str | None) -> str | None:
 
 
 @router.get("/api/cover/{track_id}")
-async def cover(track_id: str, request: Request):
+async def cover(track_id: str, request: Request, s: int = 0):
+    """The picture of one of your own files. s: 120, 300 or 600, for one no wider than that."""
     from pathlib import Path
 
     path = request.app.state.db.local_path(track_id)
     if not path:
         raise HTTPException(404)
-    art = local.find_cover(Path(path))
+    art = await request.app.state.covers.get(Path(path), s) if s in covers.SIZES else await asyncio.to_thread(local.find_cover, Path(path))
     if not art:
         raise HTTPException(404)
     data, mime = art
@@ -306,6 +328,6 @@ async def art(u: str, request: Request):
     except httpx.HTTPError:
         raise HTTPException(502, "Couldn't fetch that cover")
     mime = res.headers.get("content-type", "").split(";")[0].strip()
-    if res.status_code != 200 or not mime.startswith("image/") or len(res.content) > ART_MAX:
+    if res.status_code != 200 or not mime.startswith("image/") or mime == "image/svg+xml" or len(res.content) > ART_MAX:
         raise HTTPException(502, "Couldn't fetch that cover")
     return Response(res.content, media_type=mime, headers={"Cache-Control": "max-age=604800"})

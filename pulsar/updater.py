@@ -164,7 +164,13 @@ class Updater:
             raise UpdateError("GitHub is asking Pulsar to slow down. Try again in an hour.")
         if r.status_code >= 400:
             raise UpdateError(f"GitHub answered with an error ({r.status_code}). Try again later.")
-        return r.json()
+        try:
+            d = r.json()
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):  # a hotel's sign-in page, for one
+            raise UpdateError("Something answered in GitHub's place. Check that your internet works, and try again.")
+        return d
 
     def _check_release(self) -> None:
         info, where = self._get_json(f"{LATEST}/latest.json"), LATEST
@@ -199,8 +205,11 @@ class Updater:
         if algo != "sha256" or not want:
             raise UpdateError("The newest build has no fingerprint to check the setup against, so Pulsar won't run it. "
                               "Download Pulsar-Setup.exe from GitHub instead.")
-        dest = (self.keep or Path(tempfile.gettempdir())) / f"Pulsar-Setup-{self._name(rel)}.exe"
+        dest = self._setup_of(rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if self._is_here(dest, want):  # it came in earlier, ready for when you quit
+            dest.with_suffix(".sha256").write_text(want.lower())
+            return dest
         part = dest.with_suffix(".part")
         h = hashlib.sha256()
         try:
@@ -223,10 +232,48 @@ class Updater:
         self._tidy_versions()
         return dest
 
+    @staticmethod
+    def _is_here(setup: Path, want: str) -> bool:
+        try:
+            return hashlib.sha256(setup.read_bytes()).hexdigest() == want.lower()
+        except OSError:
+            return False
+
+    async def fetch_ahead(self) -> None:
+        """Install updates when I quit: the download happens now, while Pulsar runs, so closing it is quick."""
+        async with self._lock:
+            if self.status.mode != "exe" or not self._release or self.status.held:
+                return
+            try:
+                await asyncio.to_thread(self._download_release)
+            except (UpdateError, OSError) as e:
+                log.info("The update couldn't be downloaded ahead: %s", e)
+
+    def install_waiting(self) -> bool:
+        """As Pulsar closes: the update that's already on this PC, without asking the internet for anything."""
+        if not self.status.behind or self.status.held or self.pending_installer:
+            return False
+        if self.status.mode == "git":
+            return self._apply_blocking(fetched=True)["updated"]
+        if not self._release:
+            return False
+        setup = self._setup_of(self._release)
+        if not self._is_here(setup, self._release["digest"].partition(":")[2]):
+            return False
+        self._note(ran_before=self._mine())
+        self.pending_installer = setup
+        return True
+
+    def _setup_of(self, rel: dict) -> Path:
+        return (self.keep or Path(tempfile.gettempdir())) / f"Pulsar-Setup-{self._name(rel)}.exe"
+
     # ---- going back ----------------------------------------------------------------
     @staticmethod
     def _name(rel: dict) -> str:
         return f"{rel['version']}-{rel['built']}" if rel.get("built") else str(rel["version"])
+
+    def _mine(self) -> str:
+        return self._name({"version": __version__, "built": self.build.get("built")})
 
     def _notes(self) -> dict:
         return _read_json(self.keep / "notes.json") if self.keep else {}
@@ -237,15 +284,18 @@ class Updater:
             (self.keep / "notes.json").write_text(json.dumps({**self._notes(), **changes}), encoding="utf-8")
 
     def _setups(self) -> list[Path]:
-        """Kept setups older than this version, newest first."""
+        """Kept setups older than this version: the one that ran before it first, then the newest. None you went back from."""
         if not self.keep or not self.keep.is_dir():
             return []
+        notes = self._notes()
+        before, no = notes.get("ran_before"), notes.get("rejected") or []
         mine, out = (_parts(__version__), int(self.build.get("built") or 0)), []
         for p in self.keep.glob("Pulsar-Setup-*.exe"):
-            v, _, built = p.stem.removeprefix("Pulsar-Setup-").partition("-")
-            if (at := (_parts(v), int(built or 0))) < mine and p.with_suffix(".sha256").is_file():
-                out.append((at, p))
-        return [p for _, p in sorted(out, reverse=True)]
+            name = p.stem.removeprefix("Pulsar-Setup-")
+            v, _, built = name.partition("-")
+            if (at := (_parts(v), int(built or 0))) < mine and name not in no and p.with_suffix(".sha256").is_file():
+                out.append((name == before, at, p))
+        return [p for *_, p in sorted(out, reverse=True)]
 
     def _back_to(self) -> str | None:
         if self.status.mode == "git":
@@ -263,10 +313,23 @@ class Updater:
         except (UpdateError, OSError) as e:
             log.info("Couldn't keep this version's setup: %s", e)
 
+    def forget_setups(self) -> None:
+        """Frees the space older versions take. Which ones you went back from is still known."""
+        for p in self.keep.glob("Pulsar-Setup-*") if self.keep else []:
+            if p != self.pending_installer:
+                p.unlink(missing_ok=True)
+        self.status.back = self._back_to()
+
     def _tidy_versions(self) -> None:
         if not self.keep:
             return
-        for p in sorted(self.keep.glob("Pulsar-Setup-*.exe"), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_VERSIONS:]:
+        no = self._notes().get("rejected") or []
+        # The one that's running always stays, however old its file is: after an update it's the way back.
+        worth = lambda p: (p.stem.removeprefix("Pulsar-Setup-") == self._mine(), p.stem.removeprefix("Pulsar-Setup-") not in no, p.stat().st_mtime)  # noqa: E731
+        kept = sorted(self.keep.glob("Pulsar-Setup-*.exe"), key=worth, reverse=True)
+        # An update that waits until you quit doesn't count: the way back from this version stays too.
+        waiting = self._setup_of(self._release) if self._release else None
+        for p in [p for p in kept if p != waiting][KEEP_VERSIONS:]:
             p.unlink(missing_ok=True)
             p.with_suffix(".sha256").unlink(missing_ok=True)
         self.status.back = self._back_to()
@@ -297,7 +360,7 @@ class Updater:
             setup = setups[0]
             if hashlib.sha256(setup.read_bytes()).hexdigest() != setup.with_suffix(".sha256").read_text().strip():
                 raise UpdateError("The older version's setup got damaged, so Pulsar won't run it.")
-            self._note(held=f"{__version__}-{self.build['built']}" if self.build.get("built") else __version__)
+            self._note(held=self._mine(), rejected=[*(r for r in self._notes().get("rejected") or [] if r != self._mine()), self._mine()][-20:])
             self.pending_installer = setup
         return {"version": self.status.back, "will_restart": bool(self.restart)}
 
@@ -307,7 +370,8 @@ class Updater:
         if not setup or not setup.exists():
             return False
         flags = (0x00000008 | 0x00000200) if os.name == "nt" else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
-        subprocess.Popen([str(setup), *SETUP_ARGS, *([] if reopen else ["/NOLAUNCH"])],
+        # /OLDPID: a Pulsar with another number was opened while this one closed, so the setup opens it again after.
+        subprocess.Popen([str(setup), *SETUP_ARGS, f"/LOG={setup.with_name('setup.log')}", f"/OLDPID={os.getpid()}", *([] if reopen else ["/NOLAUNCH"])],
                          creationflags=flags, close_fds=True)
         log.info("Started the installer for the update%s.", "" if reopen else " (Pulsar stays closed)")
         return True
@@ -392,7 +456,7 @@ class Updater:
             finally:
                 self.status.updating = False
 
-    def _apply_blocking(self) -> dict:
+    def _apply_blocking(self, fetched: bool = False) -> dict:
         if self.status.mode == "exe":
             return self._apply_release()
         self._read_head()
@@ -402,7 +466,7 @@ class Updater:
                 "Run `git stash` in that folder (or undo the edits), then update again."
             )
         before = self._run("rev-parse", "HEAD")
-        self._run("pull", "--ff-only", "--quiet", timeout=180)
+        self._run(*(("merge", "--ff-only", "--quiet", "@{u}") if fetched else ("pull", "--ff-only", "--quiet")), timeout=180)
         after = self._run("rev-parse", "HEAD")
         if before != after:
             self._note(before={"commit": before, "version": self._versions_at([before]).get(before)}, held=None)
@@ -419,6 +483,8 @@ class Updater:
         self._check_release()  # always: a newer build may have replaced the one that was found hours ago
         if not self._release:
             return {"updated": False, "files": 0, "installed_packages": False, "commit": self.status.commit, "will_restart": False}
+        # You're choosing this one, also when you went back from it before.
+        self._note(ran_before=self._mine(), rejected=[r for r in self._notes().get("rejected") or [] if r != self._name(self._release)])
         try:
             self.pending_installer = self._download_release()
         except WrongFingerprint:  # a new build went up in the middle of this: look again, once
@@ -455,13 +521,15 @@ class Updater:
                 log.info("Whisper lyrics couldn't install on this Python: %s",
                          ((w.stderr or w.stdout).strip().splitlines() or ["unknown error"])[-1])
 
-    async def background(self) -> None:
-        """Check shortly after startup, then every few hours."""
+    async def background(self, ahead=lambda: False) -> None:
+        """Check shortly after startup, then every few hours. `ahead`: whether updates install when you quit."""
         await asyncio.sleep(15)
         while True:
             await self.check()
             if self.status.behind:
                 log.info("Update available: %d new change(s)", self.status.behind)
+                if ahead():
+                    await self.fetch_ahead()
             await asyncio.sleep(CHECK_EVERY)
 
 
@@ -493,12 +561,13 @@ def _explain(msg: str) -> str:
     return msg.removeprefix("fatal: ").removeprefix("error: ")
 
 
-def relaunch(module: str) -> None:
-    """Start a fresh Pulsar that waits for this one to let go of the port."""
-    env = {**os.environ, "PULSAR_RESTARTED": "1", "PULSAR_RELAUNCHED": "1"}
+def relaunch(module: str, args: list[str] | None = None) -> None:
+    """Start a fresh Pulsar that waits for this one to let go of the port. The installed app is a program of its own (no
+    Python to hand a module to), and its starter has to know this isn't one of its helpers."""
+    env = {**os.environ, "PULSAR_RESTARTED": "1", "PULSAR_RELAUNCHED": "1", **({"PYINSTALLER_RESET_ENVIRONMENT": "1"} if FROZEN else {})}
     flags = (0x00000008 | 0x00000200) if os.name == "nt" else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
-    subprocess.Popen([sys.executable, "-m", module, *sys.argv[1:]], cwd=PROJECT_ROOT, env=env,
-                     creationflags=flags, close_fds=True)
+    subprocess.Popen([sys.executable, *([] if FROZEN else ["-m", module]), *(sys.argv[1:] if args is None else args)],
+                     cwd=Path(sys.executable).parent if FROZEN else PROJECT_ROOT, env=env, creationflags=flags, close_fds=True)
 
 
 def wait_for_port(host: str, port: int, seconds: float = 25) -> None:

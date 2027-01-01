@@ -13,16 +13,23 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import shape, sift, smart
+from .. import lore, past, shape, sift, smart
 from ..db import song_key
 from ..importers import Wanted
 from ..models import Track
+from ..sources import local
 from .library import _decorate, _source_errors, _st
 
 log = logging.getLogger("pulsar.sift")
 router = APIRouter(prefix="/api")
 ALBUMS = 12   # shuffled albums put in the queue at once
 _later: set[asyncio.Task] = set()
+
+
+def in_background(job) -> None:
+    task = asyncio.get_running_loop().create_task(job)
+    _later.add(task)
+    task.add_done_callback(_later.discard)
 
 
 def _client(request: Request) -> str | None:
@@ -73,9 +80,7 @@ async def timer(body: TimerIn, request: Request):
         raise HTTPException(400, "Not enough songs of the right lengths there. Pick a bigger playlist or more minutes.")
     before = p.replace_snapshot(picked)
     p.set_repeat("off")
-    p.play(picked, start=0, requester=_client(request), shuffle=False)
-    p.finish = "timer"
-    p._changed()
+    p.play(picked, start=0, requester=_client(request), shuffle=False, finish="timer")
     return {"songs": len(picked), "ends": time.time() + total, "undo": st.undo.add(lambda: p.unreplace(before)) if before else None}
 
 
@@ -86,46 +91,52 @@ class AlbumsIn(BaseModel):
 @router.post("/player/albums")
 @_source_errors
 async def shuffle_albums(body: AlbumsIn, request: Request):
-    """Albums in a random order, each one front to back."""
+    """Albums in a random order, each one front to back: from YouTube Music and your own files."""
     st = _st(request)
     if body.artist_id:
         a = await st.youtube.artist(body.artist_id)
-        ids = [c["id"] for c in a["albums"]] or [c["id"] for c in a["singles"]]
+        ids: list = [c["id"] for c in a["albums"]] or [c["id"] for c in a["singles"]]
     else:
-        ids = list({t["album_id"] for t in (await asyncio.to_thread(st.past.songs)).values() if str(t.get("album_id") or "").startswith("MPRE")})
+        ids = await asyncio.to_thread(st.db.local_albums)
+        have = {str(t.album).casefold() for songs in ids for _, t in songs}  # no need to play those from YouTube as well
+        ids += {t["album_id"] for t in (await asyncio.to_thread(st.past.songs)).values()
+                if str(t.get("album_id") or "").startswith("MPRE") and str(t.get("album")).casefold() not in have}
     random.shuffle(ids)
     ids = ids[:ALBUMS]
     names: list[str] = []
 
-    async def songs(aid: str) -> list[Track]:
-        d = await st.youtube.album(aid)
-        got = [Track.model_validate(t) for t in d["tracks"]]
+    async def songs(a: str | list) -> list[Track]:
+        if isinstance(a, list):
+            got, name = await asyncio.to_thread(local.album_order, a), a[0][1].album
+        else:
+            d = await st.youtube.album(a)
+            got, name = [Track.model_validate(t) for t in d["tracks"]], d["name"]
+        got = [t for t in got if not st.people.blocked(t)]
         if got:
-            names.append(d["name"])
+            names.append(name)
         return got
     first: list[Track] = []
     while ids and not first:
         first = await songs(ids.pop())
     if not first:
         raise HTTPException(400, "No albums to play yet. Like a few songs from albums first.")
-    p = st.player
+    p, mark = st.player, object()
     before = p.replace_snapshot(first)
-    p.play(first, start=0, requester=_client(request), shuffle=False)
-    gen = p._play_gen
+    p.play(first, start=0, requester=_client(request), shuffle=False, coming=mark)
 
     async def rest():
-        for aid in ids:
+        for a in ids:
             try:
-                more = await songs(aid)
+                more = await songs(a)
             except Exception as e:
                 log.info("Skipping an album: %s", e)
                 continue
-            if p._play_gen != gen:
+            if p.coming is not mark:
                 return
-            p.add(more)
-    task = asyncio.get_running_loop().create_task(rest())
-    _later.add(task)
-    task.add_done_callback(_later.discard)
+            p.arrive(more)
+        if p.coming is mark:
+            p.all_arrived()
+    in_background(rest())
     return {"name": names[0], "more": len(ids), "undo": st.undo.add(lambda: p.unreplace(before)) if before else None}
 
 
@@ -147,8 +158,8 @@ async def rest(body: RestIn, request: Request):
 
 
 @router.delete("/rest/{track_id}")
-def unrest(track_id: str, request: Request):
-    _st(request).rest.stop(track_id)
+def unrest(track_id: str, request: Request, track: Track | None = None):
+    _st(request).rest.stop(track_id, track)
     return {"ok": True}
 
 
@@ -326,19 +337,30 @@ async def _album_of_the_day(st) -> dict | None:
     for k, t in (await asyncio.to_thread(st.past.songs)).items():
         if str(t.get("album_id") or "").startswith("MPRE"):
             mine[t["album_id"]].append((k, t))
-    old = set(st.past.get("day_albums_before", []))
-    ids = [a for a, songs in mine.items() if len(songs) <= 3 and a not in old]
+    before, kept_keys = st.past.get("day_albums_before", []), st.past.get("album_keys", {})
+    ids = sorted(a for a, songs in mine.items() if len(songs) <= 3)
     random.Random(today).shuffle(ids)
-    album = None
-    for aid in ids[:5]:
+    ids = [a for a in ids if a not in before] + [a for a in before[:-14] if a in ids]  # then the ones from longest ago
+    album, asked, failed = None, 0, 0
+
+    def fits(keys: set[str]) -> bool:
+        return len(keys) >= 6 and sum(k in plays for k in keys) <= len(keys) / 2
+
+    for aid in ids:
+        if aid in kept_keys and not fits(set(kept_keys[aid])):
+            continue  # seen before: too small, or you know it by now
+        if asked == 8 or failed == 2:
+            return None  # the next visit goes on from here
         try:
+            asked += 1
+            keys = set(await lore.album_keys(st, aid))  # remembered, so each one is only looked at once
+            if not fits(keys):
+                continue
             d = await st.youtube.album(aid)
         except Exception:
-            return None  # offline: try again on the next visit
-        keys = {song_key(t) for t in d["tracks"]}
-        heard = [k for k in keys if k in plays]
-        if len(keys) < 6 or len(heard) > len(keys) / 2:
+            failed += 1  # this one is gone, or YouTube doesn't answer
             continue
+        heard = [k for k in keys if k in plays]
         k, t = max(mine[aid], key=lambda x: len(plays[x[0]]))
         n, last = len(plays[k]), max(plays[k], default=0)
         ago = (time.time() - last) / 86400
@@ -347,9 +369,11 @@ async def _album_of_the_day(st) -> dict | None:
                else f"You have {t['title']} from it. The other {len(keys) - len(heard)} songs are still waiting.")
         album = {"id": aid, "name": d["name"], "artists": d["artists"], "cover": d["cover"], "why": why, "songs": len(d["tracks"])}
         break
+    if not album and failed:
+        return None
     st.past.put("day_album", {"day": today, "album": album})
     if album:
-        st.past.put("day_albums_before", [*old, album["id"]][-60:])
+        st.past.put("day_albums_before", [*(x for x in before if x != album["id"]), album["id"]][-60:])
     return album
 
 
@@ -357,5 +381,14 @@ async def _album_of_the_day(st) -> dict | None:
 async def today(request: Request):
     st = _st(request)
     opened = st.capsules.open_due()
-    births = await asyncio.to_thread(st.facts.birthdays) if st.past.get("facts_albums") else []
-    return {"album": await _album_of_the_day(st), "birthdays": births[:6], "opened": opened}
+    births = await asyncio.to_thread(st.facts.birthdays) if st.facts.dates() else []
+    return {"album": await _album_of_the_day(st), "birthdays": births[:6], "opened": opened, "then": await asyncio.to_thread(_on_this_day, request)}
+
+
+def _on_this_day(request: Request) -> dict | None:
+    """What you played on this date in the earlier year with the most music."""
+    p = _st(request).past
+    then = max((d for d in past.on_this_day(p.plays()) if d["plays"] >= 3), key=lambda d: d["plays"], default=None)
+    if not then:
+        return None
+    return {"year": then["year"], "plays": then["plays"], "times": then["top"][0][1], "tracks": _decorate(request, [p.song(x) for x, _ in then["top"]])}

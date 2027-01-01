@@ -13,17 +13,19 @@ from pulsar.countdown import Countdown
 from pulsar.lights import Lights
 from pulsar.player import Player
 from tests.conftest import yt_track
+from tests.test_out import WEB, node
 
 
 class PC:
     works = True
 
     def __init__(self):
-        self.is_game = self.is_locked = False
+        self.is_game = self.is_locked = self.front = False
         self.outs, self.clip, self.wall, self.hung = ["Speakers (Realtek)"], (1, ""), r"C:\me\beach.jpg", []
 
     game = lambda self: self.is_game  # noqa: E731
     locked = lambda self: self.is_locked  # noqa: E731
+    in_front = lambda self: self.front  # noqa: E731
     outputs = lambda self: self.outs  # noqa: E731
     paper = lambda self: self.wall  # noqa: E731
     screen = lambda self: (640, 360)  # noqa: E731
@@ -106,6 +108,117 @@ def test_pulling_the_headphones_out(w):
         await w.look()
         assert p.said[-1]["type"] == "back"
     asyncio.run(go())
+
+
+def test_offers_reach_you_while_you_look_at_something_else(w):
+    """Six seconds of a toast in a hidden window is no offer."""
+    said, w.app.desktop = [], SimpleNamespace(offer=lambda *a: said.append(a))
+
+    async def go():
+        await _playing(w.app.player)
+        await w.set({"away": True, "copied": True})
+        w.ask.is_locked = True
+        await w.look()
+        w.ask.is_locked = False
+        w.ask.clip = (2, "https://youtu.be/dQw4w9WgXcQ")
+        await w.look()
+        w.ask.front, w.ask.clip = True, (3, "https://youtu.be/dQw4w9WgXcQ")
+        await w.look()  # the page says it
+    asyncio.run(go())
+    assert [(a[0], a[2]) for a in said] == [("Welcome back", "resume"), ("You copied a song link", "show")] and "keep playing A" in said[0][1]
+    assert [m["type"] for m in w.app.player.said].count("copied") == 2
+
+
+def test_a_click_on_the_notification_does_it(monkeypatch):
+    from pulsar import desktop
+    asked, shown = [], []
+    monkeypatch.setattr(desktop, "call", lambda m, url, **k: asked.append((m, url)))
+    d = desktop.Desk(None, None, "http://here", SimpleNamespace(data_dir="."), None)
+    d.offer("Hi", "There", "resume")  # no tray: nothing happens
+    d.tray = SimpleNamespace(on_offer=None, notify=lambda *a: shown.append(a))
+    d.offer("Welcome back", "Click to keep playing A", "resume")
+    d.tray.on_offer()
+    time.sleep(.1)
+    assert asked == [("POST", "http://here/api/player/resume")] and shown == [("Click to keep playing A", "Welcome back")]
+
+
+@pytest.mark.parametrize("name", ["Kopfhörer (WH-1000XM5 Stereo)", "Casque (Jabra Elite)", "Écouteurs", "Auriculares (USB)", "Fones de ouvido", "Cuffie", "Słuchawki (Realtek)", "Hoofdtelefoon", "Koptelefoon", "ヘッドホン", "イヤホン", "Headset (AirPods)"])
+def test_headphones_in_other_languages(name):
+    assert watch.ON_HEAD.search(name)
+
+
+@pytest.mark.parametrize("name", ["Lautsprecher (Realtek)", "Haut-parleurs", "Altavoces", "Głośniki", "スピーカー", "DELL U2720Q", "Speakers (iPhone)"])
+def test_speakers_arent_headphones(name):
+    assert not watch.ON_HEAD.search(name)
+
+
+def test_only_links_pulsar_can_follow_are_offered():
+    for ok in ("https://music.apple.com/us/album/blinding-lights/1488408555?i=1488408568", "https://music.apple.com/us/song/x/1488408568", "https://tidal.com/browse/track/12345", "https://band.bandcamp.com/track/a-song", "https://open.spotify.com/album/abc"):
+        assert watch.LINK.fullmatch(ok), ok
+    for no in ("https://music.apple.com/us/album/after-hours/1488408555", "https://tidal.com/browse/album/12", "https://band.bandcamp.com/album/x"):
+        assert not watch.LINK.fullmatch(no), no
+
+
+def test_a_link_without_a_title_gets_it_from_its_page(monkeypatch):
+    from pulsar import send
+
+    class Page:
+        def __init__(self, text):
+            self.text = text
+
+        async def aiter_bytes(self):
+            yield self.text.encode()
+
+        async def aclose(self):
+            pass
+    pages = iter(['<head><title>x</title><meta property="og:title" content="Blinding Lights by The Weeknd on Apple Music"></head>', "<title>A Song, by Ann &amp; Bo</title>", "nothing"])
+
+    async def get(http, url, headers=None):
+        return Page(next(pages))
+    monkeypatch.setattr(send.webfetch, "get", get)
+    asked = []
+
+    async def search(q, limit=3):
+        asked.append(q)
+        return [yt_track("a", "Blinding Lights")]
+    st = SimpleNamespace(http=None, youtube=SimpleNamespace(search=search))
+    for _ in range(2):
+        assert asyncio.run(send.songs(st, url="https://music.apple.com/us/song/x/1"))[1]
+    assert asked == ["Blinding Lights by The Weeknd", "A Song, by Ann & Bo"]
+    with pytest.raises(send.CantSend):
+        asyncio.run(send.songs(st, url="https://music.apple.com/us/song/x/1"))
+
+
+def test_offers_on_the_page(tmp_path):
+    got = node("""
+const said=[]; let focus=null, timers=0;
+globalThis.fetch=async(u,o)=>{said.push([u,o?.body?JSON.parse(o.body):null]);return{ok:true,status:200,headers:{get:()=>'application/json'},json:async()=>({text:'Playing it',ok:true})}};
+const box={hidden:true,append(b){box.kids.push(b)},kids:[],set textContent(x){box.text=x;box.kids=[]}};
+document.querySelector=(q)=>q==='#toast'?box:null; document.hasFocus=()=>false;
+globalThis.addEventListener=(n,f)=>{if(n==='focus')focus=f}; globalThis.removeEventListener=()=>{};
+document.createElement=()=>({addEventListener(n,f){this.go=f}});
+globalThis.setTimeout=()=>{timers++;return 1}; globalThis.clearTimeout=()=>{};
+location.hostname='localhost';
+const ui=await import('%(web)s/js/ui.js'), w=await import('%(web)s/js/watch.js');
+let on=false; w.init({openLink:(...a)=>said.push(a),playing:()=>on});
+said.length=0; timers=0;
+w.onEvent({type:'back',title:'A'});
+const waits=timers===0&&!box.hidden; focus(); const counts=timers===1;
+box.kids[0].go(); await 0;
+w.onEvent({type:'back',title:'A'}); on=true; focus(); const stale=box.hidden;
+const names=(u)=>w.ways(u).map(([n])=>n);
+console.log(JSON.stringify({waits,counts,stale,resume:said[0][0],song:names('https://youtu.be/dQw4w9WgXcQ'),sp:names('https://open.spotify.com/playlist/x'),yt:names('https://www.youtube.com/playlist?list=PLx'),apple:names('https://music.apple.com/us/album/x/1?i=2')}));
+""" % {"web": WEB.as_uri()})
+    assert got.pop("resume").endswith("/api/player/resume")
+    assert got == {"waits": True, "counts": True, "stale": True, "song": ["Play it", "Save it"], "sp": ["Save it"], "yt": ["Play it", "Save it"], "apple": ["Play it", "Save it"]}
+
+
+def test_a_call_reaches_the_code_that_quiets_it():
+    js = (WEB / "js/main.js").read_text("utf-8")
+    branch = js[js.index('msg.type === "call"'):]
+    assert branch[:branch.index("} else")].strip().endswith("speakers.onCall(msg);")
+    for f in ("speakers", "watch"):  # starting again needs no songs, unlike /play
+        assert 'post("/api/player/play")' not in (WEB / f"js/{f}.js").read_text("utf-8")
 
 
 def test_music_on_the_phone_keeps_going(w):

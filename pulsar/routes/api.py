@@ -7,6 +7,7 @@ work and play on the most recently opened Pulsar tab.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import time
 import uuid
@@ -21,6 +22,7 @@ from ..sources import local
 from ..sources.soundcloud import SoundCloudError
 from ..sources.youtube import SourceError
 from .settings import _is_local
+from .sift import in_background
 
 router = APIRouter(prefix="/api")
 
@@ -183,12 +185,20 @@ class PlayedFrom(BaseModel):
     kind: str = Field("", max_length=40)
 
 
+class NamedSong(BaseModel):
+    """A song that's only a name so far (from another app's history), and its place in the list."""
+    title: str = Field(min_length=1, max_length=500)
+    artist: str = Field("", max_length=300)
+    at: int = Field(ge=0)
+
+
 class PlayBody(BaseModel):
     tracks: list[Track] = Field(min_length=1, max_length=20000)
     start: int | None = 0  # None: from the top (a random song when shuffle is on)
     shuffle: bool | None = None  # True/False also turns shuffle on/off (Shuffle play)
     source: PlayedFrom | None = None
     at: float | None = Field(None, ge=0)  # start the first one at this spot
+    later: list[NamedSong] = Field([], max_length=1000)  # the rest of the list: looked up while the first songs play
 
 
 class TracksBody(BaseModel):
@@ -242,6 +252,7 @@ class SaveQueueBody(BaseModel):
 class ReportBody(BaseModel):
     position: float
     playing: bool
+    version: int | None = None  # the newest state the speaker knew when it said this
 
 
 Client = Header(default=None, alias="X-Pulsar-Client")
@@ -259,12 +270,39 @@ async def player_state(request: Request):
     return _state(request).player.snapshot()
 
 
+async def _look_up(st, mark: object, body: PlayBody) -> None:
+    """Finds the songs that were only names, and puts each in its place in the queue: first the ones after the
+    song that plays, then the ones before it. Stops when something else plays."""
+    p, places = st.player, {s.at: s for s in body.later}
+    free = (i for i in itertools.count() if i not in places)
+    ids: dict[int, str] = {next(free): t.id for t in body.tracks}
+    here = next((i for i, tid in ids.items() if p.current and tid == p.current.id), 0)
+    silent = 0
+    for at in sorted(places, key=lambda i: (i < here, i)):
+        try:
+            t = await st.past.find(st.youtube, places[at].title, places[at].artist)
+            silent = 0
+        except Exception:
+            t, silent = None, silent + 1
+        if p.coming is not mark:
+            return
+        if silent == 5:
+            break  # YouTube Music doesn't answer: the songs that are there play on
+        if t:
+            p.arrive([t], after=[ids[i] for i in sorted(ids) if i < at])
+            ids[at] = t.id
+    p.all_arrived()
+
+
 @router.post("/player/play")
 async def play(body: PlayBody, request: Request, client: str | None = Client):
     st = _state(request)
     before = st.player.replace_snapshot(body.tracks)  # so a Play that wiped your queue can be undone
+    mark = object() if body.later else None
     _run(st.player.play, body.tracks, body.start, requester=client, shuffle=body.shuffle,
-         source=body.source.model_dump() if body.source else None, at=body.at)
+         source=body.source.model_dump() if body.source else None, at=body.at, coming=mark)
+    if mark:
+        in_background(_look_up(st, mark, body))
     return {**_ack(request), "undo": st.undo.add(lambda: st.player.unreplace(before)) if before else None}
 
 
@@ -370,13 +408,14 @@ async def private(body: OnBody, request: Request):
 
 class SpeedBody(BaseModel):
     speed: float
+    long: bool | None = None  # the speed for long tracks, or for songs; left out: whichever plays now
 
 
 @router.post("/player/speed")
 async def speed(body: SpeedBody, request: Request):
     """0.5 to 2, with the pitch kept. Long tracks (podcasts, mixes) keep their own speed."""
     p = _state(request).player
-    _run(p.set_speed, body.speed)
+    _run(p.set_speed, body.speed, body.long)
     return {**_ack(request), "speed": p.speed}
 
 
@@ -534,7 +573,7 @@ async def output(request: Request, body: OutputBody | None = None, client: str |
 @router.post("/player/report")
 async def report(body: ReportBody, request: Request, client: str | None = Client):
     if client:
-        _state(request).player.report(client, body.position, body.playing)
+        _state(request).player.report(client, body.position, body.playing, body.version)
     return {"ok": True}
 
 

@@ -4,7 +4,7 @@ import { api, post } from "./api.js";
 import { shelfArrowsHTML, wireShelves } from "./shelves.js";
 import {
   $, $$, esc, artists, plural, totalTime, toast, undoToast, attempt, ask, confirmBox,
-  coverHTML, trackRowsHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
+  coverHTML, trackRowsHTML, srcHTML, cardHTML, skeletonHTML, art, openMenu, zoom, copyText, clock,
   pic,
 } from "./ui.js";
 import { tintOf } from "./tint.js";
@@ -13,47 +13,30 @@ import { enableSwipe, SWIPES } from "./swipe.js";
 import * as touch from "./touch.js";
 import * as tune from "./tune.js";
 import * as marks from "./marks.js";
-import * as past from "./past.js";
 import * as find from "./find.js";
-import * as tidy from "./tidy.js";
-import * as story from "./story.js";
 import * as pc from "./pc.js";
 import * as tour from "./tour.js";
 import { cleaning, setCleaning } from "./titles.js";
 import * as store from "./store.js";
 import * as safe from "./safe.js";
 import * as trace from "./trace.js";
-import * as debug from "./debug.js";
 import * as sift from "./sift.js";
 import * as lore from "./lore.js";
-import * as games from "./games.js";
 import * as lines from "./lines.js";
 import * as worlds from "./worlds.js";
-import * as looks from "./looks.js";
-import * as coverflow from "./coverflow.js";
-import * as cards from "./cards.js";
-import * as run from "./run.js";
-import * as booklet from "./booklet.js";
 import * as meaning from "./meaning.js";
 import * as day from "./day.js";
 import * as ears from "./ears.js";
-import * as blind from "./blind.js";
-import * as pad from "./pad.js";
 import * as sharein from "./sharein.js";
-import * as gifts from "./gifts.js";
-import * as charts from "./charts.js";
-import * as records from "./records.js";
-import * as scout from "./scout.js";
 import * as shape from "./shape.js";
 import * as waysToPlay from "./flow.js";
 import * as calm from "./calm.js";
 import * as desk from "./desk.js";
 import * as watch from "./watch.js";
 import * as home from "./home.js";
-import * as checkup from "./checkup.js";
 import * as lib from "./library.js";
+import { later, setup, use } from "./later.js";
 import { themeOf } from "./theme.js";
-import * as customize from "./customize.js";
 import * as syncui from "./syncui.js";
 import * as select from "./select.js";
 import { CROSSFADE_MAX, crossfadeWords, softPause } from "./crossfade.js";
@@ -61,10 +44,8 @@ import { LEVEL_NAMES } from "./loudness.js";
 import { eqHTML, wireEq, eqRow } from "./equalizer.js";
 import * as mood from "./mood.js";
 import * as karaoke from "./karaoke.js";
-import { shelf } from "./vinyl.js";
 import { floatRows } from "./floats.js";
 import * as origins from "./origins.js";
-import * as guess from "./guess.js";
 import * as guests from "./guests.js";
 import * as spoken from "./spoken.js";
 import * as together from "./together.js";
@@ -97,21 +78,22 @@ let sidebar;        // the Your Library list on the left
 export function init(context) {
   ctx = context;
   you.init({ ctx, TrackList });
-  past.init({ ctx, TrackList });
+  you.phoneHeads($("#main"), (name) => ["home", "search", "library"].includes(name) || hasTab(name));
+  setup("past", (m) => m.init({ ctx, TrackList }));
   find.init({ ctx });
-  tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
+  setup("tidy", (m) => m.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } }));
   sift.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
   lore.init({ ctx });
   lines.init({ ctx });
   meaning.init({ ctx });
-  booklet.init({ ctx });
+  setup("booklet", (m) => m.init({ ctx }));
   waysToPlay.init({ TrackList });
-  records.init({ play: ctx.play });
-  charts.init({ play: ctx.play });
-  scout.init({ TrackList, play: ctx.play });
+  setup("records", (m) => m.init({ play: ctx.play }));
+  setup("charts", (m) => m.init({ play: ctx.play }));
+  setup("scout", (m) => m.init({ TrackList, play: ctx.play }));
   shape.init({ TrackList, play: ctx.play, go: () => ctx.go() });
-  games.init(ctx);
-  story.init({ ctx });
+  setup("games", (m) => m.init(ctx));
+  setup("story", (m) => m.init({ ctx }));
   people.init(ctx);
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
@@ -190,6 +172,7 @@ class TrackList {
   }
 
   render() {
+    this.had = new Set(this.tracks.filter((t) => store.saved.has(t.id)).map((t) => t.id));  // downloaded, as drawn
     if (!this.tracks.length) {
       this.el.innerHTML = this.all.length
         ? `<p class="empty">No songs here match that. Try fewer words.</p>`
@@ -206,14 +189,20 @@ class TrackList {
     if (select.active(this)) select.mark(this);
   }
 
+  /** Hearts and download marks, in place: a playlist that's downloading calls this for every song that lands. */
   refresh() {
+    const has = new Set();
     $$(".row", this.el).forEach((row) => {
       const t = this.tracks[Number(row.dataset.i)];
       if (!t) return;
-      $(".like", row).setAttribute("aria-pressed", String(store.liked.has(t.id)));
-      const src = $(".src", row);
-      if (store.saved.has(t.id) && !src.classList.contains("dl")) this.render();
+      const like = $(".like", row), liked = String(store.liked.has(t.id)), saved = store.saved.has(t.id);
+      if (like.getAttribute("aria-pressed") !== liked) like.setAttribute("aria-pressed", liked);
+      if (saved) has.add(t.id);
+      if (saved === this.had.has(t.id)) return;
+      t.downloaded = saved;
+      $(".src", row).outerHTML = srcHTML(t, saved);
     });
+    this.had = has;
   }
 
   playAt(i) { this.opts.onPlay?.(); ctx.play(this.tracks, i); }
@@ -339,6 +328,7 @@ function actionsHTML({ save = false, saved = false, download = true, keep = "", 
 
 function wireActions(root, getTracks, handlers = {}) {
   offline.paint(root);
+  root.querySelector(".actions")?.classList.toggle("none-yet", !getTracks().length);  // no songs: nothing to play, sort or download
   root.querySelector(".actions")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -436,7 +426,7 @@ function wireCards(root, cardLists) {
       const card = e.target.closest(".card");
       if (card) open(card, !!e.target.closest("[data-act=card-play]"));
     });
-    touch.enableHold(shelf, ".card", (card) => cards[Number(card.dataset.i)]?.track);
+    touch.enableHold(shelf, ".card", (card) => { const c = cards[Number(card.dataset.i)]; return c?.track ?? (songsAt(c ?? {}) && { title: c.title, tracks: async () => (await api(songsAt(c))).tracks }); });
     shelf.addEventListener("keydown", (e) => {
       const card = e.target.closest(".card");
       if (card && e.key === "Enter") open(card, false);
@@ -444,8 +434,10 @@ function wireCards(root, cardLists) {
   });
 }
 
+/** Where a card's songs are, when it's something with songs in it. */
+const songsAt = (c) => ({ mix: `/api/mixes/${c.id}`, album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type]);
 async function playCollection(c) {
-  const url = { mix: `/api/mixes/${c.id}`, album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type];
+  const url = songsAt(c);
   if (!url) return;
   const data = await attempt(() => api(url));
   if (c.type === "mine" && data?.spotify_loaded === false) { location.hash = `#/playlist/${c.id}`; return; } // loads on open
@@ -478,28 +470,39 @@ export async function render(route) {
   pageCleanup?.();
   pageCleanup = null;
   main.classList.remove("with-side");
-  main.onclick = main.onchange = main.onsubmit = null;  // people.js listens on the page itself
+  main.onclick = main.onchange = main.onsubmit = main.onwheel = main.ontouchmove = null;  // people.js listens on the page itself
   const [name, ...rest] = route;
   worlds.leave(name);
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
+  main.dataset.page = name in PAGES ? name : "home";
   if (name !== "search") main.innerHTML = skeletonHTML();
   main.scrollTop = 0;
   try {
     await page(main, arg, () => token === pageToken);
   } catch (e) {
     trace.note("page", `The ${name} page didn't open: ${e.message}`, "error", { stack: String(e.stack ?? "").slice(0, 2500) });
-    if (token === pageToken) main.innerHTML = `<div class="page lost"><h1 class="page-title">${e.message === "Not Found" ? "Nothing here" : "This page didn't open"}</h1><p class="empty">${e.message === "Not Found" ? "This link doesn't lead anywhere anymore." : esc(e.message || "Something went wrong loading it.")}</p><a class="pill" href="#/">Go home</a></div>`;
+    if (token === pageToken) {
+      const gone = e.message === "Not Found";
+      main.innerHTML = `<div class="page lost"><h1 class="page-title">${gone ? "Nothing here" : "This page didn't open"}</h1><p class="empty">${gone ? "This link doesn't lead anywhere anymore." : esc(e.message || "Something went wrong loading it.")}</p>${gone ? "" : `<button class="pill" data-again>Try again</button> `}<a class="${gone ? "pill" : "ghost"}" href="#/">Go home</a></div>`;
+      $("[data-again]", main)?.addEventListener("click", () => render(route));
+    }
   }
   if (token === pageToken) {
     tintPage(main, () => token === pageToken);
     wireShelves(main);  // arrows on the sideways shelves
+    you.showChosen(main);
   }
   renderLibraryList();
 }
 
 let player = { dock() {}, undock() {} };
 export const usePlayer = (p) => { player = p; };
+/** A page whose script is only loaded when it's opened (later.js). */
+const lazy = (file, draw) => async (main, arg, alive) => {
+  const m = await later(file);
+  if (alive()) return draw(m, main, arg, alive, (fn) => { pageCleanup = fn; });
+};
 const PAGES = {
   async player(main) {  // the player, big (stage.js)
     main.innerHTML = `<div class="now-page"></div>`;
@@ -523,7 +526,7 @@ const PAGES = {
     if (tiles.length > 1) tiles.push({ surprise: true, cover: coverHTML(null, { kind: "surprise" }), name: "Surprise me" });
 
     const recentCards = data.recent.map((t) => ({ type: "song", title: t.title, subtitle: artists(t), cover: t.cover, track: t }));
-    const releaseCards = data.releases ?? [];
+    const releaseCards = data.releases ?? [], newFrom = releaseCards.some((c) => c.id.startsWith("mb:")) ? "New from artists and labels you follow" : "New from artists you follow";
     const sections = data.sections.map((sec) => ({ title: sec.title, cards: sec.items }));
     const cardLists = [releaseCards, recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
     setNewDot(data.unseen);
@@ -537,13 +540,13 @@ const PAGES = {
         <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a>
         ${hasTab("settings") || shell().account ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
-      <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${esc(t.href)}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${recentCards.length ? assist.cardHTML() : ""}
       <section id="goals"></section>
       <section id="line"></section>
       <section id="today"></section>
       <section id="made-for-you"></section>
-      ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
+      ${shelfHTML(newFrom, releaseCards).replace("</h2>", ' <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
       <section id="unfinished"></section>
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
@@ -568,7 +571,7 @@ const PAGES = {
     lines.drawLine($("#line", main), alive);
     lore.news();
     $(".page", main).insertAdjacentHTML("beforeend", `<p class="home-arrange"><a class="ghost small" href="#/ways">More ways to play</a> <button class="ghost small" data-arrange><svg aria-hidden="true"><use href="#i-list"/></svg>Arrange Home</button></p>`);
-    $("[data-arrange]", main).onclick = () => home.dialog(main);
+    $("[data-arrange]", main).onclick = () => home.dialog(main, ctx.go);
     home.arrange(main);
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
@@ -615,7 +618,7 @@ const PAGES = {
       + actionsHTML({ save: true }) + (m.blend ? together.blendHead(m.blend) : "") + `<div id="list"></div>`;
     new TrackList($("#list"), m.tracks);
     $("[data-end-blend]", main)?.addEventListener("click", async () => { if (await together.endBlend({ id: m.blend.friend, name: m.blend.name })) location.hash = "#/friends"; });
-    if (id.startsWith("fresh-finds")) tidy.weeks(main, id, alive);
+    if (id.startsWith("fresh-finds")) use("tidy", (m) => alive() && m.weeks(main, id, alive));
     wireActions(main, () => m.tracks, { save: () => saveCopy(`${m.name}, ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, m.tracks) });
   },
 
@@ -800,7 +803,7 @@ const PAGES = {
         <p class="empty stats-note">Counted from what Pulsar played on any of your devices. Minutes count each play as the whole song.</p>`;
     wireCards(main, [artistCards]);
     new TrackList($("#list"), data.top_tracks, { empty: "Play some songs and your most played ones show up here." });
-    if (data.plays) wireActions(main, () => data.top_tracks, { picture: () => past.picture({ title: { month: "My last 4 weeks", half: "My last 6 months", all: "All my music" }[range], big: data.minutes.toLocaleString(), unit: "minutes of music", songs: data.top_tracks, names: data.top_artists.map((a) => a.name) }) });
+    if (data.plays) wireActions(main, () => data.top_tracks, { picture: () => use("past", (m) => m.picture({ title: { month: "My last 4 weeks", half: "My last 6 months", all: "All my music" }[range], big: data.minutes.toLocaleString(), unit: "minutes of music", songs: data.top_tracks, names: data.top_artists.map((a) => a.name) })) });
   },
 
   async downloads(main, _, alive) {
@@ -856,7 +859,7 @@ const PAGES = {
       kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
       meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", ") + (dates ? `<span class="hero-dates">${esc(dates)}</span>` : ""),
-    }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + `<div id="list"></div>`;
+    }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + together.fullHTML(p.shared) + `<div id="list"></div>`;
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);
@@ -871,7 +874,7 @@ const PAGES = {
       list = new TrackList($("#list"), p.tracks, synced ? {
         ...cols, empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
       } : {
-        ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
+        ...cols, empty: "Nothing in here yet. <a href=\"#/search\"><b>Find songs</b></a>, then pick <b>Add to playlist</b> from their ••• menu.",
         onRemove: async (i) => {
           const from = p.tracks[i].from ?? { list: id, index: i };  // a song from a playlist inside this one
           const r = await attempt(() => post(`/api/playlists/${from.list}/remove`, { index: from.index }));
@@ -954,7 +957,7 @@ const PAGES = {
         { text: "Compare with another playlist", icon: "i-grid", run: () => (location.hash = `#/compare/${id}~`) },
         ...platforms.copyRows(p),
         ...together.menuRows(p),
-        { text: "Link anyone can open", icon: "i-link", run: () => gifts.linkFor(p.name, p.tracks) },
+        { text: "Link anyone can open", icon: "i-link", run: () => use("gifts", (m) => m.linkFor(p.name, p.tracks)) },
         { sep: true },
         { text: "Delete playlist", icon: "i-x", run: async () => {
           if (!await confirmBox(`Delete ${p.name}?`, (p.shared ? (p.shared.mine ? "Sharing it ends, and everyone keeps their copy. " : "You leave it, and everyone else keeps it. ") : "") + (offline.isOn(`playlist:${id}`) ? "It waits in the trash for 30 days. The songs it kept downloaded on this PC go." : "It waits in the trash for 30 days. Downloaded songs stay downloaded."))) return;
@@ -975,9 +978,9 @@ const PAGES = {
     main.innerHTML = heroHTML({ kind: a.kind, title: a.name, coverHtml: coverHTML(a.cover), meta: [by, a.year, plural(a.tracks.length, "song"), totalTime(a.tracks)].filter(Boolean).join(", ") })
       + actionsHTML({ save: true }).replace(/<\/div>\s*$/, `<span class="act-more"><a class="ghost" href="#/notes/${esc(id)}">Liner notes</a><button class="ghost" data-act="label">Record label</button><button class="ghost" data-own>I own this</button><button class="ghost" data-act="give">Give to a friend</button></span></div>`) + `<div id="list"></div>`;
     new TrackList($("#list"), a.tracks);
-    records.mark($("[data-own]", main), a);
+    use("records", (m) => m.mark($("[data-own]", main), a));
     worlds.enter(a, alive);
-    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a), give: (b) => gifts.giveMenu(b, a, id) });
+    wireActions(main, () => a.tracks, { save: () => saveCopy(a.name, a.tracks), label: (b) => find.albumLabel(b, a), give: (b) => use("gifts", (m) => m.giveMenu(b, a, id)) });
   },
 
   async ytplaylist(main, id, alive) {
@@ -996,15 +999,16 @@ const PAGES = {
     if (!alive()) return;
     const fresh = data.releases.filter((r) => r.new), older = data.releases.filter((r) => !r.new);
     const lists = [fresh, older, data.artists].filter((l) => l.length);
+    const following = [data.artists.length && plural(data.artists.length, "artist"), data.labels && plural(data.labels, "label")].filter(Boolean).join(" and ");
     const when = data.last_check ? `Last checked ${new Date(data.last_check * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}. ` : "";
     main.innerHTML = `<div class="page updates-page">
       ${you.subHead("What's new")}<h1 class="page-title">What's new</h1>
-      ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
+      ${following ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${following} you follow every few hours.
         <button class="ghost small" id="check-now">Check now</button></p>` : ""}
       ${shows.length ? `<h2 class="shelf-title">Concerts near you <a class="shelf-more" href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
-      ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
+      ${fresh.length ? gridHTML("New releases", fresh) : following ? `<p class="empty">Nothing new yet. When someone you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
       ${older.length ? gridHTML(`Earlier this year`, older) : ""}
-      <p class="page-sub"><a href="#/labels"><b>Follow record labels</b></a> to see what they put out too.</p>
+      <p class="page-sub"><a href="#/labels"><b>Follow record labels</b></a> to hear what they put out too.</p>
       ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
         : `<p class="empty">Follow artists to hear about their new music. Open an artist's page and press <b>Follow</b>.</p>`}
     </div>`;
@@ -1028,7 +1032,7 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/band/${encodeURIComponent(a.name)}">Band family</a><a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more"><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button>${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/band/${encodeURIComponent(a.name)}">Band family</a><a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
@@ -1054,40 +1058,40 @@ const PAGES = {
   tags: (main, arg, alive) => marks.page(main, arg, alive, { ctx, list: (el, tracks, opts) => new TrackList(el, tracks, opts) }),
   trash: (main, _, alive) => marks.trash(main, alive, () => ctx.go()),
 
-  debug: (main, arg, alive) => debug.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  debug: lazy("debug", (m, main, arg, alive, leave) => m.page(main, arg, alive, leave)),
   picks: (main, arg, alive) => sift.picks(main, arg, alive),
   deep: (main, id, alive) => sift.deep(main, id, alive),
   story: (main, id, alive) => lore.story(main, id, alive),
   lines: lines.page,
-  chart: (main, arg, alive) => charts.chart(main, arg, alive),
-  versus: (main, arg, alive) => charts.versus(main, arg, alive),
-  river: (main, _, alive) => charts.river(main, _, alive),
-  yearbook: (main, arg, alive) => charts.yearbook(main, arg, alive),
-  ask: (main, arg, alive) => charts.ask(main, arg, alive),
-  looks: (main, _, alive) => looks.page(main, alive, (fn) => { pageCleanup = fn; }),
-  cards: (main, _, alive) => cards.page(main, alive),
-  run: (main, _, alive) => run.page(main, alive, (fn) => { pageCleanup = fn; }),
-  intervals: (main, _, alive) => run.intervals(main, alive, (fn) => { pageCleanup = fn; }),
-  notes: (main, arg, alive) => booklet.notes(main, arg, alive),
-  band: (main, arg, alive) => booklet.band(main, arg, alive),
+  chart: lazy("charts", (m, main, arg, alive) => m.chart(main, arg, alive)),
+  versus: lazy("charts", (m, main, arg, alive) => m.versus(main, arg, alive)),
+  river: lazy("charts", (m, main, arg, alive) => m.river(main, arg, alive)),
+  yearbook: lazy("charts", (m, main, arg, alive) => m.yearbook(main, arg, alive)),
+  ask: lazy("charts", (m, main, arg, alive) => m.ask(main, arg, alive)),
+  looks: lazy("looks", (m, main, arg, alive, leave) => m.page(main, alive, leave)),
+  cards: lazy("cards", (m, main, arg, alive) => m.page(main, alive)),
+  run: lazy("run", (m, main, arg, alive, leave) => m.page(main, alive, leave)),
+  intervals: lazy("run", (m, main, arg, alive, leave) => m.intervals(main, alive, leave)),
+  notes: lazy("booklet", (m, main, arg, alive) => m.notes(main, arg, alive)),
+  band: lazy("booklet", (m, main, arg, alive) => m.band(main, arg, alive)),
   words: (main, arg, alive) => meaning.page(main, arg, alive),
   day: (main, arg, alive) => day.page(main, arg, alive),
   ears: (main, _, alive) => ears.page(main, alive, (fn) => { pageCleanup = fn; }),
-  blind: (main, _, alive) => blind.blind(main, alive, (fn) => { pageCleanup = fn; }),
-  match: (main, _, alive) => blind.match(main, alive),
-  pad: (main, _, alive) => pad.page(main, alive, (fn) => { pageCleanup = fn; }),
-  coverflow: (main, _, alive) => coverflow.page(main, alive, (fn) => { pageCleanup = fn; }),
-  tapes: (main, _, alive) => gifts.tapes(main, alive, (fn) => { pageCleanup = fn; }),
-  tape: (main, arg, alive) => gifts.tape(main, arg, alive),
-  mixtape: (main, arg, alive) => gifts.makeTape(main, arg, alive),
-  swap: (main, arg, alive) => gifts.swap(main, arg, alive, (fn) => { pageCleanup = fn; }),
-  battle: (main, arg, alive) => gifts.battle(main, arg, alive, (fn) => { pageCleanup = fn; }),
-  records: (main, _, alive) => records.page(main, _, alive, (fn) => { pageCleanup = fn; }),
-  cd: (main, _, alive) => records.cd(main, _, alive, (fn) => { pageCleanup = fn; }),
-  festival: (main, id, alive) => scout.festival(main, id, alive),
-  picture: (main) => scout.picture(main),
-  globe: (main, _, alive) => scout.globe(main, _, alive, (fn) => { pageCleanup = fn; }),
-  coming: (main, _, alive) => scout.coming(main, _, alive),
+  blind: lazy("blind", (m, main, arg, alive, leave) => m.blind(main, alive, leave)),
+  match: lazy("blind", (m, main, arg, alive) => m.match(main, alive)),
+  pad: lazy("pad", (m, main, arg, alive, leave) => m.page(main, alive, leave)),
+  coverflow: lazy("coverflow", (m, main, arg, alive, leave) => m.page(main, alive, leave)),
+  tapes: lazy("gifts", (m, main, arg, alive, leave) => m.tapes(main, alive, leave)),
+  tape: lazy("gifts", (m, main, arg, alive) => m.tape(main, arg, alive)),
+  mixtape: lazy("gifts", (m, main, arg, alive) => m.makeTape(main, arg, alive)),
+  swap: lazy("gifts", (m, main, arg, alive, leave) => m.swap(main, arg, alive, leave)),
+  battle: lazy("gifts", (m, main, arg, alive, leave) => m.battle(main, arg, alive, leave)),
+  records: lazy("records", (m, main, arg, alive, leave) => m.page(main, arg, alive, leave)),
+  cd: lazy("records", (m, main, arg, alive, leave) => m.cd(main, arg, alive, leave)),
+  festival: lazy("scout", (m, main, arg, alive) => m.festival(main, arg, alive)),
+  picture: lazy("scout", (m, main, arg, alive, leave) => m.picture(main, leave)),
+  globe: lazy("scout", (m, main, arg, alive, leave) => m.globe(main, arg, alive, leave)),
+  coming: lazy("scout", (m, main, arg, alive) => m.coming(main, arg, alive)),
   mygenres: (main, name, alive) => shape.genres(main, name, alive),
   ways: (main) => waysToPlay.ways(main),
   year: (main, y, alive) => waysToPlay.year(main, y, alive),
@@ -1097,29 +1101,31 @@ const PAGES = {
   trophies: (main, _, alive) => lore.trophies(main, _, alive),
   world: (main, _, alive) => lore.world(main, _, alive),
   discography: (main, id, alive) => lore.discography(main, id, alive),
-  games: (main, arg, alive) => games.page(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  games: lazy("games", (m, main, arg, alive, leave) => m.page(main, arg, alive, leave)),
   capsules: (main, _, alive) => sift.capsules(main, _, alive),
-  checkup: (main, _, alive) => checkup.page(main, _, alive),
+  checkup: lazy("checkup", (m, main, arg, alive) => m.page(main, arg, alive)),
   labels: (main, arg, alive) => find.labels(main, arg, alive),
-  shelf: (main, _, alive) => shelf(main, alive),
+  shelf: lazy("vinyl", (m, main, arg, alive) => m.shelf(main, alive)),
   podcasts: (main, _, alive) => spoken.podcasts(main, alive),
   podcast: (main, id, alive) => spoken.podcast(main, id, alive),
   books: (main, _, alive) => spoken.books(main, alive),
   book: (main, id, alive) => spoken.book(main, id, alive),
   party: (main, _, alive) => guests.page(main, alive, (fn) => { pageCleanup = fn; }),
-  guess: (main, _, alive) => guess.page(main, alive, (fn) => { pageCleanup = fn; }),
+  guess: lazy("guess", (m, main, arg, alive, leave) => m.page(main, alive, leave)),
   places: (main, _, alive) => places.page(main, alive),
-  look: (main, arg, alive) => past.look(main, arg, alive),
-  apps: (main, arg, alive) => past.apps(main, arg, alive),
-  tidy: (main, arg, alive) => tidy.tidy(main, arg, alive),
-  compare: (main, arg, alive) => tidy.compare(main, arg, alive),
-  smart: (main, arg, alive) => tidy.smart(main, arg, alive),
-  when: (main, arg, alive) => story.when(main, arg, alive),
-  eras: (main, arg, alive) => story.eras(main, arg, alive),
-  wrapped: (main, arg, alive) => story.wrapped(main, arg, alive),
-  map: (main, arg, alive) => story.map(main, arg, alive, (fn) => { pageCleanup = fn; }),
+  look: lazy("past", (m, main, arg, alive) => m.look(main, arg, alive)),
+  apps: lazy("past", (m, main, arg, alive) => m.apps(main, arg, alive)),
+  tidy: lazy("tidy", (m, main, arg, alive) => m.tidy(main, arg, alive)),
+  compare: lazy("tidy", (m, main, arg, alive) => m.compare(main, arg, alive)),
+  smart: lazy("tidy", (m, main, arg, alive, leave) => m.smart(main, arg, alive, leave)),
+  when: lazy("story", (m, main, arg, alive) => m.when(main, arg, alive)),
+  eras: lazy("story", (m, main, arg, alive) => m.eras(main, arg, alive)),
+  wrapped: lazy("story", (m, main, arg, alive) => m.wrapped(main, arg, alive)),
+  map: lazy("story", (m, main, arg, alive, leave) => m.map(main, arg, alive, leave)),
 
   async import(main, _, alive) {
+    const past = await later("past");
+    if (!alive()) return;
     main.innerHTML = `<div class="page">
       <h1 class="page-title">Bring your music</h1>
       <p class="lede">Every app you've used, in one library. Songs keep the dates they had when the app gives them, and your <a href="#/timeline">timeline</a> puts it all in order.</p>
@@ -1236,8 +1242,8 @@ async function renderHistory(main, alive) {
 
 PAGES.settings = async function settings(main, arg, alive) {
   if (arg === "history") return renderHistory(main, alive);
-  if (arg === "customize") return customize.page(main, alive, settingsTabs("customize"), you.subHead("Customize", "", "#/settings"));
-  const st = await api("/api/settings");
+  if (arg === "customize") return lazy("customize", (m) => m.page(main, alive, settingsTabs("customize"), you.subHead("Customize", "", "#/settings")))(main, arg, alive);
+  const [st, debug] = await Promise.all([api("/api/settings"), later("debug")]);
   if (!alive()) return;
   const status = (ok, good, bad) => `<p class="status-line ${ok ? "ok" : "bad"}"><svg><use href="#${ok ? "i-check" : "i-x"}"/></svg>${ok ? good : bad}</p>`;
   const lock = st.editable ? "" : " disabled";
@@ -1499,7 +1505,7 @@ function playbackHTML(cf, normalize = "normal", autoplay = true, silence = false
       <h2>Playback</h2>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Autoplay.</b> When your queue runs out, keep going with similar songs. Songs you keep out of radio stay out of this too.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
-      <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them.</p>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them. In podcasts and audiobooks it hurries through the pauses too, when a PC or Android phone plays them.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-silence" ${silence ? "checked" : ""}>Skip silence</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Fade when you pause.</b> Pausing and playing fades for half a second, not a hard cut. On this device only. iPhones don't let an app do this.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-softpause" ${softPause() ? "checked" : ""}>Fade when you pause</label>
@@ -1600,7 +1606,7 @@ async function renderAlarm(alive) {
     <label class="switch"><input type="checkbox" id="alarm-show" ${a.show ? "checked" : ""}>Morning show</label>
     <p class="setting-sub">Between the first songs, the DJ's voice tells you the weather, what's in your calendar and what came out. Set up both on <a href="#/day"><b>Your day</b></a>.</p>
     <p class="setting-sub">While it's going off, every device shows Snooze and I'm up.</p>
-    <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
+    <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}${a.missed ? ` The last one couldn't go off, because this PC was asleep.` : ""}</p>
     <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button><button class="ghost small" id="alarm-stand">Nightstand clock</button></div>`;
   const save = async (changes, msg) => {
     const r = await attempt(() => api("/api/alarm", { method: "PUT", body: changes }));
@@ -1657,7 +1663,7 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
   if (!u || !alive() || !$("#update-body")) return;
   const exe = u.mode === "exe";  // the installed app: updates come as a new Pulsar-Setup.exe from GitHub
   const version = exe ? `You're on version <b>${esc(u.version ?? "")}</b>.`
-    : u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
+    : u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(new Date(`${u.commit_date.slice(0, 10)}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }))}` : ""}.` : "";
   if (u.mode !== "git" && !exe) {
     body.innerHTML = `<p>Install Pulsar with <b>Pulsar-Setup.exe</b> from GitHub to get one-click updates.</p>`;
     return;
@@ -1834,7 +1840,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     main.innerHTML = `<div class="lyrics-page"><div class="lyrics-empty"><h2>Lyrics</h2><p>Play something and its lyrics show up here.</p></div></div>`;
     return;
   }
-  const head = (note) => `<header class="lyrics-head">${coverHTML(t.cover)}<div class="meta"><b>${esc(t.title)}</b><span>${note}</span></div>
+  const head = (note) => `<header class="lyrics-head"><a class="round-btn only-phone" data-back href="#/now" aria-label="Back"><svg><use href="#i-chev-left"/></svg></a>${coverHTML(t.cover)}<div class="meta"><b>${esc(t.title)}</b><span>${note}</span></div>
     <button class="icon-btn" data-act="lyrics-more" aria-label="Lyrics options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></header>`;
   const wrap = (inner) => `<div class="lyrics-page">${inner}</div>`;
   main.innerHTML = wrap(head("Finding lyrics…"));
@@ -1920,8 +1926,7 @@ function followAlong(main, lines, alive) {
   let current = -1;
   let userScrolledAt = 0;
   const holdScroll = () => (userScrolledAt = performance.now());
-  main.addEventListener("wheel", holdScroll, { passive: true });
-  main.addEventListener("touchmove", holdScroll, { passive: true });
+  main.onwheel = main.ontouchmove = holdScroll;
   box.addEventListener("click", (e) => {
     const p = e.target.closest(".lyric");
     if (p) { ctx.seek(Number(p.dataset.t)); userScrolledAt = 0; }
@@ -2260,7 +2265,7 @@ async function pollJobs(alive) {
       : j.direct ? `Done. ${plural(j.playlist_ids.length, "playlist")}${liked}`
       : `Done. Found ${j.matched} of ${j.total}${liked}`;
     const links = j.playlist_ids.length > 3 ? `<a class="ghost small" href="#/library">Open Your Library</a>`
-      : j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
+      : j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${esc(id)}">Open playlist</a>`).join(" ");
     const missed = j.missed_count ? `<details><summary>${plural(j.missed_count, "song")} not found on YouTube Music</summary><ul>${j.missed.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
     return `<div class="job"><div class="job-top">${esc(j.label)}<span>${status}</span></div>
       <div class="progress"><i style="width:${pct}%"></i></div>${links ? `<p style="margin:6px 0">${links}</p>` : ""}${missed}</div>`;

@@ -3,12 +3,8 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #08080b; color: #fff; font-family: Figtree, system-ui, sans-serif; }
 body.idle { cursor: none; }
-.blobs { position: fixed; inset: -20%; filter: blur(80px) saturate(1.7) brightness(.55); }
-.blobs img { position: absolute; width: 70%; height: 80%; object-fit: cover; border-radius: 50%; opacity: .85; animation: drift 46s ease-in-out infinite alternate; }
-.blobs img[hidden] { display: none; }
-.blobs img:nth-child(2) { right: 0; bottom: 0; animation-duration: 61s; animation-direction: alternate-reverse; }
-.blobs img:nth-child(3) { left: 30%; top: 20%; width: 50%; animation-duration: 77s; opacity: .6; }
-@keyframes drift { from { transform: translate(-6%, -5%) rotate(0) scale(1); } to { transform: translate(12%, 9%) rotate(50deg) scale(1.25); } }
+/* drawn 96 pixels wide by wall.js and stretched: as soft as a big blur, for next to nothing */
+.blobs { position: fixed; inset: 0; width: 100%; height: 100%; filter: saturate(1.7) brightness(.55); }
 #words { position: fixed; inset: 0; padding: 0 7vw; }
 #words p { position: absolute; left: 7vw; right: 7vw; top: 50%; font-weight: 800; font-size: clamp(30px, 7.2vw, 15vh); line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; transform: translateY(calc(var(--y, 0) * 1px)); opacity: 0; transition: transform .7s cubic-bezier(.2, .8, .2, 1), opacity .6s, filter .6s; }
 #words p.near { opacity: .28; filter: blur(3px); }
@@ -25,5 +21,5 @@ nav { display: flex; gap: 10px; transition: opacity .4s; }
 nav button { font: 600 14px Figtree, sans-serif; color: #fff; background: rgba(255, 255, 255, .16); border: 0; border-radius: 99px; padding: 10px 16px; cursor: pointer; }
 nav button:hover { background: rgba(255, 255, 255, .28); }
 @media (max-width: 720px) { #words p { font-size: 11vw; } }
-@media (prefers-reduced-motion: reduce) { .blobs img { animation: none; } #words p { transition: opacity .3s; } }
+@media (prefers-reduced-motion: reduce) { #words p { transition: opacity .3s; } }
 .k-line span { background: linear-gradient(90deg, #fff 50%, rgba(255, 255, 255, .32) 50%) calc(100% - var(--sung, 0%)) 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; transition: background-position .22s linear; white-space: pre-wrap; }

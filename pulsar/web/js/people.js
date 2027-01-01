@@ -8,7 +8,7 @@ import { luminance } from "./theme.js";
 import { subHead, share } from "./you.js";
 import * as circles from "./circles.js";
 import * as together from "./together.js";
-import * as gifts from "./gifts.js";
+import { later, loaded, setup, use } from "./later.js";
 import { doorHTML } from "./guests.js";
 import { calendarMenu, gigsSection } from "./credits.js";
 
@@ -18,7 +18,7 @@ export const init = (c) => {
   const mine = { friends: () => friends, avatar, reload: async () => { await loadFriends(); if (open?.alive()) open.draw(); } };
   circles.init(c, mine);
   together.init(c, mine);
-  gifts.init(c, mine);
+  setup("gifts", (m) => m.init(c, mine));
 };
 
 export let profiles = { active: "me", has_pin: false, profiles: [{ id: "me", name: "", color: "#1ed760", kid: false, limits: {} }], colors: [] };
@@ -58,7 +58,8 @@ export async function onEvent(msg) {
   if (msg.group_gone) toast(`${msg.group_gone} is over, or you were taken out of it`);
   if (msg.picked) { toast(`${msg.picked}'s song of the day: ${msg.text}`, { action: "Show", run: () => (location.hash = "#/friends") }); await circles.loadDays(); }
   together.onEvent(msg);
-  gifts.onEvent(msg);
+  if (msg.gift) use("gifts", (m) => m.onEvent(msg));
+  else loaded("gifts")?.onEvent(msg);
   if (msg.taste) return circles.onTaste(msg.taste);
   if (msg.played) toast(msg.liked ? `${msg.played} liked ${msg.title}, the song you sent` : `${msg.played} played ${msg.title}, the song you sent`);
   if (msg.asked) toast(`${msg.asked} wants to be friends`, { action: "Show", run: () => (location.hash = "#/friends") });
@@ -166,7 +167,7 @@ export async function friendsPage(main, _, alive) {
         <div class="settings-row"><p style="margin:0">You're <b>${esc(d.name)}</b> to them.</p><button class="ghost small" id="rename">Change name</button></div>
         <p class="fine">${PRIVACY} <button class="linky" id="friends-off">Turn off friends</button></p></section>` : ""}</div>`;
     const input = $("#friend-code", main), box = $(".gift-box", main);
-    if (box) gifts.section(box);
+    if (box) use("gifts", (m) => m.section(box));
     if (input) { input.value = typed; if (typing === "friend-code") input.focus(); }
   }
   const PRIVACY = "Notes to friends go through ntfy.sh, a free message service. They're locked on this PC first, so ntfy can see that something was sent, when, and from which internet address, but not what it says.";
@@ -230,13 +231,13 @@ function friendMenu(anchor, f) {
     { text: "Message", icon: "i-chat", run: () => (location.hash = `#/messages/${f.id}`) },
     { text: "Compare taste", icon: "i-people", run: () => circles.compare(f) },
     together.blendRow(f),
-    ...gifts.friendRows(f),
+    ...(loaded("gifts")?.friendRows(f) ?? []),
     { text: "Share a playlist with them", icon: "i-list", run: () => setTimeout(() => together.newMenu(anchor)) },
     ...(f.song?.id ? [{ text: `React to ${f.song.title}`, icon: "i-heart", run: () => setTimeout(() => circles.reactMenu(anchor, f)) }] : []),
     ...(f.song?.id ? [{ text: `Play ${f.song.title}`, icon: "i-play", run: () => ctx.play([f.song], 0, { source: null }) }, { text: "Add their song to the queue", icon: "i-plus", run: () => ctx.enqueue(f.song) }] : []),
     { sep: true },
     { text: "Remove friend", icon: "i-trash", run: async () => {
-      if (!await confirmBox(`Remove ${f.name}?`, "You won't see each other anymore, and your messages with them are deleted from this PC.", "Remove")) return;
+      if (!await confirmBox(`Remove ${f.name}?`, "You won't see each other anymore, and your messages with them are deleted from this PC. They're out of your groups, and you're out of theirs.", "Remove")) return;
       if (await attempt(() => api(`/api/friends/${f.id}`, { method: "DELETE" }))) { toast(`Removed ${f.name}`); location.hash = "#/friends"; await loadFriends(); if (onScreen("friends")) open.draw(); }
     } },
   ]);
@@ -271,9 +272,10 @@ const stamp = (at) => {
   const d = new Date(at * 1000), today = new Date().toDateString() === d.toDateString();
   return d.toLocaleString(undefined, today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
-const STATE = { sending: "Sending", sent: "Sent", delivered: "Delivered", failed: "Not delivered. They haven't opened Pulsar in two weeks." };
+const STATE = { sending: "Sending", sent: "Sent", delivered: "Delivered", failed: "Not delivered. They haven't opened Pulsar in two weeks.", long: "Not sent, it was too long. Try it in two parts." };
 
 export async function messagesPage(main, id, alive) {
+  later("gifts").catch(() => {});  // voice notes, ready before you tap one: a phone only plays what a tap started
   if (!id) return chatList(main, alive);
   const gid = id.match(/^group-([0-9a-f]{32})$/)?.[1];
   if (!gid && !/^[0-9a-f]{64}$/.test(id)) throw new Error("That conversation isn't here anymore.");
@@ -311,7 +313,7 @@ export async function messagesPage(main, id, alive) {
         ${gid && !m.mine && p?.who !== m.who ? `<small>${esc(m.name)}</small>` : ""}
         ${m.voice ? `<button class="msg-voice" data-voice><svg aria-hidden="true"><use href="#i-play"/></svg><i aria-hidden="true"></i><span>Voice note, ${circles.clock(Math.round(m.voice))}</span></button>` : ""}
         ${t ? `<button class="msg-song" data-song${t.id ? "" : " disabled"}>${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${m.start ? `From ${circles.clock(m.start)} • ` : ""}${esc(artists(t))}</small></span>${t.id ? `<svg aria-hidden="true"><use href="#i-play"/></svg>` : ""}</button>` : ""}
-        ${m.text && !(m.voice && m.text === "Sent a voice note") ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}${m.mine && m.heard ? `<small class="heard">${m.liked ? `<svg aria-hidden="true"><use href="#i-heart"/></svg>` : ""}${esc(f.name)} ${m.liked ? "liked it" : "played it"} ${esc(ago(m.heard))}</small>` : ""}</div>`;
+        ${m.text && !(m.voice && m.text === "Sent a voice note") ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed" || m.state === "long") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}${m.mine && m.heard ? `<small class="heard">${m.liked ? `<svg aria-hidden="true"><use href="#i-heart"/></svg>` : ""}${esc(f.name)} ${m.liked ? "liked it" : "played it"} ${esc(ago(m.heard))}</small>` : ""}</div>`;
     }).join("") || `<p class="empty">Say hi to ${esc(f.name)}. You can send songs too: use the note button here, or a song's menu.</p>`);
     if (html === drawn) return;
     const atEnd = !drawn || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -327,7 +329,7 @@ export async function messagesPage(main, id, alive) {
   const send = async () => {
     const text = box.value.trim();
     if (!text && !song && !voice) return;
-    const r = await attempt(() => voice ? gifts.sendVoice(id, voice, text, song, moment ? from : null) : post(`${base}/messages`, { text, track: song && store.clean(song), start: song && moment ? from : null }));
+    const r = await attempt(() => voice ? loaded("gifts").sendVoice(id, voice, text, song, moment ? from : null) : post(`${base}/messages`, { text, track: song && store.clean(song), start: song && moment ? from : null }));
     if (!r) return;
     box.value = ""; song = voice = null; moment = false; drawSong(); grow();
     list.push(r); drawLog(); log.scrollTop = log.scrollHeight;
@@ -340,16 +342,16 @@ export async function messagesPage(main, id, alive) {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.attach !== undefined) { song = ctx.current(); from = song ? ctx.position() : 0; moment = false; if (!song) toast("Play a song first, then send it from here"); drawSong(); }
-    if (b.dataset.record !== undefined) { const v = await gifts.record(b); if (v && alive()) { voice = v; drawSong(); if (!song) toast("Add the song it's about with the note button, or send it as it is"); } return; }
+    if (b.dataset.record !== undefined) { const v = await use("gifts", (m) => m.record(b)); if (v && alive()) { voice = v; drawSong(); if (!song) toast("Add the song it's about with the note button, or send it as it is"); } return; }
     if (b.dataset.hear !== undefined) { const a = new Audio(URL.createObjectURL(voice.blob)); a.play(); return; }
     if (b.dataset.mute !== undefined) { voice = null; drawSong(); }
-    if (b.dataset.voice !== undefined) return void gifts.hear(list[b.closest(".msg").dataset.i].id);
+    if (b.dataset.voice !== undefined) return void use("gifts", (m) => m.hear(list[b.closest(".msg").dataset.i].id));
     if (b.dataset.from !== undefined) { moment = !moment; drawSong(); }
     if (b.dataset.react !== undefined) return circles.reactMenu(b, who());
     if (b.dataset.drop !== undefined) { song = null; drawSong(); }
     if (b.dataset.their !== undefined) ctx.play([who().song], 0, { source: null });
     if (b.dataset.menu !== undefined) gid ? circles.groupMenu(b, who()) : friendMenu(b, who());
-    if (b.dataset.song !== undefined) { const m = list[b.closest(".msg").dataset.i]; if (m.voice) await gifts.hear(m.id); circles.playFrom(m.track, m.start); }
+    if (b.dataset.song !== undefined) { const m = list[b.closest(".msg").dataset.i]; if (m.voice) await use("gifts", (g) => g.hear(m.id)); circles.playFrom(m.track, m.start); }
     if (b.dataset.older !== undefined) {
       const r = await attempt(() => api(`${base}/messages?before=${list[0].at}`));
       if (!r || !alive()) return;
@@ -474,7 +476,7 @@ export async function profilesPage(main, arg, alive) {
     if (r) toast("PIN saved");
     return !!r;
   };
-  const edit = (p) => `<section class="block profile-edit" data-id="${p.id}"><h2>${avatar(p.name, { color: p.color })} ${esc(profileName(p))}</h2>
+  const edit = (p) => `<section class="block profile-edit" data-id="${esc(p.id)}"><h2>${avatar(p.name, { color: p.color })} ${esc(profileName(p))}</h2>
     <div class="settings-row"><button class="ghost small" data-name>Change name</button>${p.id === "me" || p.id === profiles.active ? "" : `<button class="ghost small" data-delete>Delete profile</button>`}</div>
     <div class="colors" role="group" aria-label="Color">${profiles.colors.map((c) => `<button data-color="${c}" style="--av:${c}" aria-pressed="${c === p.color}" aria-label="Color ${c}"></button>`).join("")}</div>
     ${p.id === "me" ? "" : `<label class="switch"><input type="checkbox" data-kid${p.kid ? " checked" : ""}> Kid profile</label>
@@ -485,7 +487,7 @@ export async function profilesPage(main, arg, alive) {
     <h3>Blocked artists</h3><div class="chips" style="padding:0">${p.limits.artists.map((a, i) => `<button class="chip" data-unblock="${i}" aria-label="Unblock ${esc(a)}">${esc(a)} <svg width="12" height="12" aria-hidden="true"><use href="#i-x"/></svg></button>`).join("")}<button class="chip" data-block><svg width="12" height="12" aria-hidden="true"><use href="#i-plus"/></svg> Block an artist</button></div></section>`;
   const draw = () => {
     main.innerHTML = `<div class="page profiles-page">${subHead("Profiles", "", "#/settings")}<h1 class="page-title">Who's listening?</h1>
-      <div class="who-grid">${profiles.profiles.map((p) => `<button data-switch="${p.id}"${p.id === profiles.active ? ' aria-current="true"' : ""}>${avatar(p.name, { color: p.color })}<b>${esc(profileName(p))}</b><small>${p.id === profiles.active ? "Listening now" : p.kid ? "Kid" : ""}</small></button>`).join("")}
+      <div class="who-grid">${profiles.profiles.map((p) => `<button data-switch="${esc(p.id)}"${p.id === profiles.active ? ' aria-current="true"' : ""}>${avatar(p.name, { color: p.color })}<b>${esc(profileName(p))}</b><small>${p.id === profiles.active ? "Listening now" : p.kid ? "Kid" : ""}</small></button>`).join("")}
         ${kid() ? "" : `<button data-new><span class="avatar add"><svg aria-hidden="true"><use href="#i-plus"/></svg></span><b>Add profile</b></button>`}</div>
       <p class="page-sub">Everyone gets their own likes, playlists, Recents, stats, friends and Spotify. Switching changes it on every device, because they all control one player. Downloads and local files are shared.</p>
       ${kid() ? "" : `<h2 class="shelf-title" id="parental">Parental controls</h2>

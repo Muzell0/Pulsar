@@ -71,10 +71,13 @@ class Profiles:
                 "color": p.get("color") if p.get("color") in COLORS else COLORS[0],
                 "limits": limits.clean(p.get("limits"), limits.KID if kid else None)}
 
+    def saved(self) -> dict:
+        return {"active": self.active_id, "pin": self._pin, "profiles": self.all}
+
     def _save(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"active": self.active_id, "pin": self._pin, "profiles": self.all}, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(self.saved(), indent=1), encoding="utf-8")
         tmp.replace(self.path)
 
     # ---- looking ----
@@ -150,6 +153,22 @@ class Profiles:
         self.all.append(p)
         self._save()
         return p
+
+    def adopt(self, saved: dict, ids: list[str]) -> list[dict]:
+        """Profiles from a backup that aren't here. The ones that are here stay as they are, and so does your PIN."""
+        known = {p["id"]: p for p in saved.get("profiles") or [] if isinstance(p, dict) and p.get("id") in ids}
+        mine = self.get(OWNER)
+        if not mine["name"] and OWNER in known:
+            self.all[self.all.index(mine)] = self._clean({**known[OWNER], "limits": mine["limits"]})
+        new = [self._clean(known.get(i) or {"id": i, "name": "From your backup"}) for i in ids if not any(p["id"] == i for p in self.all)]
+        pin = saved.get("pin")
+        if not self._pin and any(p["kid"] for p in new) and isinstance(pin, dict) and pin.get("salt") and pin.get("hash"):
+            self._pin = pin  # a kid profile without one could just leave
+        for p in new:
+            p["kid"] = p["kid"] and self.has_pin
+        self.all += new
+        self._save()
+        return new
 
     def change(self, pid: str, changes: dict) -> dict:
         old = self.get(pid)

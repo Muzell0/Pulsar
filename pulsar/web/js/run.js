@@ -92,6 +92,7 @@ export function at(sec, w) {
   if (round > w.rounds || (round === w.rounds && inside >= w.work)) return { part: "done", round: w.rounds, left: 0, of: 1 };  // no rest after the last one
   return inside < w.work ? { part: "work", round, left: w.work - inside, of: w.work } : { part: "rest", round, left: both - inside, of: w.rest };
 }
+const SLEPT = 90e3;  // a tab out of sight still gets a turn every minute: longer than this and the device slept
 const PLANS = [["Tabata", 20, 10, 8], ["Classic", 40, 20, 10], ["Long", 60, 30, 10], ["Boxing", 180, 60, 6]];
 export function intervals(main, alive, onLeave) {
   const s = kept("pulsar.intervals", { work: 40, rest: 20, rounds: 10, source: "all", ready: 10 });
@@ -111,7 +112,7 @@ export function intervals(main, alive, onLeave) {
     const b = e.target.closest("button");
     if (b?.dataset.plan) { [s.work, s.rest, s.rounds] = b.dataset.plan.split(",").map(Number); keep("pulsar.intervals", s); setup(); }
     if (b && "stop" in b.dataset) { stop(); setup(); }
-    if (b && "hold" in b.dataset && going) { going.held = going.held ? null : performance.now(); if (!going.held) going.from += performance.now() - going.at; else going.at = going.held; b.textContent = going.held ? "Go on" : "Hold"; }
+    if (b && "hold" in b.dataset && going) { going.held ? (going.from += performance.now() - going.held, going.held = null, going.seen = performance.now()) : (going.held = performance.now()); b.textContent = going.held ? "Go on" : "Hold"; }
     if (b && "go" in b.dataset) {
       const ac = new AudioContext();  // made while the tap still counts, or phones keep it silent
       b.disabled = true;
@@ -127,7 +128,7 @@ export function intervals(main, alive, onLeave) {
     o.start(t); o.stop(t + long);
   }
   function start(ac) {
-    going = { ac, from: performance.now(), held: null };
+    going = { ac, from: performance.now(), seen: performance.now(), held: null };
     navigator.wakeLock?.request("screen").then((l) => (going ? (going.awake = l) : l.release()), () => {});
     main.innerHTML = `<div class="page move-page"><div class="interval" data-part="ready"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="92"/><circle cx="100" cy="100" r="92" pathLength="100" class="go"/></svg><div><b></b><strong></strong><small></small></div></div>
       <p class="sr-only" role="status"></p><div class="settings-row"><button class="pill big" data-hold>Hold</button><button class="ghost" data-stop>Stop</button></div></div>`;
@@ -136,6 +137,9 @@ export function intervals(main, alive, onLeave) {
     ctx.loud(0.35);
     const tick = () => {
       if (!going || going.held) return;
+      const now = performance.now();
+      if (now - going.seen > SLEPT) { going.held = going.seen; $("[data-hold]", main).textContent = "Go on"; return toast("On hold while this device was asleep", { seen: true }); }
+      going.seen = now;
       const n = at((performance.now() - going.from) / 1000, s), sec = Math.ceil(n.left);
       if (n.part !== part) {
         part = n.part;

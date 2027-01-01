@@ -91,7 +91,11 @@ class Focus:
 
     async def _run(self) -> None:
         while self.on:
+            before = self.clock()
             await asyncio.sleep(TICK)
+            if self.on and (gap := self.clock() - before) > 60:  # the PC slept: that wasn't focus time
+                self.on["ends"] += gap
+                self._tell()
             if self.on:
                 try:
                     self.step()

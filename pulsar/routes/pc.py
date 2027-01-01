@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .. import calls, hotkeys, pc, say
+from ..frame import within
 from ..sources import local
 from ..sources.youtube import SourceError
 from .library import _st
@@ -24,6 +25,14 @@ router = APIRouter(prefix="/api")
 def _only_here(request: Request) -> None:
     if not _is_local(request):
         raise HTTPException(403, "Do this on the computer running Pulsar.")
+
+
+async def _window(what, *args):
+    """Ask the app's window, off the server's own thread and never for long: after a crash it may not answer at all."""
+    try:
+        return await asyncio.to_thread(lambda: within(what, *args, wait=10))
+    except TimeoutError:
+        raise HTTPException(503, "Pulsar's window doesn't answer. Quit Pulsar and open it again.")
 
 
 # ---- plain words (the command box, Siri) ----
@@ -73,13 +82,17 @@ async def focus_stop(request: Request):
 @router.get("/backups")
 def backups(request: Request):
     b = _st(request).backups
-    return {"backups": b.all(), "folder": str(b.folder) if _is_local(request) else None, "editable": _is_local(request)}
+    return {"backups": b.all(), "error": b.error, "folder": str(b.folder) if _is_local(request) else None, "editable": _is_local(request)}
 
 
 @router.post("/backups")
 async def backup_now(request: Request):
     _only_here(request)
-    return await asyncio.to_thread(_st(request).backups.make, "by hand")
+    b = _st(request).backups
+    made = await asyncio.to_thread(b.try_make, "by hand")
+    if not made:
+        raise HTTPException(500, f"That didn't work. {b.error['text']}")
+    return made
 
 
 class RestoreIn(BaseModel):
@@ -97,7 +110,9 @@ async def backup_restore(body: RestoreIn, request: Request):
     except ValueError as e:
         raise HTTPException(400, str(e))
     st.player._broadcast({"type": "synced"})
-    return {"before": before}
+    if before["profiles"]:
+        st.player._broadcast({"type": "profiles"})
+    return {"before": before, "profiles": before.pop("profiles")}
 
 
 @router.get("/backups/{name}")
@@ -214,13 +229,13 @@ class WindowIn(BaseModel):
 
 
 @router.post("/pc/mini")
-def mini(request: Request):
+async def mini(request: Request):
     """Opens (or closes) the small window that stays on top."""
     _only_here(request)
     d = _st(request).desktop
     if not d:
         raise HTTPException(409, "The mini player opens from the Pulsar app on your PC")
-    d.mini()
+    await _window(d.mini)
     return {"ok": True}
 
 
@@ -229,35 +244,35 @@ class IconIn(BaseModel):
 
 
 @router.post("/pc/icon")
-def icon(body: IconIn, request: Request):
+async def icon(body: IconIn, request: Request):
     """The app window's icon, also after a restart."""
     _only_here(request)
     st = _st(request)
     pc.save(st.settings.data_dir, {"icon": body.name})
     if st.desktop:
-        st.desktop.icon(body.name)
+        await _window(st.desktop.icon, body.name)
     return {"ok": True}
 
 
 @router.post("/pc/float/{name}")
-def float_words(name: Literal["lyrics", "taskbar"], request: Request):
+async def float_words(name: Literal["lyrics", "taskbar"], request: Request):
     """Opens (or closes) the see-through lyrics: on the desktop, or over the taskbar."""
     _only_here(request)
     d = _st(request).desktop
     if not d:
         raise HTTPException(409, "These open from the Pulsar app on your PC")
-    d.float(name)
+    await _window(d.float, name)
     return {"ok": True}
 
 
 @router.post("/pc/wall")
-def wall(request: Request):
+async def wall(request: Request):
     """Opens (or closes) the window with huge lyrics, on the second screen when there is one."""
     _only_here(request)
     d = _st(request).desktop
     if not d:
         raise HTTPException(409, "The lyrics window opens from the Pulsar app on your PC")
-    d.wall()
+    await _window(d.wall)
     return {"ok": True}
 
 
@@ -291,9 +306,10 @@ async def open_files(body: OpenIn, request: Request):
         else:
             st.player.play(got, start=0, shuffle=False)
         _opened[0] = time.monotonic()
-    if st.desktop:
-        st.desktop.show()
-    return {"shown": bool(st.desktop), "songs": len(got)}
+    if not (d := st.desktop):  # it may just be closing
+        return {"shown": False, "songs": len(got)}
+    await _window(d.show)
+    return {"shown": True, "songs": len(got)}
 
 
 class WatchIn(BaseModel):
@@ -328,7 +344,7 @@ async def show(body: WindowIn, request: Request):
         tracks = p["tracks"] if p else st.db.likes() if kind == "liked" else []
         if tracks:
             st.player.play(tracks, start=None, source={"href": f"#/{body.page}", "title": p["name"] if p else "Liked Songs", "kind": "Playlist"})
-    if not st.desktop:
+    if not (d := st.desktop):
         return {"shown": False}
-    st.desktop.show(body.page)
+    await _window(d.show, body.page)
     return {"shown": True}

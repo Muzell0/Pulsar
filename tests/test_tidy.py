@@ -201,6 +201,7 @@ def test_smart_rules():
 
 def test_smart_playlist_life(client):
     db = client.app.state.db
+    db.delete_local_paths(list(db.local_mtimes()))
     db.like(yt_track("a", "One"))
     new(client, [yt_track("b", "Two")])
     rules = {"rules": [["liked", "is", None]]}
@@ -268,12 +269,25 @@ def test_wrapped(client):
 def test_when_and_eras_routes(client):
     db = client.app.state.db
     for i in range(3):
-        db.add_history(yt_track("a", "One", "Mara"))
+        db.add_history(yt_track("a", "One", "Mara"), at=time.time() - 300 * i)
     d = client.get("/api/past/when").json()
     assert d["plays"] == 3 and sum(d["grid"]) == 3
     cell = d["grid"].index(max(d["grid"]))
     assert client.get(f"/api/past/when/{cell}?days=30").json()["tracks"][0]["title"] == "One"
-    assert client.get("/api/past/eras").json() == {"eras": []}
+    assert client.get("/api/past/eras").json() == {"eras": []} and not any(d["moods"])
+
+
+def test_each_hour_has_a_mood(client):
+    """Against what you usually play: loud and happy on Monday morning, calm and sad at night."""
+    st, monday = client.app.state, datetime(2026, 11, 2)
+    loud, calm = yt_track("l", "Loud", "Mara"), yt_track("c", "Calm", "Mara")
+    st.ear.places = lambda: [{"track": loud, "x": .8, "y": .9}, {"track": calm, "x": .6, "y": .2}]
+    for t, hour in ((loud, 8), (calm, 23)):
+        for i in range(4):
+            st.db.add_history(t, at=monday.replace(hour=hour).timestamp() + i * 300)
+    d = client.get("/api/past/when").json()
+    assert d["moods"][8] == "happy" and d["moods"][23] == "quiet" and d["moods"][9] is None
+    assert d["parts"]["week-morning"]["mood"] == "happy" and d["parts"]["weekend-morning"]["mood"] is None
 
 
 def test_wrapped_route(client):
@@ -284,3 +298,51 @@ def test_wrapped_route(client):
             c.execute("INSERT INTO history (id, track, played_at) VALUES (?, ?, ?)", (t.id, t.model_dump_json(), datetime(2023, 3, 1 + i, 23).timestamp()))
     w = client.get("/api/past/wrapped/2023").json()
     assert w["plays"] == 25 and w["top_songs"][0]["plays"] == 5 and w["find"]["title"].startswith("Song")
+
+
+def test_another_copy_plays_when_the_sound_never_arrives(client, fake_yt):
+    """YouTube gives an address, but nothing comes from there."""
+    import httpx
+    app, asked = client.app.state, []
+    t = yt_track("slow", "First Light", "Artist A", 2)
+    new(client, [t])
+    client.post("/api/player/play", json={"tracks": [t.model_dump()], "start": 0})
+
+    def nothing(req):
+        asked.append(req.url)
+        raise httpx.ConnectTimeout("no answer") if len(asked) == 1 else httpx.ConnectError("refused")
+    app.http = httpx.AsyncClient(transport=httpx.MockTransport(nothing))
+    client.put("/api/tidy/stand-in", json={"on": False})
+    r = client.get(f"/api/stream/{t.id}")
+    assert r.status_code == 502 and "didn't arrive" in r.json()["detail"] and len(asked) == 1
+    client.put("/api/tidy/stand-in", json={"on": True})
+    assert client.get(f"/api/stream/{t.id}", headers={"Range": "bytes=4194304-"}).status_code == 502  # halfway: not from another file
+    r = client.get(f"/api/stream/{t.id}")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
+    app.tidy.files = lambda t: []
+    app.tidy.standing[t.id] = yt_track("gone", "First Light", "Artist A", 2)
+    assert client.get(f"/api/stream/{t.id}").status_code == 502 and t.id not in app.tidy.standing  # a copy that stops working isn't kept
+
+
+def test_better_sound_is_a_number():
+    from pulsar.songs import quality
+    flac, opus, aac, mp3 = ({"codec": c, "kbps": k} for c, k in (("flac", 900), ("opus", 160), ("mp4a.40.2", 128), ("mp3", 128)))
+    assert quality(flac) > quality(opus) > quality(aac) > quality(mp3) and quality({"codec": "mp3"}) is None and quality({}) is None
+
+
+def test_merging_copies_keeps_what_you_wrote(client):
+    st, db = client.app.state, client.app.state.db
+    a, b = yt_track("a", "One"), yt_track("b", "One")
+    new(client, [a, b])
+    st.songs.set(a, {"note": "from the film"})
+    st.songs.set(b, {"note": "live in Lyon", "stars": 4.0, "start": 3.0})
+    st.songs.tag([b], add=["gym"])
+    r = client.post("/api/tidy/merge", json={"key": tidy.song_key(a), "keep": a.id}).json()
+    got = st.songs.get(a.id)
+    assert got["note"] == "from the film\n\nlive in Lyon" and got["stars"] == 4.0 and got["tags"] == ["gym"] and not got["start"]
+    assert not (st.songs.get(b.id) or {}).get("note") and len(st.songs.notes()) == 1
+    client.post(f"/api/undo/{r['undo']}")
+    was, other = st.songs.get(a.id), st.songs.get(b.id)
+    assert was["note"] == "from the film" and not was["stars"] and not was["tags"]
+    assert (other["note"], other["stars"], other["start"], other["tags"]) == ("live in Lyon", 4.0, 3.0, ["gym"])
+    assert db.playlist(client.get("/api/playlists").json()["playlists"][0]["id"])["count"] == 2

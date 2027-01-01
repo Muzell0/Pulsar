@@ -3,13 +3,13 @@
 // sidebar on wide screens and the Library tab on phones.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText } from "./ui.js";
+import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText, undoToast } from "./ui.js";
 import * as store from "./store.js";
+import { use } from "./later.js";
 import * as sift from "./sift.js";
 import * as offline from "./offline.js";
 import * as platforms from "./platforms.js";
 import * as marks from "./marks.js";
-import * as tidy from "./tidy.js";
 import { saveRow } from "./phone.js";
 
 // ---------- shared view settings (remembered per device) ----------
@@ -224,8 +224,11 @@ async function playItem(it, queue = false) {
     const r = await attempt(() => post("/api/player/add", { tracks: tracks.map(store.clean) }));
     if (r) toast("Added to queue");
   } else {
-    const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start: 0 }));
+    // Where it's from, so its own equalizer and "Mix it like a DJ" count. start null: from the top, or any song with shuffle on.
+    const source = { href: it.href, title: it.name, kind: it.kind === "smart" ? "Smart playlist" : it.key === "downloads" ? "Saved on this computer" : "Playlist" };
+    const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start: null, source }));
     if (r) touch(it.key);
+    if (r?.undo) undoToast(`Playing ${it.name}. Undo brings back your old queue.`, r.undo);
   }
 }
 
@@ -242,7 +245,7 @@ export function itemMenu(it) {
   }
   if (it.kind === "smart") {
     return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...saveRow(it.key, it.name), ...pin,
-      { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => tidy.deleteSmart(it.id, it.name) }];
+      { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => use("tidy", (m) => m.deleteSmart(it.id, it.name)) }];
   }
   if (it.kind === "artist") {
     return [
@@ -334,7 +337,7 @@ export function createMenu(anchor, parent = null) {
       if (parent) { await api(`/api/playlists/${id}/folder`, { method: "PUT", body: { folder_id: parent } }); store.refreshLibrary(); }
       location.hash = `#/playlist/${id}`;
     } },
-    { text: "Smart playlist", icon: "i-tune", run: () => tidy.editRules() },
+    { text: "Smart playlist", icon: "i-tune", run: () => use("tidy", (m) => m.editRules()) },
     { text: "Folder", icon: "i-folder", run: () => newFolder(parent) },
     { text: "From a list of songs", icon: "i-list", run: () => sift.paste() },
     { text: "Merge playlists", icon: "i-plus", run: () => sift.merge() },
@@ -356,11 +359,12 @@ export class LibraryView {
     this.compactOk = compactOk;
     views.add(this);
     this.wire();
-    window.addEventListener("pulsar:panels", () => { if (this.folder && !this.canDrill()) { this.folder = null; } this.render(); });
+    this.onPanels = () => { if (this.folder && !this.canDrill()) { this.folder = null; } this.render(); };
+    window.addEventListener("pulsar:panels", this.onPanels);
     this.render();
   }
 
-  destroy() { views.delete(this); }
+  destroy() { views.delete(this); window.removeEventListener("pulsar:panels", this.onPanels); }
 
   get list() { return $("[data-list]", this.root); }
 
@@ -560,7 +564,7 @@ export class LibraryView {
       const indent = it.depth ? ` style="--depth:${it.depth}"` : "";
       const chev = it.inTree ? `<svg class="li-chev${it.open ? " open" : ""}" aria-hidden="true"><use href="#i-chev-right"/></svg>` : "";
       const subAttr = it.inTree ? ` data-sub="1" aria-expanded="${it.open}"` : "";
-      return `<li${indent}><a class="lib-item${it.kind === "folder" ? " is-folder" : ""}${it.depth ? " nested" : ""}" href="${it.href}" data-key="${esc(it.key)}"${drop}${subAttr}${it.pinned && !this.folder ? " data-pinned" : ""}${drag ? ' draggable="true"' : ""}${it.href === here ? ' aria-current="page"' : ""} title="${esc(it.name)}">
+      return `<li${indent}><a class="lib-item${it.kind === "folder" ? " is-folder" : ""}${it.depth ? " nested" : ""}" href="${esc(it.href)}" data-key="${esc(it.key)}"${drop}${subAttr}${it.pinned && !this.folder ? " data-pinned" : ""}${drag ? ' draggable="true"' : ""}${it.href === here ? ' aria-current="page"' : ""} title="${esc(it.name)}">
         ${it.cover}<div class="li-text"><div class="li-name">${chev}<span class="li-label">${esc(it.name)}</span></div><div class="li-sub">${pin}<span>${esc(sub)}</span></div></div></a></li>`;
     }).join("") || `<li class="empty" style="padding:8px">${this.folder ? "This folder is empty. Drag playlists here, or right-click one and pick Move to folder." : "No matches"}</li>`;
   }

@@ -29,16 +29,21 @@ function form(id, html, send) {
 }
 
 // ---------- when does this end? ----------
-/** The seconds of music left, or null when it doesn't end by itself. */
-export function left(s, position) {
-  if (!s?.current || s.repeat !== "off" || s.current.live) return null;
-  const length = (t) => t.duration || 0;
-  let sum = Math.max(0, length(s.current) - position) + (s.once ? length(s.current) : 0);
-  for (const t of s.queue.slice(s.index + 1)) { if (!length(t)) return null; sum += Math.max(0, length(t) - (s.crossfade || 0)); }
-  return sum / (s.speed || 1);
+/** The seconds of music left, or null when it doesn't end by itself. asleep: seconds until the sleep timer stops it. */
+export function left(s, position, asleep = null) {
+  if (!s?.current || s.current.live) return null;
+  // Where a song starts and ends when it's trimmed. Pulsar says so for this song and the next one.
+  const trims = { [s.auto_next?.id]: s.auto_next?.trim, [s.current.id]: s.trim }, speed = s.speed || 1;
+  const end = (t) => trims[t.id]?.end ?? t.duration ?? 0, length = (t) => Math.max(0, end(t) - (trims[t.id]?.start ?? 0));
+  let sum = Math.max(0, end(s.current) - position);
+  if (s.sleep?.end_of_song) return end(s.current) ? sum / speed : null;
+  if (s.repeat !== "off") return asleep;
+  if (s.once) sum += length(s.current);
+  for (const t of s.queue.slice(s.index + 1)) { if (!length(t)) return asleep; sum += Math.max(0, length(t) - (s.crossfade || 0)); }
+  return Math.min(sum / speed, asleep ?? Infinity);
 }
-export function endWords(s, position, now = new Date()) {
-  const secs = left(s, position);
+export function endWords(s, position, now = new Date(), asleep = null) {
+  const secs = left(s, position, asleep);
   if (secs === null) return "";
   const m = Math.max(1, Math.round(secs / 60)), h = Math.floor(m / 60);
   const long = h ? `${h} hr${m % 60 ? ` ${m % 60} min` : ""}` : plural(m, "minute");
@@ -62,7 +67,7 @@ async function rest(t) {
   toast(`${t.title} rests until ${day(r.until)}. It only plays if you pick it.`, { action: "Undo", run: () => wake(t) });
 }
 async function wake(t) {
-  await attempt(() => api(`/api/rest/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
+  await attempt(() => api(`/api/rest/${encodeURIComponent(t.id)}`, { method: "DELETE", body: store.clean(t) }));
   delete t.resting;
   toast(`${t.title} is back`);
 }
@@ -293,12 +298,16 @@ export async function today(box, alive) {
   const cards = [
     ...(d.album ? [{ id: d.album.id, cover: d.album.cover, over: "Album of the day", title: d.album.name, by: d.album.artists.join(", "), says: d.album.why }] : []),
     ...d.birthdays.map((b) => ({ id: b.id, cover: b.cover, over: "Happy birthday", title: b.name, by: b.artist, says: `Came out ${plural(b.years, "year")} ago today.` })),
+    ...(d.then ? [{ tracks: d.then.tracks, href: "#/look", cover: d.then.tracks[0].cover, over: `On this day in ${d.then.year}`, title: d.then.tracks[0].title, by: artists(d.then.tracks[0]),
+      says: `You played it ${d.then.times > 1 ? `${d.then.times} times` : "that day"}${d.then.plays > d.then.times ? `, with ${plural(d.then.plays - d.then.times, "other play")}` : ""}.` }] : []),
   ];
   if (!cards.length) return;
-  box.innerHTML = `<div class="today">${cards.map((c, i) => `<article class="today-card"><a href="${c.id ? `#/album/${esc(c.id)}` : `#/search/${encodeURIComponent(`${c.title} ${c.by}`)}`}">${coverHTML(c.cover)}<span><small>${c.over}</small><b>${esc(c.title)}</b><span>${esc(c.by)}</span><em>${esc(c.says)}</em></span></a>
-    ${c.id ? `<button class="big-play" data-today="${i}" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : ""}</article>`).join("")}</div>`;
+  box.innerHTML = `<div class="today">${cards.map((c, i) => `<article class="today-card"><a href="${c.href ?? (c.id ? `#/album/${esc(c.id)}` : `#/search/${encodeURIComponent(`${c.title} ${c.by}`)}`)}">${coverHTML(c.cover)}<span><small>${c.over}</small><b>${esc(c.title)}</b><span>${esc(c.by)}</span><em>${esc(c.says)}</em></span></a>
+    ${c.id || c.tracks ? `<button class="big-play" data-today="${i}" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : ""}</article>`).join("")}</div>`;
   $$("[data-today]", box).forEach((b) => b.addEventListener("click", async () => {
-    const a = await attempt(() => api(`/api/album/${encodeURIComponent(cards[b.dataset.today].id)}`));
+    const c = cards[b.dataset.today];
+    if (c.tracks) return ctx.play(store.absorb(c.tracks), 0, { shuffle: false, source: { href: c.href, title: c.over, kind: "Your listening" } });
+    const a = await attempt(() => api(`/api/album/${encodeURIComponent(c.id)}`));
     if (a) ctx.play(store.absorb(a.tracks), 0, { shuffle: false, source: { href: `#/album/${a.id}`, title: a.name, kind: "Album" } });
   }));
 }

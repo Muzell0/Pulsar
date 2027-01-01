@@ -7,7 +7,7 @@ export async function scrobbleBlock() {
   const body = $("#scrobble-body"), r = await api("/api/scrobble").catch(() => null);
   if (!r || !body) return;
   const [last, brainz] = ["lastfm", "listenbrainz"].map((id) => r.sites.find((s) => s.id === id));
-  const on = (s) => `<div class="settings-row"><b>${s.name}</b><span>Saving as ${esc(s.user)}${s.waiting ? `, ${plural(s.waiting, "play")} waiting` : ""}</span><button class="ghost small" data-off="${s.id}">Stop</button></div>${s.error ? `<p class="status-line bad"><svg><use href="#i-x"/></svg>${esc(s.error)}</p>` : ""}`;
+  const on = (s) => `<div class="settings-row"><b>${s.name}</b><span>Saving as ${esc(s.user)}${s.waiting ? `, ${plural(s.waiting, "play")} waiting` : ""}</span><button class="ghost small" data-off="${esc(s.id)}">Stop</button></div>${s.error ? `<p class="status-line bad"><svg><use href="#i-x"/></svg>${esc(s.error)}</p>` : ""}`;
   body.innerHTML = `<p>Every song you hear half of is saved to your profile there. Private sessions aren't. Plays wait here while you're offline.</p>
     ${last.on ? on(last) : `<h3>Last.fm</h3>${last.has_key ? `<p>Press <b>Yes, allow access</b> on the page that opened, then come back.</p><div class="settings-row"><button class="pill" data-done>I allowed it</button><button class="ghost" data-off="lastfm">Start over</button></div>`
       : `<p class="setting-sub">Make a free key at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener"><b>last.fm/api/account/create</b></a>. Any name works, and the rest can stay empty.</p>

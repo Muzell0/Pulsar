@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import Counter, defaultdict
@@ -12,6 +13,7 @@ from datetime import date, datetime, timedelta
 from . import sift
 from .db import _fold, song_key
 
+log = logging.getLogger("pulsar.lore")
 DAY = 86400
 _at = datetime.fromtimestamp
 
@@ -99,6 +101,15 @@ def starts(each: str, now: float) -> float:
     return (d.replace(day=1) if each == "month" else d - timedelta(days=d.weekday())).timestamp()
 
 
+def new_artists(plays: list, since: float) -> set[str]:
+    """Everyone you played for the first time since then."""
+    first: dict[str, float] = {}
+    for p in plays:
+        first.setdefault(p.artist, p.at)
+    before = {_fold(a) for a, at in first.items() if at < since}
+    return {_fold(a) for a, at in first.items() if at >= since} - before - {""}
+
+
 async def goals(st, now: float | None = None) -> list[dict]:
     now, wanted = now or time.time(), st.past.get("goals", {})
     plays, out = st.past.plays(), []
@@ -109,10 +120,7 @@ async def goals(st, now: float | None = None) -> list[dict]:
         since = starts(each, now)
         cur = [p for p in plays if p.at >= since]
         if kind == "artists":
-            first: dict[str, float] = {}
-            for p in plays:
-                first.setdefault(_fold(p.artist), p.at)
-            n = sum(1 for a in first.values() if a >= since)
+            n = len(new_artists(plays, since))
         elif kind == "albums":
             n = len(await whole_albums(st, since))
         elif kind == "days":
@@ -207,7 +215,7 @@ def trophies(st, today: date | None = None) -> list[dict]:
     add("alphabet", "A to Z", "Songs that start with every letter", 26, sorted(letters.values()), True)
     add("mouthful", "Mouthful", "A song with a title of 80 letters or more", 1, [p.at for p in plays if len(p.title) >= 80], True)
     skipped, runs_ = 0, []
-    rows = [p for p in plays if p.app == "pulsar"]
+    rows = [p for p in st.past.starts() if p.app == "pulsar"]
     for a, b in zip(rows, rows[1:]):
         skipped = skipped + 1 if b.at - a.at < 15 else 0
         if skipped >= 10:
@@ -252,12 +260,15 @@ def world(st) -> dict:
 
 
 # ---- every album by an artist ----
-async def discography(st, channel_id: str) -> dict:
+async def discography(st, channel_id: str, gap: float = 0) -> dict:
+    """gap: seconds to wait before each album YouTube Music is asked about, when nobody is waiting for the answer."""
     find = getattr(st.youtube, "discography", None) or st.youtube.artist
     a = await find(channel_id)
     heard, ticked = {p.key for p in st.past.plays()}, set(st.past.get("albums_ticked", []))
     out = []
     for alb in a["albums"]:
+        if gap and alb["id"] not in st.past.get("album_keys", {}):
+            await asyncio.sleep(gap)
         try:
             keys = await album_keys(st, alb["id"])
         except Exception:
@@ -270,6 +281,45 @@ async def discography(st, channel_id: str) -> dict:
         st.past.put("whole_discographies", {**whole, channel_id: time.time()})
     return {"name": a["name"], "cover": a["cover"], "albums": out, "done": done,
             "percent": round(100 * sum(1 if x["done"] else x["heard"] / x["total"] if x["total"] else 0 for x in out) / len(out)) if out else 0}
+
+
+class Completionist:
+    """Checks the artists you play most for the trophy, so you don't have to open their checklist to get it.
+    One artist an hour, and the same one again only after you heard something new of theirs."""
+    TOP, LEAST, EVERY = 5, 12, 3600   # artists, different songs by one (three short albums), seconds
+
+    def __init__(self, st):
+        self.st = st
+
+    def next(self) -> tuple[str, int] | None:
+        """(the artist to check, how many of their songs you've heard)"""
+        known, heard = self.st.past.songs(), Counter()
+        for k in {p.key for p in self.st.past.plays()}:
+            if (t := known.get(k)) and t.get("artist_id") and not t.get("spoken"):
+                heard[t["artist_id"]] += 1
+        whole, looked = self.st.past.get("whole_discographies", {}), self.st.past.get("discographies_looked", {})
+        top = [(a, n) for a, n in heard.most_common() if n >= self.LEAST and a not in whole][:self.TOP]
+        due = [(a, n) for a, n in top if a not in looked or looked[a]["heard"] != n and time.time() - looked[a]["at"] > DAY]
+        return due[0] if due else None
+
+    async def look(self, gap: float = 3) -> None:
+        if not (found := await asyncio.to_thread(self.next)):
+            return
+        a, n = found
+        try:
+            d = await discography(self.st, a, gap)
+            sure = all(x["total"] or x["ticked"] for x in d["albums"])
+        except Exception as e:
+            log.info("The checklist of an artist couldn't be read: %s", e)
+            sure = False
+        # one that couldn't be read is tried again tomorrow
+        self.st.past.put("discographies_looked", {**self.st.past.get("discographies_looked", {}), a: {"heard": n if sure else -1, "at": time.time()}})
+
+    async def background(self) -> None:
+        await asyncio.sleep(900)  # not while the app is starting
+        while True:
+            await self.look()
+            await asyncio.sleep(self.EVERY)
 
 
 def pairs(st, n: int = 40) -> list[dict]:

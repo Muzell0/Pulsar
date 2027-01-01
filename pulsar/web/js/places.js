@@ -3,6 +3,7 @@
 
 import { api, post } from "./api.js";
 import * as store from "./store.js";
+import { RAD, outlines, toFlat } from "./geo.js";
 import { $, $$, ask, artists, attempt, confirmBox, coverHTML, esc, openMenu, plural, toast } from "./ui.js";
 
 let ctx;
@@ -17,38 +18,41 @@ export function init(k) {
   setTimeout(() => { if (sends() && canAsk() && ctx.speaker()) send(); }, 5000);
 }
 
-/** Places as stars on a sky the shape of where you've been. No map service, so nobody learns where you go. */
+const WIDE = 24;  // the map never zooms in further than this (about 900 km): its coasts are too rough for that
+/** Your places on Pulsar's own map, zoomed to where you've been. No map service, so nobody learns where you go.
+ *  {box: the part of the map, as an SVG viewBox, dots: [{id, x, y (in % of it), size, label, more: others too close to tell apart}]} */
 export function sky(places) {
-  const p = places.filter((x) => x.lat != null);
-  if (!p.length) return [];
-  const mid = p.reduce((s, x) => s + x.lat, 0) / p.length, k = Math.cos((mid * Math.PI) / 180);
-  const xs = p.map((x) => x.lon * k), ys = p.map((x) => -x.lat), x0 = Math.min(...xs), y0 = Math.min(...ys);
-  const span = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0) || 1, w = (Math.max(...xs) - x0) / span, h = (Math.max(...ys) - y0) / span;
-  const most = Math.max(1, ...p.map((x) => x.plays));
-  const out = p.map((x, i) => ({ id: x.id, plays: x.plays, x: 50 + ((xs[i] - x0) / span - w / 2) * 80, y: 50 + ((ys[i] - y0) / span - h / 2) * 72, size: 10 + Math.sqrt(x.plays / most) * 26 }));
-  // Of places close together, only the most played one keeps its name showing. The others say it when touched.
-  const shown = [];
-  for (const s of [...out].sort((a, b) => b.plays - a.plays)) { s.label = !shown.some((o) => Math.abs(o.x - s.x) < 16 && Math.abs(o.y - s.y) < 12); if (s.label) shown.push(s); }
-  return out;
+  const p = places.filter((x) => x.lat != null).map((x) => { const [fx, fy] = toFlat(x.lon * RAD, x.lat * RAD); return { ...x, fx, fy }; }).sort((a, b) => b.plays - a.plays);
+  if (!p.length) return { box: [0, 0, 1000, 480], dots: [] };
+  const xs = p.map((x) => x.fx), ys = p.map((x) => x.fy), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const w = Math.max(WIDE, (x1 - x0) * 1.25, (y1 - y0) * 1.5 * (16 / 9)), h = w * (9 / 16), left = (x0 + x1 - w) / 2, top = (y0 + y1 - h) / 2;
+  const most = Math.max(1, p[0].plays), dots = [];
+  for (const s of p) {  // the most played first: of places close together it's the one you see
+    const x = (s.fx - left) / w * 100, y = (s.fy - top) / h * 100, near = (dx, dy) => dots.find((o) => Math.abs(o.x - x) < dx && Math.abs(o.y - y) < dy);
+    const same = near(3, 5);
+    if (same) same.more.push(s.id);
+    else dots.push({ id: s.id, x, y, size: 10 + Math.sqrt(s.plays / most) * 26, label: !near(16, 12), more: [] });
+  }
+  return { box: [left, top, w, h], dots };
 }
 const nameOf = (p) => p.name || "A place without a name";
 
 export async function page(main, alive) {
   let open = null;
   const draw = async () => {
-    const d = await api("/api/places");
+    const [d, land] = await Promise.all([api("/api/places"), outlines().catch(() => ({}))]);  // without the map, the dots still say enough
     if (!alive()) return;
-    const here = d.places.find((p) => p.here), dots = sky(d.places), by = Object.fromEntries(d.places.map((p) => [p.id, p]));
+    const here = d.places.find((p) => p.here), { box, dots } = sky(d.places), by = Object.fromEntries(d.places.map((p) => [p.id, p]));
     open = d.places.find((p) => p.id === open)?.id ?? d.places.find((p) => p.plays)?.id ?? null;
-    const o = by[open];
+    const o = by[open], off = d.places.filter((p) => p.lat == null && p.plays);
     if (o) store.absorb(o.tracks);
     main.innerHTML = `<div class="page places-page"><h1 class="page-title">Where you were</h1>
       <p class="lede">Every song remembers the place it played in, so you can hear a trip again. It stays on your PC.</p>
       <div class="place-switches"><label class="switch"><input type="checkbox" data-on ${d.on ? "checked" : ""}>Remember where songs play</label>${d.on && canAsk() ? `<label class="switch"><input type="checkbox" data-send ${sends() ? "checked" : ""}>Use this device's location while it plays</label>` : ""}</div>
       ${d.on ? `${canAsk() ? "" : `<p class="setting-sub">Your browser only shares a location over a secure address. Until this device has one, say where you are here.</p>`}
       <div class="settings-row"><b>${here ? `You're at ${esc(nameOf(here))}` : "Where are you now?"}</b><button class="ghost small" data-pick aria-haspopup="menu">${here ? "Somewhere else" : "Pick a place"}</button></div>` : ""}
-      ${dots.length > 1 ? `<div class="sky">${dots.map((s) => `<button data-place="${s.id}" class="${s.id === open ? "on" : ""}${s.label ? "" : " shy"}" style="left:${s.x}%;top:${s.y}%;--d:${s.size}px" aria-label="${esc(nameOf(by[s.id]))}"><i></i><span>${esc(by[s.id].name)}</span></button>`).join("")}</div>` : ""}
-      <div class="chips flat">${d.places.map((p) => `<button class="chip" data-place="${p.id}" aria-pressed="${p.id === open}">${esc(nameOf(p))} <small>${p.plays}</small></button>`).join("")}</div>
+      ${dots.length ? `<div class="sky"><svg viewBox="${box.map((x) => x.toFixed(2)).join(" ")}" aria-hidden="true">${Object.values(land).filter((x) => typeof x === "string").map((x) => `<path d="${x}"/>`).join("")}</svg>${dots.map((s) => `<button data-place="${esc(s.id)}" class="${s.id === open || s.more.includes(open) ? "on" : ""}${s.label ? "" : " shy"}" style="left:${s.x}%;top:${s.y}%;--d:${s.size}px" aria-label="${esc(nameOf(by[s.id]))}${s.more.length ? `, and ${s.more.length} more close by` : ""}"><i></i><span>${esc(by[s.id].name)}${s.more.length ? ` +${s.more.length}` : ""}</span></button>`).join("")}</div>${off.length ? `<p class="setting-sub">Not on the map, because you picked them by hand: ${off.map((p) => esc(nameOf(p))).join(", ")}.</p>` : ""}` : ""}
+      <div class="chips flat">${d.places.map((p) => `<button class="chip" data-place="${esc(p.id)}" aria-pressed="${p.id === open}">${esc(nameOf(p))} <small>${p.plays}</small></button>`).join("")}</div>
       ${o ? `<div class="settings-row place-head"><h2 class="shelf-title">${esc(nameOf(o))}</h2><button class="ghost small" data-more aria-haspopup="menu">Change</button></div><p class="page-sub">${plural(o.plays, "play")}${o.last ? `, last on ${new Date(o.last * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}` : ""}</p>
         ${o.tracks.length ? `<div class="settings-row"><button class="pill" data-play-all>Play this place</button></div><ol class="look-rows">${o.tracks.map((t, i) => `<li><button data-i="${i}">${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(artists(t))}</small></span><em>${plural(t.plays, "play")}</em></button></li>`).join("")}</ol>` : ""}`
         : d.on ? `<p class="empty">Play something and this place shows up.</p>` : ""}</div>`;

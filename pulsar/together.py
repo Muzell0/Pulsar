@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
+from .books import add_marks
 from .circles import HEX32, b64, match, unb64
 
 BLEND_SENDS = 45         # songs each side sends
@@ -30,6 +31,8 @@ MAX_SONGS = 300          # in one shared playlist: ntfy.sh allows 250 notes a da
 MAX_SHARED = 20
 MAX_PEOPLE = 12
 NOTE_BYTES = 2300        # songs in one note
+LONG = 20 * 60           # mixes: songs this long bring their flags along
+MAX_FLAGS, FLAG_WORDS = 30, 60   # of one mix, in one go
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS blends (
@@ -59,8 +62,14 @@ CREATE TABLE IF NOT EXISTS shared_songs (
     gone INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (shared_id, track_id)
 );
+CREATE TABLE IF NOT EXISTS shared_people (  -- what everyone was called, for the songs of who left
+    shared_id TEXT NOT NULL,
+    who TEXT NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (shared_id, who)
+);
 """
-TABLES = ("blends", "shared_songs", "shared")
+TABLES = ("blends", "shared_songs", "shared_people", "shared")
 
 
 def _fold(t: dict) -> str:
@@ -117,6 +126,8 @@ class Together:
     def __init__(self, friends):
         self.f = friends
         self.changed = lambda: None   # a playlist got new songs (the downloaded ones follow)
+        self._left_out: dict[str, set[str]] = {}   # shared playlist -> songs of yours that don't fit anymore, last look
+        self._flagged: dict[tuple[str, str], set[float]] = {}   # (shared playlist, mix) -> where its flags were, last look
 
     @property
     def db(self):
@@ -263,6 +274,13 @@ class Together:
                 "tracks": self.db.radio_filter(tracks), "blend": {"friend": fid, "name": name, "score": score["score"], "both": score["both"][:5],
                                             "who": {t["id"]: who for t, who in rows}}}
 
+    def theirs(self, fid: str) -> list:
+        """The songs a friend sent for your Blend (Guess the song plays them)."""
+        from .models import Track
+        if self.blend_state(fid)["blend"] != "on":
+            raise self._error("You need a Blend with them first")
+        return [Track(**t) for t in json.loads(self._blend(fid)["theirs"])["songs"]]
+
     def mixes(self) -> list[dict]:
         if not self.f.me or not self.f.allowed():
             return []
@@ -284,6 +302,9 @@ class Together:
 
     def _keep(self, s: dict) -> None:
         with self.db.conn() as c:
+            had = c.execute("SELECT members FROM shared WHERE id = ?", (s["id"],)).fetchone()
+            c.executemany("INSERT OR REPLACE INTO shared_people (shared_id, who, name) VALUES (?, ?, ?)",
+                          [(s["id"], m["id"], m["name"]) for m in [*(json.loads(had["members"]) if had else []), *s["members"]]])
             c.execute("INSERT INTO shared (id, playlist_id, owner, name, members, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET"
                       " playlist_id = excluded.playlist_id, name = excluded.name, members = excluded.members",
                       (s["id"], s["playlist_id"], s["owner"], s["name"], json.dumps(s["members"]), s.get("at") or time.time()))
@@ -291,6 +312,7 @@ class Together:
     def _drop(self, sid: str) -> None:
         with self.db.conn() as c:
             c.execute("DELETE FROM shared_songs WHERE shared_id = ?", (sid,))
+            c.execute("DELETE FROM shared_people WHERE shared_id = ?", (sid,))
             c.execute("DELETE FROM shared WHERE id = ?", (sid,))
             c.execute("DELETE FROM outbox WHERE json_extract(body, '$.k') = 'pl' AND json_extract(body, '$.id') = ?", (sid,))
 
@@ -369,18 +391,30 @@ class Together:
         return self.public(s)
 
     def _name(self, s: dict, who: str) -> str:
-        return next((m["name"] for m in s["members"] if m["id"] == who), "Someone")
+        return next((m["name"] for m in s["members"] if m["id"] == who), None) or self._was(s["id"]).get(who, "Someone")
+
+    def _was(self, sid: str) -> dict[str, str]:
+        """Everyone who is or was in it, by id."""
+        with self.db.conn() as c:
+            return dict(c.execute("SELECT who, name FROM shared_people WHERE shared_id = ?", (sid,)).fetchall())
 
     def public(self, s: dict) -> dict:
         return {"id": s["id"], "playlist": s["playlist_id"], "name": s["name"], "mine": not s["owner"], "by": self._name(s, s["owner"]) if s["owner"] else "You",
                 "people": [{"id": m["id"], "name": m["name"], "on": m["state"] == "on"} for m in s["members"]]}
 
     def of(self, pid: str) -> dict | None:
-        """A playlist's sharing, and who added which song ('' is you)."""
+        """A playlist's sharing, who added which song ('' is you), and how many of yours the others don't get because it's full."""
         s = next((x for x in self._all() if x["playlist_id"] == pid), None) if self.f.me else None
         if not s:
             return None
-        return {**self.public(s), "who": {k: (self._name(s, r["who"]) if r["who"] else "You") for k, r in self._songs(s["id"]).items() if not r["gone"]}}
+        names = {**self._was(s["id"]), "": "You"}
+        who = {k: names.get(r["who"], "Someone") for k, r in self._songs(s["id"]).items() if not r["gone"]}
+        return {**self.public(s), "who": who, "most": MAX_SONGS, "left_out": len(self._extra(self.db.playlist(pid), who)) if len(who) >= MAX_SONGS else 0}
+
+    @staticmethod
+    def _extra(p: dict, known) -> set[str]:
+        from .friends import SONG_ID
+        return {t.id for t in p["tracks"] if SONG_ID.match(t.id) and t.id not in known}
 
     def status(self) -> dict:
         with self.db.conn() as c:
@@ -410,20 +444,61 @@ class Together:
             known, now, ops = self._songs(s["id"]), time.time(), []
             here = {t.id: (t, a[0]) for t, a in zip(p["tracks"], p["added"]) if SONG_ID.match(t.id)}
             room = MAX_SONGS - sum(1 for r in known.values() if not r["gone"])
+            left = set()
             for tid, (t, added) in here.items():
                 if tid in known and not known[tid]["gone"]:
                     continue
                 if room <= 0:
-                    break
+                    left.add(tid)
+                    continue
                 room -= 1
                 at = max(now, known[tid]["at"] + .001) if tid in known else now
                 ops.append({"i": tid, "at": at, "s": slim(t), "d": added or now})
             for tid, r in known.items():
                 if not r["gone"] and tid not in here:
                     ops.append({"i": tid, "at": max(now, r["at"] + .001), "x": 1})
+            if new := left - self._left_out.get(s["id"], left):  # not for what was already so when Pulsar opened
+                self.f.tell({"type": "friends", "playlist": s["playlist_id"], "shared_full": s["name"], "left": len(new)})
+            self._left_out[s["id"]] = left
             if ops:
                 self._store(s["id"], ops, "")
                 self._pass_on(s, ops, "")
+            fresh = {o["i"] for o in ops if "s" in o}
+            self._pass_on(s, self._flags(s["id"], [t for t, _ in here.values()], fresh), "")
+
+    def _flags(self, sid: str, tracks: list, fresh: set[str] = frozenset()) -> list[dict]:
+        """The flags in the long mixes among these, to send: all of them for a fresh one, else what's new since the last look."""
+        ops = []
+        with self.db.conn() as c:
+            for t in tracks:
+                if (t.duration or 0) < LONG:
+                    continue
+                got = {r["position"]: r["note"] for r in c.execute("SELECT position, note FROM bookmarks WHERE track_id = ? ORDER BY position", (t.id,))}
+                had = set() if t.id in fresh else self._flagged.get((sid, t.id), got)
+                self._flagged[sid, t.id] = set(got)
+                if new := [[at, note[:FLAG_WORDS]] for at, note in got.items() if at not in had]:
+                    ops.append({"i": t.id, "at": time.time(), "m": new[:MAX_FLAGS]})
+        return ops
+
+    def _take_flags(self, s: dict, f: dict, raw: list) -> None:
+        """Flags in a mix that's in the playlist. (An older Pulsar skips these: it only knows songs.)"""
+        songs, ok = self._songs(s["id"]), []
+        for o in raw:
+            try:
+                r = songs.get(str(o["i"]))
+                if "m" not in o or not r or r["gone"]:
+                    continue
+                long = json.loads(r["track"]).get("duration") or 0
+                marks = [(round(float(at), 1), str(note).strip()[:FLAG_WORDS]) for at, note in o["m"][:MAX_FLAGS] if 0 <= float(at) <= long]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if long < LONG or not marks:
+                continue
+            add_marks(self.db, r["track_id"], marks)
+            self._flagged.setdefault((s["id"], r["track_id"]), set()).update(at for at, _ in marks)  # not sent back
+            ok.append({"i": r["track_id"], "at": time.time(), "m": [list(m) for m in marks]})
+        if ok and not s["owner"]:
+            self._pass_on(s, ok, f["id"])
 
     def _store(self, sid: str, ops: list[dict], who: str) -> None:
         with self.db.conn() as c:
@@ -480,9 +555,12 @@ class Together:
                 m["state"] = "on"
                 self._keep(s)
                 self._tell_who(s)
-                now = [{"i": r["track_id"], "at": r["at"], "s": json.loads(r["track"]), "d": r["added_at"], "b": b64(r["who"] or self.f.keys.public.hex())}
-                       for r in self._songs(sid).values() if not r["gone"]]
+                here, was = {"", *(x["id"] for x in s["members"])}, self._was(sid)
+                now = [{"i": r["track_id"], "at": r["at"], "s": json.loads(r["track"]), "d": r["added_at"], "b": b64(r["who"] or self.f.keys.public.hex()),
+                        **({} if r["who"] in here else {"bn": was.get(r["who"], "Someone")})} for r in self._songs(sid).values() if not r["gone"]]
                 self._send_ops(sid, [f["id"]], now)
+                if p := s["playlist_id"] and self.db.playlist(s["playlist_id"]):
+                    self._send_ops(sid, [f["id"]], self._flags(sid, p["tracks"], {t.id for t in p["tracks"]}))
                 return self.f.tell({"type": "friends", "shared_joined": s["name"], "by": f["name"], "playlist": s["playlist_id"]})
             if do == "leave":
                 s["members"].remove(m)
@@ -493,6 +571,7 @@ class Together:
                 return
         if isinstance(note.get("ops"), list):
             self._ops(s, f, note["ops"][:200])
+            self._take_flags(s, f, note["ops"][:200])
 
     def _about(self, s: dict | None, f: dict, sid: str, note: dict) -> None:
         """Who's in a playlist and what it's called, from the one who shares it."""
@@ -516,7 +595,7 @@ class Together:
         from .friends import SONG_ID, SongIn, slim
         known, now, ok = self._songs(s["id"]), time.time(), []
         room = MAX_SONGS - sum(1 for r in known.values() if not r["gone"])
-        ids = {m["id"] for m in s["members"]}
+        ids, left = {m["id"] for m in s["members"]}, {}
         for o in raw:
             try:
                 tid, at = str(o["i"]), min(float(o["at"]), now + 86400)
@@ -525,7 +604,9 @@ class Together:
                 who = f["id"]
                 if s["owner"] and o.get("b"):
                     who = unb64(o["b"])
-                    who = "" if who == self.f.keys.public.hex() else who if who in ids else f["id"]
+                    if who not in ids and isinstance(o.get("bn"), str):  # from someone who left before you came
+                        left[who] = o["bn"].strip()[:40] or "Someone"
+                    who = "" if who == self.f.keys.public.hex() else who if who in ids or who in left else f["id"]
                 if o.get("x"):
                     op = {"i": tid, "at": at, "x": 1, "w": who}
                 else:
@@ -547,6 +628,8 @@ class Together:
         known = self._songs(s["id"])
         ok = [o for o in ok if o["i"] not in known or o["at"] > known[o["i"]]["at"]]
         self._store(s["id"], ok, f["id"])
+        with self.db.conn() as c:
+            c.executemany("INSERT OR IGNORE INTO shared_people (shared_id, who, name) VALUES (?, ?, ?)", [(s["id"], w, n) for w, n in left.items()])
         if not s["owner"]:
             self._pass_on(s, ok, f["id"])
         self._fill(s)
@@ -554,14 +637,16 @@ class Together:
         self.f.tell({"type": "friends", "playlist": s["playlist_id"], **({"shared_added": added, "by": self._name(s, ok[-1]["w"]), "in": s["name"]} if added and s["playlist_id"] else {})})
 
     def _fill(self, s: dict) -> None:
-        """Your copy of the playlist gets what's new and loses what's gone. Your order and your own files stay."""
+        """Your copy of the playlist gets what's new and loses what someone took out. Your order, your own files and songs
+        that didn't fit anymore stay."""
         from .friends import SONG_ID, SongIn
         from .models import Track
         p = s["playlist_id"] and self.db.playlist(s["playlist_id"])
         if not p:
             return
         songs = self._songs(s["id"])
-        keep = [(t, a) for t, a in zip(p["tracks"], p["added"]) if not SONG_ID.match(t.id) or (t.id in songs and not songs[t.id]["gone"])]
+        out = lambda t, a: SONG_ID.match(t.id) and t.id in songs and songs[t.id]["gone"] and (a[0] or 0) <= songs[t.id]["at"]  # noqa: E731
+        keep = [(t, a) for t, a in zip(p["tracks"], p["added"]) if not out(t, a)]
         have = {t.id for t, _ in keep}
         new = sorted((r for r in songs.values() if not r["gone"] and r["track_id"] not in have), key=lambda r: (r["added_at"], r["track_id"]))
         keep += [(Track(**SongIn(**json.loads(r["track"])).track()), (r["added_at"], None)) for r in new]

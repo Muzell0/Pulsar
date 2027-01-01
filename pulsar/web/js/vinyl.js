@@ -2,7 +2,7 @@
 
 import { api } from "./api.js";
 import * as store from "./store.js";
-import { $, $$, art, attempt, coverHTML, esc, openDialog, plural } from "./ui.js";
+import { $, $$, attempt, coverHTML, cssUrl, esc, openDialog, plural } from "./ui.js";
 import { motion } from "./theme.js";
 
 let ctx;
@@ -40,7 +40,7 @@ export async function shelf(main, alive) {
 export function pull(a, from) {
   const d = openDialog("record-dialog", "record-dialog");
   const whole = String(a.id ?? "").startsWith("MPRE");
-  d.innerHTML = `<div class="record-out"><div class="record"><span style="${a.cover ? `background-image:url('${esc(art(a.cover))}')` : ""}"></span></div><div class="record-sleeve">${coverHTML(a.cover)}</div></div>
+  d.innerHTML = `<div class="record-out"><div class="record"><span style="${a.cover ? `background-image:${esc(cssUrl(a.cover))}` : ""}"></span></div><div class="record-sleeve">${coverHTML(a.cover)}</div></div>
     <h2>${esc(a.title)}</h2><p class="page-sub">${esc(a.artists.join(", "))}. You have ${plural(a.count, "song")} from it.</p>
     <div class="record-does">${whole ? `<button class="pill" data-play="whole">Play the album</button><button class="ghost" data-play="mine">Only my songs</button><button class="ghost" data-open>Open it</button>` : `<button class="pill" data-play="mine">Play it</button>`}<button class="ghost" data-close>Put it back</button></div>`;
   d.onclick = async (e) => {

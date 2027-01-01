@@ -50,7 +50,7 @@ def test_goals(client):
     st = client.app.state
     now = time.time()
     for i in range(3):
-        _play(st.db, yt_track(f"n{i}", f"N{i}", f"New {i}"), now - i)
+        _play(st.db, yt_track(f"n{i}", f"N{i}", f"New {i}"), now - 60 * i)
     r = client.put("/api/goals", json={"goals": {"artists": 5, "minutes": 100}}).json()
     assert {g["kind"]: (g["now"], g["target"]) for g in r["goals"]} == {"artists": (3, 5), "minutes": (10, 100)}
     assert client.put("/api/goals", json={"goals": {"nope": 5}}).status_code == 400
@@ -69,7 +69,7 @@ def test_a_full_album_counts(client, fake_yt):
     fake_yt.album, fake_yt.artist = album, artist
     now = time.time()
     for i, t in enumerate(songs[:5]):
-        _play(client.app.state.db, t, now - i)
+        _play(client.app.state.db, t, now - 60 * (i + 1))
     client.put("/api/goals", json={"goals": {"albums": 1}})
     assert client.get("/api/goals").json()["goals"][0]["now"] == 0
     assert client.get("/api/discography/UCx").json()["albums"][0]["heard"] == 5
@@ -81,13 +81,62 @@ def test_a_full_album_counts(client, fake_yt):
     assert next(t for t in client.get("/api/trophies").json()["trophies"] if t["id"] == "discography")["at"]
 
 
+def test_a_whole_discography_counts_without_opening_the_checklist(client, fake_yt):
+    import asyncio
+    st, asked = client.app.state, []
+    songs = [yt_track(f"w{i}", f"Whole {i}") for i in range(12)]
+    for t in songs:
+        t.artist_id = "UCw"
+
+    async def album(bid):
+        if fake_yt.down:
+            raise RuntimeError("offline")
+        n = "abc".index(bid[-1])
+        return {"id": bid, "name": bid, "tracks": songs[n * 4:n * 4 + 4]}
+
+    async def artist(cid):
+        asked.append(cid)
+        return {"id": cid, "name": "Artist", "cover": None, "albums": [{"type": "album", "id": f"MPRE{x}", "title": x, "cover": None} for x in "abc"]}
+    fake_yt.album, fake_yt.artist, fake_yt.down = album, artist, True
+    now, look = time.time(), lambda: asyncio.run(st.completionist.look(0))
+    got = lambda: next(t for t in client.get("/api/trophies").json()["trophies"] if t["id"] == "discography")["at"]  # noqa: E731
+    for i, t in enumerate(songs[:11]):
+        _play(st.db, t, now - 60 * (i + 1))
+    look()
+    assert asked == []  # not enough songs yet to be worth asking
+    _play(st.db, songs[11], now)
+    look(), look()
+    assert asked == ["UCw"] and not got()  # offline: again tomorrow, not every hour
+    fake_yt.down = False
+    kept = st.past.get("discographies_looked", {})
+    st.past.put("discographies_looked", {"UCw": {**kept["UCw"], "at": now - 2 * 86400}})
+    look(), look()
+    assert asked == ["UCw"] * 2 and got()
+
+
 def test_the_map(client):
     st = client.app.state
     _play(st.db, yt_track("a", "A", "Björk"), time.time())
-    st.facts.start = lambda what: {"on": what, "left": 1}
+    st.facts.start = lambda what: None
+    st.facts.on, st.facts.left = "artists", 1
     st.past.put("artist_countries", {next(iter(st.facts.artists())): "IS"})
     w = client.get("/api/world").json()
-    assert w["countries"]["IS"]["top"][0]["name"] == "Björk" and w["known"] == 1 and w["looking"] == 1
+    assert w["countries"]["IS"]["top"][0]["name"] == "Björk" and w["known"] == 1 and w["looking"] == 1 and w["on"]
+
+
+def test_the_map_says_when_nobody_answers(client, monkeypatch):
+    from pulsar.musicbrainz import MusicBrainzError
+    st = client.app.state
+    _play(st.db, yt_track("a", "A", "Somebody"), time.time())
+
+    async def get(*a, **k):
+        raise MusicBrainzError("offline")
+    st.facts.mb.get = get
+    w = client.get("/api/world").json()
+    assert w["failed"] and not w["on"] and w["countries"] == {}
+    started = []
+    monkeypatch.setattr(st.facts, "start", started.append)
+    assert client.get("/api/world?look=false").json()["failed"] and not started  # looking how far it is doesn't ask again
 
 
 def test_ticking_an_album_off(client):

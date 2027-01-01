@@ -22,8 +22,12 @@ TICK = 2.0
 QUIET = 60            # seconds without music before your own wallpaper comes back
 PARTS = {"games": True, "away": False, "copied": False, "paper": False}
 LINK = re.compile(r"https?://(?:open\.spotify\.com/(?:intl-\w+/)?(?:track|album|playlist)/\w+|(?:(?:music|www|m)\.)?youtube\.com/(?:watch\?|playlist\?)[^\s]+|youtu\.be/[\w-]{11}"
-                  r"|(?:m\.|on\.)?soundcloud\.com/[\w-]+(?:/[^\s]+)?|music\.apple\.com/[^\s]+|(?:www\.)?tidal\.com/(?:browse/)?(?:track|album|playlist)/[\w-]+|[\w-]+\.bandcamp\.com/(?:track|album)/[\w-]+)[^\s]*", re.I)
-ON_HEAD = re.compile(r"head(?:phone|set)|ear(?:bud|phone|pod)|airpod|buds|hands-free|\bwh-|\bwf-", re.I)
+                  r"|(?:m\.|on\.)?soundcloud\.com/[\w-]+(?:/[^\s]+)?"
+                  # from these only songs: what's on an album there can't be read
+                  r"|music\.apple\.com/(?:[\w-]+/)?(?:song/|album/[^\s?]+\?(?:[^\s]*&)?i=\d)|(?:www\.)?tidal\.com/(?:browse/)?track/\d+|[\w-]+\.bandcamp\.com/track/[\w-]+)[^\s]*", re.I)
+ON_HEAD = re.compile(r"head(?:phone|set)|ear(?:bud|phone|pod)|airpod|buds|hands-free|\bwh-|\bwf-"
+                     # what Windows calls them in German, French, Spanish, Portuguese, Italian, Polish, Dutch and Japanese
+                     r"|kopfhörer|ohrhörer|casque|écouteur|auricular|audífono|\bfones?\b|auscultador|cuffi[ae]|słuchawk|(?:hoofd|kop)telefoon|oordop|ヘッド(?:ホン|フォン|セット)|イヤ(?:ホン|フォン)", re.I)
 
 
 def clean(raw) -> dict:
@@ -36,6 +40,18 @@ class Windows:
 
     works = os.name == "nt"
     _over = 0  # the window that had the whole screen last time
+
+    def in_front(self) -> bool:
+        """Pulsar is the window you're looking at."""
+        return self._own_window() and bool(self._front_shows())
+
+    @staticmethod
+    def _front_shows() -> int:
+        import ctypes
+        u = ctypes.windll.user32
+        u.GetForegroundWindow.restype = ctypes.c_void_p
+        h = ctypes.c_void_p(u.GetForegroundWindow())
+        return u.IsWindowVisible(h) and not u.IsIconic(h)
 
     def _own_window(self) -> bool:
         import ctypes
@@ -196,6 +212,14 @@ class Watch:
     def _tell(self, msg: dict) -> None:
         self.app.player._broadcast(msg)
 
+    def _offer(self, msg: dict, title: str, text: str, do: str) -> None:
+        """The page says it with its buttons. While you're looking at something else, or Pulsar is only an icon by the clock, a
+        notification says it too, and clicking that does it."""
+        self._tell(msg)
+        desk = getattr(self.app, "desktop", None)
+        if desk and not self.gaming and not self.ask.in_front():
+            desk.offer(title, text, do)
+
     def _game(self, on: bool) -> None:
         if on != self.gaming:
             self.gaming = on
@@ -215,7 +239,7 @@ class Watch:
             elif (self._stopped_for == "lock" and not locked) or (self._stopped_for == "headphones" and self._head in outputs):
                 self._stopped_for = ""
                 if p.current:
-                    self._tell({"type": "back", "title": p.current.title})
+                    self._offer({"type": "back", "title": p.current.title}, "Welcome back", f"Click to keep playing {p.current.title}", "resume")
             return
         why = "lock" if locked else "headphones" if gone else ""
         if gone and why != "headphones":
@@ -285,7 +309,7 @@ class Watch:
         if on["copied"]:
             self._copy, text = await asyncio.to_thread(a.copied, self._copy)
             if m := LINK.fullmatch(text.strip()):
-                self._tell({"type": "copied", "url": m.group(0)})
+                self._offer({"type": "copied", "url": m.group(0)}, "You copied a song link", "Click to play or save it in Pulsar", "show")
         if on["paper"]:
             await self._paper()
 

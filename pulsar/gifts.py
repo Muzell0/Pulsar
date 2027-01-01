@@ -27,6 +27,7 @@ MAX_TAPE = 30           # songs
 MAX_KEPT = 60           # tapes, battles
 VOICE_SECONDS = 12
 SEND_DAYS, VOTE_DAYS = 3, 2
+TELL_EVERY = 30         # seconds for each person in the group: how soon a battle's numbers go out again (the relay counts notes)
 DAY = 86400
 THEMES = ["Best opening song", "Songs for driving at night", "Guilty pleasures", "Best cover version", "The saddest song you know", "One hit wonders", "Songs with a color in the title",
           "Best song from the year you were born", "Songs that sound like summer", "Best bassline", "Songs to start a party", "A song nobody here knows", "Best last song on an album",
@@ -37,6 +38,7 @@ class Gifts:
     def __init__(self, friends):
         self.f = friends
         self.voices: Path = friends.path.parent / "voices"
+        self._told: dict[str, float] = {}   # battle -> when its numbers last went to everyone
 
     # ---- parcels ----
     def _send(self, fid: str, what: dict) -> None:
@@ -243,6 +245,7 @@ class Gifts:
 
     def _announce(self, b: dict) -> None:
         """Tell everyone in the group how the battle stands."""
+        self._told[b["id"]] = time.time()
         g, me = self.f.circles.group(b["gid"]), self.f.keys.public.hex()
         for m in g["members"]:
             if m["id"] != me:
@@ -263,7 +266,9 @@ class Gifts:
         all_[d["id"]] = {"id": d["id"], "gid": g["id"], "theme": str(d["theme"])[:80], "state": d["state"], "at": float(d["at"]), "ends": float(d["ends"]), "songs": songs, "result": result,
                          "sent": int(d["sent"]), "votes": int(d["votes"]), "people": int(d["people"]), "now": float(d["now"]), "mine": old.get("mine"), "vote": old.get("vote")}
         self._put("battles", all_)
-        news = {"songs": f"{g['name']} has a battle: {d['theme']}. Send your song.", "votes": f"Time to vote: {d['theme']}", "done": f"{d['theme']}: {result[0]['who']} won" if result else f"{d['theme']} is over"}[d["state"]]
+        won = winners(result)
+        ending = f"{d['theme']}: {' and '.join(won)} tied" if len(won) > 1 else f"{d['theme']}: {won[0]} won" if won else f"{d['theme']} is over"
+        news = {"songs": f"{g['name']} has a battle: {d['theme']}. Send your song.", "votes": f"Time to vote: {d['theme']}", "done": ending}[d["state"]]
         self.f.tell({"type": "friends", "battle": g["id"], **({"gift": news, "href": f"#/battle/{g['id']}", "ok": "Show"} if old.get("state") != d["state"] else {})})
 
     def _battle(self, bid: str, state: str) -> dict:
@@ -316,13 +321,25 @@ class Gifts:
             self._moved(b)
 
     def _moved(self, b: dict) -> None:
-        """Somebody sent a song or a vote. When everyone has, it goes on by itself."""
-        b["sent"], b["votes"] = len(b["in"]), len(b["by"])
-        people = len(self.f.circles.group(b["gid"])["members"])
-        b["people"] = people
+        """Somebody sent a song or a vote. When everyone has, it goes on by itself. Until then everyone hears the new numbers."""
+        people = {m["id"] for m in self.f.circles.group(b["gid"])["members"]}
+        b["people"], b["sent"], b["votes"] = len(people), len(people & set(b["in"])), len(people & set(b["by"]))
+        b["fresh"] = True
         self._save_battle(b)
-        if b["state"] == "songs" and b["sent"] >= max(2, people) or b["state"] == "votes" and b["votes"] >= max(2, b["sent"]):
+        if self._everyone(b):
             return self.next(b["id"])
+        self._tell_numbers(b)
+
+    def _everyone(self, b: dict) -> bool:
+        """Whether everyone who's in the group now has sent a song, or voted."""
+        people = {m["id"] for m in self.f.circles.group(b["gid"])["members"]}
+        return len(b["in"]) > 1 and people <= set(b["in"]) if b["state"] == "songs" else people <= set(b["by"])
+
+    def _tell_numbers(self, b: dict) -> None:
+        if b.get("fresh") and time.time() - self._told.get(b["id"], 0) >= TELL_EVERY * b["people"]:
+            b["fresh"] = False
+            self._put("battles", {**self._get("battles"), b["id"]: b})
+            self._announce(b)
 
     def next(self, bid: str) -> None:
         """The host's PC: close the songs and start the vote, or count the votes."""
@@ -338,6 +355,7 @@ class Gifts:
         else:
             names, n = {m["id"]: m["name"] for m in self.f.circles.group(b["gid"])["members"]}, Counter(b["by"].values())
             b |= {"state": "done", "ends": now, "result": sorted(({"at": i, "who": names.get(w, "Someone who left"), "votes": n[i]} for i, w in enumerate(b["order"])), key=lambda r: -r["votes"])}
+        b["fresh"] = False
         self._save_battle(b)
         self._announce(b)
 
@@ -355,8 +373,10 @@ class Gifts:
         now = time.time()
         for b in [b for b in self._get("battles").values() if "in" in b]:
             try:
-                if b["state"] != "done" and now >= b["ends"]:
+                if b["state"] != "done" and (now >= b["ends"] or self._everyone(b)):  # everyone: whoever was missing left the group
                     self.next(b["id"])
+                elif b["state"] != "done":
+                    self._tell_numbers(b)
                 elif b["state"] == "done" and b.get("weekly") and now >= b["at"] + 7 * DAY:
                     self.end_battles(b["id"])
                     self.start_battle(b["gid"], weekly=True)
@@ -373,29 +393,48 @@ class Gifts:
         return m
 
     def _keep_voice(self, mid: str, ogg: bytes) -> None:
+        """Kept the way it came. It's turned into an MP3 when it's played, so one that can't be turned into one now isn't lost."""
         self.voices.mkdir(parents=True, exist_ok=True)
-        out = _ffmpeg(["-f", "ogg", "-i", "pipe:0", "-t", str(VOICE_SECONDS + 1), "-c:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "pipe:1"], ogg)  # what every phone can play
-        (self.voices / f"{mid}.mp3").write_bytes(out)
+        (self.voices / f"{mid}.ogg").write_bytes(ogg)
 
     def _voice_from(self, f: dict, d: dict) -> None:
         raw = base64.b64decode(d["d"], validate=True)
-        if HEX32.match(str(d["id"])) and raw[:4] == b"OggS" and not (self.voices / f"{d['id']}.mp3").exists():
+        if HEX32.match(str(d["id"])) and raw[:4] == b"OggS" and not any((self.voices / f"{d['id']}{x}").exists() for x in (".mp3", ".ogg")):
             self._keep_voice(d["id"], raw)
             self.f.tell({"type": "friends", "chat": f["id"]})
 
     def voice(self, mid: str) -> Path | None:
-        p = self.voices / f"{mid}.mp3"
-        return p if HEX32.match(mid) and p.is_file() else None
+        """As an MP3, which every phone can play. Until that works it's the way it came, which most can."""
+        if not HEX32.match(mid):
+            return None
+        mp3, ogg = self.voices / f"{mid}.mp3", self.voices / f"{mid}.ogg"
+        if not mp3.is_file() and ogg.is_file():
+            try:
+                out = _ffmpeg(["-f", "ogg", "-i", "pipe:0", "-t", str(VOICE_SECONDS + 1), "-c:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "pipe:1"], ogg.read_bytes())
+                tmp = mp3.with_suffix(".tmp")
+                tmp.write_bytes(out)
+                tmp.replace(mp3)
+                ogg.unlink(missing_ok=True)
+            except (ValueError, OSError, subprocess.TimeoutExpired):
+                return ogg if ogg.is_file() else mp3 if mp3.is_file() else None
+        return mp3 if mp3.is_file() else None
 
     # ---- for the Friends page ----
     def status(self) -> dict:
         tapes = self.tapes()
         return {"tapes": [{k: t.get(k) for k in ("id", "name", "who", "look", "at", "opened", "from")} | {"songs": sum(map(len, t["sides"]))} for t in tapes],
                 "swaps": [s for s in self._get("swaps").values() if not s["mine"] and s["stars"] is None],
+                "given": [s for s in self._get("swaps").values() if s["mine"] and s["stars"] is None],
                 "battles": {g["id"]: b[0]["state"] for g in self.f.circles.groups() if (b := self.battles(g["id"]))}}
 
     def forget_friend(self, fid: str) -> None:
         self._put("swaps", {k: v for k, v in self._get("swaps").items() if v["friend"] != fid})
+
+
+def winners(result: list[dict]) -> list[str]:
+    """Who won a battle: several when it's a tie, nobody when nobody voted."""
+    most = max((r["votes"] for r in result), default=0)
+    return [r["who"] for r in result if most and r["votes"] == most]
 
 
 def _ffmpeg(args: list[str], data: bytes) -> bytes:

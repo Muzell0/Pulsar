@@ -1,14 +1,15 @@
 // Pulsar from the couch: an Xbox, PlayStation or other controller (Settings > Browser button and Stream Deck says how).
 
 import { $, $$, toast } from "./ui.js";
+import { frames } from "./pace.js";
 
-let ctx, loop = 0, was = [], held = { key: "", since: 0, last: 0 }, told = false;
+let ctx, end = null, was = [], held = { key: "", since: 0, last: 0 }, told = false;
 export const init = (k) => {
   ctx = k;
   addEventListener("gamepadconnected", (e) => {
     if (!told) { told = true; toast(`${/dualsense|dualshock|054c|playstation/i.test(e.gamepad.id) ? "Cross" : "A"} picks, ${/dualsense|dualshock|054c|playstation/i.test(e.gamepad.id) ? "Circle" : "B"} goes back, the bumpers skip`); }
     document.documentElement.toggleAttribute("data-pad", true);
-    if (!loop) loop = requestAnimationFrame(look);
+    end ??= frames(look, 60, { away: 2, game: 1 });
   });
   addEventListener("gamepaddisconnected", () => { if (![...navigator.getGamepads()].some(Boolean)) document.documentElement.removeAttribute("data-pad"); });
   addEventListener("pointermove", (e) => { if (e.movementX || e.movementY) document.documentElement.removeAttribute("data-pad"); }, { passive: true });
@@ -85,8 +86,7 @@ const DO = { 0: () => pickIt(), 1: () => back(), 2: () => ctx.toggle(), 3: () =>
 
 function look(now) {
   const pads = [...navigator.getGamepads()].filter((p) => p?.connected);
-  if (!pads.length) { loop = 0; return; }
-  loop = requestAnimationFrame(look);
+  if (!pads.length) { end?.(); end = null; return; }
   if (!document.hasFocus()) return;  // a game has the controller now
   const p = pads.reduce((a, b) => (b.timestamp > a.timestamp ? b : a)), down = p.buttons.map((b) => b.pressed || b.value > 0.6);
   for (const [i, fn] of Object.entries(DO)) if (down[i] && !was[i]) fn();

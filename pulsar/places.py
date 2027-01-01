@@ -111,6 +111,7 @@ class Places:
 
     def all(self) -> list[dict]:
         """Every place with what you played there, most first."""
+        from .db import skipped
         out, now = [], self.now()
         with self.db().conn() as c:
             when = c.execute("SELECT at, place FROM play_places ORDER BY at").fetchall()
@@ -118,7 +119,7 @@ class Places:
             times, there = [h["played_at"] for h in heard], {}
             for w in when:
                 i = bisect_left(times, w["at"] - 2)
-                if i < len(times) and times[i] <= w["at"] + 2:
+                if i < len(times) and times[i] <= w["at"] + 2 and not skipped(heard[i]["track"], times[i], times[i + 1] if i + 1 < len(times) else None):
                     there.setdefault(w["place"], []).append(heard[i])
             for p in self._rows():
                 rows = there.get(p["id"], [])

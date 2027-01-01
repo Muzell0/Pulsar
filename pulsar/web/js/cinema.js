@@ -222,17 +222,17 @@ export function show(box, id, hear, { seek, calm = false, small = (u) => u } = {
     c.fill(p);
     style.frame?.(c, p, dt);
   };
-  frames(step, 60, { away: 30, game: 10 });
+  const end = frames(step, 60, { away: 30, game: 10 });
   return {
     /** lines: timed ones, or nothing for a song without them. */
     song(t, lines, covers = []) {
       const none = !lines?.length;
       Object.assign(c, { song: t, covers, i: -2, live: [], timed: !none });
-      c.lines = none ? (t ? [{ t: 0, text: t.title }, { t: 6, text: artists(t) }] : [{ t: 0, text: "Nothing playing" }]) : lines[0].t > 2.5 ? [{ t: 0, text: "" }, ...lines] : lines;
+      c.lines = none ? (t ? [{ t: 0, text: t.title }, { t: 6, text: artists(t) }] : [{ t: 0, text: "Play a song and its words show up here" }]) : lines[0].t > 2.5 ? [{ t: 0, text: "" }, ...lines] : lines;
       box.replaceChildren();
       box.classList.toggle("untimed", none);
       style.start(c);
     },
-    stop() { on = false; box.replaceChildren(); box.className = "cine"; },
+    stop() { on = false; end(); box.replaceChildren(); box.className = "cine"; },
   };
 }

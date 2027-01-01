@@ -399,7 +399,7 @@ class Day:
             w = r.json()
             return {"line": weather_line(w), "now": round(w["current"]["temperature_2m"])}
         except Exception as e:
-            log.info("No weather: %s", e)
+            log.info("No weather: %s", type(e).__name__)  # the message has your city's place on the map in it
             return None
 
     def news(self) -> list[dict]:

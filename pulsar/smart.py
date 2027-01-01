@@ -9,7 +9,7 @@ from datetime import datetime
 
 from .db import _fold, song_key
 from .models import Track
-from .shape import genre_of
+from .shape import genre_of, own_genres
 
 DAY = 86400
 # field: (what it's called, its choices [(op, words)], what you fill in). The page draws itself from this.
@@ -68,11 +68,12 @@ def check(d: dict) -> dict:
 
 
 def rows(db, past, songs) -> list[dict]:
-    """Every song you have or ever played in Pulsar, with everything the rules can ask."""
+    """Every song you have or ever played in Pulsar, also the ones in your music folders you never touched,
+    with everything the rules can ask."""
     out: dict[str, dict] = {}
 
-    def row(track: dict) -> dict:
-        k = song_key(track)
+    def row(track: dict, k: str = "") -> dict:
+        k = k or song_key(track)
         if k not in out:
             out[k] = {"track": track, "liked": None, "got": None, "lists": set(), "plays": 0, "first": None, "last": None, "stars": None, "tags": set(), "genres": set(), "saved": False}
         return out[k]
@@ -89,6 +90,9 @@ def rows(db, past, songs) -> list[dict]:
             x["got"] = min(x["liked"], x["got"] or x["liked"])
         for r in c.execute("SELECT track FROM history GROUP BY id"):
             row(json.loads(r["track"]))
+    for t in db.local_tracks(limit=-1):
+        same = out.get(song_key(t))  # files without tags may share a name, like "Track 01"
+        row(t.model_dump(), t.id if same and not t.artists and same["track"]["id"] != t.id else "")
     for p in past.plays():
         if x := out.get(p.key):
             x["plays"] += 1
@@ -96,8 +100,9 @@ def rows(db, past, songs) -> list[dict]:
             x["last"] = p.at
     marks, saved = songs.all(), db.downloaded_ids()
     known, fixes = past.get("artist_genres", {}), past.get("fixes", {})
+    own = own_genres(db)
     for x in out.values():
-        x["genres"] = {g.casefold() for g in genre_of(x["track"], known, fixes)}
+        x["genres"] = {g.casefold() for g in genre_of(x["track"], known, fixes, own)}
         m = marks.get(x["track"]["id"]) or {}
         x["stars"], x["tags"], x["saved"] = m.get("stars"), {t.casefold() for t in m.get("tags") or []}, x["track"]["id"] in saved
     return list(out.values())

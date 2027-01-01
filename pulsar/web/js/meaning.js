@@ -51,7 +51,7 @@ export function wire(main, t) {
     if (!lines[i].trim()) return;
     if (mode === "words") { const w = tapped(e, row); w ? learn(w, lines[i], t, at) : toast("Tap right on a word"); } else explain(t, lines, i);
   }, true);
-  main.addEventListener("click", (e) => { if (e.target.closest("[data-tap-done]")) { mode = ""; bar(); } });
+  box.parentElement.addEventListener("click", (e) => { if (e.target.closest("[data-tap-done]")) { mode = ""; bar(); } });
   bar();
   wire.bar = bar;
 }
@@ -103,12 +103,12 @@ export async function page(main, _, alive) {
   const draw = () => {
     const now = due(), w = now[0];
     main.innerHTML = `<div class="page words-page"><h1 class="page-title">Words to learn</h1><p class="lede">${words.length ? `${plural(words.length, "word")} from your songs. ${now.length ? `${now.length} to go over now.` : "All done for now."}` : "Tap words in the lyrics of a song in another language, and they turn into cards here."}</p>
-      ${w ? `<section class="flash" data-id="${w.id}"><small>${esc(named(w.lang))}</small><h2>${esc(w.word)}<button class="icon-btn" data-say="${w.id}" aria-label="Hear it"><svg><use href="#i-volume"/></svg></button></h2><p>${marked(w)}</p>
-          ${shown ? `<hr><b>${esc(w.meaning)}</b><p>${esc(w.line_meaning)}</p>${w.track ? `<button class="flash-song" data-hear="${w.id}">${coverHTML(w.track.cover)}<span>${esc(w.track.title)}<small>${esc(artists(w.track))}</small></span></button>` : ""}
+      ${w ? `<section class="flash" data-id="${esc(w.id)}"><small>${esc(named(w.lang))}</small><h2>${esc(w.word)}<button class="icon-btn" data-say="${esc(w.id)}" aria-label="Hear it"><svg><use href="#i-volume"/></svg></button></h2><p>${marked(w)}</p>
+          ${shown ? `<hr><b>${esc(w.meaning)}</b><p>${esc(w.line_meaning)}</p>${w.track ? `<button class="flash-song" data-hear="${esc(w.id)}">${coverHTML(w.track.cover)}<span>${esc(w.track.title)}<small>${esc(artists(w.track))}</small></span></button>` : ""}
             <div class="settings-row"><button class="ghost" data-knew="">Not yet</button><button class="pill" data-knew="1">Knew it</button></div>` : `<div class="settings-row"><button class="pill" data-show>Show me</button></div>`}</section>`
         : words.length ? `<p class="empty">The next one comes back ${again(Math.min(...words.map((x) => x.due)))}.</p>` : `<p class="empty">Open the lyrics of a song, tap ••• and pick <b>Learn the words</b>.</p>`}
-      ${words.length ? `<h2 class="shelf-title">All your words</h2><ul class="word-list">${words.map((x) => `<li><button class="icon-btn" data-say="${x.id}" aria-label="Hear ${esc(x.word)}"><svg><use href="#i-volume"/></svg></button><div><b>${esc(x.word)}</b><small>${esc(x.meaning)}</small></div>
-          <small>${esc(again(x.due))}</small><button class="icon-btn" data-drop="${x.id}" aria-label="Remove ${esc(x.word)}"><svg><use href="#i-x"/></svg></button></li>`).join("")}</ul>` : ""}</div>`;
+      ${words.length ? `<h2 class="shelf-title">All your words</h2><ul class="word-list">${words.map((x) => `<li><button class="icon-btn" data-say="${esc(x.id)}" aria-label="Hear ${esc(x.word)}"><svg><use href="#i-volume"/></svg></button><div><b>${esc(x.word)}</b><small>${esc(x.meaning)}</small></div>
+          <small>${esc(again(x.due))}</small><button class="icon-btn" data-drop="${esc(x.id)}" aria-label="Remove ${esc(x.word)}"><svg><use href="#i-x"/></svg></button></li>`).join("")}</ul>` : ""}</div>`;
   };
   main.onclick = async (e) => {
     const b = e.target.closest("button"), d = b?.dataset, by = (id) => words.find((x) => x.id === Number(id));

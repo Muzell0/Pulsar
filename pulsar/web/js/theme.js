@@ -123,7 +123,7 @@ export const OPTIONS = {
 // Switches: on or off, and which way they start.
 export const SWITCHES = [
   ["beat", "Covers move with the beat", "The cover and its glow in Now playing pulse with the music. Works when this device is the speaker.", false],
-  ["drift", "Moving covers", "The big cover drifts slowly, like a camera moving over it.", false],
+  ["drift", "Moving covers", "The big cover drifts slowly, like a camera moving over it. Songs with a music video show that instead, unless you turned Video off.", false],
   ["contrast", "Stronger contrast", "Brighter small text, visible edges on buttons and panels, and a thick outline on what the keyboard is on.", false],
   ["flood", "The whole app in the cover's colors", "Panels, buttons and the player take on the colors of the song that's playing, and change over smoothly with the next one.", false],
   ["banner", "What's playing, big on Home", "The song at the top of Home, with its cover in a ring that moves with the sound.", false],

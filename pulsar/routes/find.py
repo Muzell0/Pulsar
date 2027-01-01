@@ -43,7 +43,12 @@ def surprise(request: Request):
 def pick_surprise(st) -> tuple[list[dict], float | None]:
     now = time.time()
     last = {p.key: p.at for p in st.past.plays()}
-    left = [(t, last.get(k)) for k, (t, got) in _owned(st).items()
+    owned = _owned(st)
+    with st.db.conn() as c:
+        since = {r["id"]: r["mtime"] for r in c.execute("SELECT id, mtime FROM local_tracks")}
+    for t in st.db.local_tracks(limit=-1):  # your own files are yours without a like
+        owned.setdefault(song_key(t) if t.artists else t.id, (t.model_dump(), since.get(t.id, 0)))
+    left = [(t, last.get(k)) for k, (t, got) in owned.items()
             if (last[k] < now - YEAR if k in last else got < now - MONTH)]
     heard = [x for x in left if x[1]]  # one you once played beats one you never did
     random.shuffle(left)
@@ -65,7 +70,7 @@ async def unfinished(request: Request):
     for k, (t, _) in owned.items():
         if str(t.get("album_id") or "").startswith("MPRE"):
             mine.setdefault(t["album_id"], set()).add(k)
-    picks = sorted((a for a in mine if len(mine[a]) >= ENOUGH), key=lambda a: -len(mine[a]))[:MOST]
+    have = sorted((a for a in mine if len(mine[a]) >= ENOUGH), key=lambda a: -len(mine[a]))
     known = st.past.get("albums", {})
     gate = asyncio.Semaphore(3)
 
@@ -77,18 +82,22 @@ async def unfinished(request: Request):
                 return  # it's tried again next time
         known[aid] = {"name": a["name"], "artists": a["artists"], "cover": a["cover"], "keys": [song_key(t) for t in a["tracks"]]}
 
-    if missing := [a for a in picks if a not in known]:
+    def done(aid: str) -> bool:
+        keys = known[aid]["keys"]
+        return len(keys) <= ENOUGH or all(k in heard for k in keys)
+
+    for _ in range(3):  # the ones you finished make room for the next ones
+        picks = [a for a in have if a not in known or not done(a)][:MOST]
+        if not (missing := [a for a in picks if a not in known]):
+            break
         await asyncio.gather(*(ask(a) for a in missing))
-        st.past.put("albums", {a: known[a] for a in picks if a in known})
+        st.past.put("albums", {a: known[a] for a in have if a in known})
     out = []
     for aid in picks:
-        a = known.get(aid)
-        if not a:
-            continue
-        total, n = len(a["keys"]), sum(k in heard for k in a["keys"])
-        if total > ENOUGH and n < total:
+        if (a := known.get(aid)) and not done(aid):
+            n = sum(k in heard for k in a["keys"])
             out.append({"type": "album", "id": aid, "title": a["name"], "cover": a["cover"],
-                        "subtitle": f"{', '.join(a['artists'])}. {n} of {total} heard"})
+                        "subtitle": f"{', '.join(a['artists'])}. {n} of {len(a['keys'])} heard"})
     return {"albums": out}
 
 
@@ -168,7 +177,7 @@ async def _mb(call):
 @router.get("/labels")
 async def labels(request: Request, check: bool = False):
     lab = _st(request).labels
-    await lab.check(force=check)
+    await _st(request).releases.check_labels(force=check)
     return {"labels": [{"id": x["id"], "name": x["name"], "count": len(x["releases"])} for x in lab.all()], "releases": lab.newest()}
 
 
@@ -186,13 +195,17 @@ async def label_of(body: AlbumIn, request: Request):
 
 @router.put("/labels")
 async def label_follow(body: LabelIn, request: Request):
-    x = await _st(request).labels.follow(body.id, body.name)
+    st = _st(request)
+    x = await st.labels.follow(body.id, body.name)
+    await st.releases.check_labels()  # notes what it had out already, so only what comes next is news
     return {"following": True, "count": len(x["releases"])}
 
 
 @router.delete("/labels/{lid}")
 def label_unfollow(lid: str, request: Request):
-    _st(request).labels.unfollow(lid)
+    st = _st(request)
+    st.labels.unfollow(lid)
+    st.db.unfollow_artist(f"label:{lid}")  # its releases leave What's new
     return {"following": False}
 
 

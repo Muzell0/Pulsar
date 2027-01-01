@@ -1,9 +1,13 @@
 """Headings, playlists inside playlists, corrected details, genres, and where a song goes."""
 import json
 import shutil
+import subprocess
+
+import pytest
 
 from pulsar import shape
 from pulsar.db import song_key
+from pulsar.sources import local
 from tests.conftest import yt_track
 
 
@@ -78,6 +82,41 @@ def test_details_in_your_own_file(music_dir, tmp_path):
     shape.write_file(str(f), {"title": "Right", "artists": ["A", "B"], "year": 1999, "genre": "Rock"})
     got = File(f, easy=True)
     assert got["title"] == ["Right"] and got["date"] == ["1999"] and got["artist"][0].startswith("A") and got["album"] == ["Dawn"]
+
+
+@pytest.mark.parametrize("ext", ["mp3", "flac", "m4a"])
+def test_a_cover_goes_into_your_own_file(music_dir, tmp_path, ext):
+    f = tmp_path / f"x.{ext}"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(music_dir / "Artist A" / "one.mp3"), str(f)], check=True)
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+    assert shape.write_file(str(f), {"title": "Right"}, png) == ["title", "cover"]
+    assert local.find_cover(f) == (png, "image/png")
+    assert shape.write_file(str(f), {"album": "LP"}, b"junk") == ["album"] and local.find_cover(f)[0] == png
+
+
+def test_fixing_says_what_went_into_the_file(client):
+    st = client.app.state
+    t = next(t for t in st.db.local_tracks() if t.title == "First Light")
+    cover = client.post("/api/fix-cover", files={"file": ("a.png", b"\x89PNG\r\n\x1a\n" + b"0" * 40)}).json()["cover"]
+    body = {"track": t.model_dump(), "title": "Lighter", "artists": ["Artist A"], "album": "Dawn", "genre": "Jazz", "cover": cover, "file": True}
+    r = client.put("/api/fix", json=body).json()
+    assert r["wrote"] == ["title", "artist", "album", "genre", "cover"] and not r["cover_left_out"]
+    assert st.db.local_track(t.id).title == "Lighter" and st.db.local_track(t.id).cover
+
+
+def test_the_genre_in_your_own_files_counts(client, music_dir):
+    st = client.app.state
+    shape.write_file(str(music_dir / "Artist A" / "one.mp3"), {"genre": "Hip-Hop/Rap; Polka"})
+    client.post("/api/library/rescan")
+    assert {g["name"]: g["songs"] for g in client.get("/api/genres-mine").json()["genres"]} == {"Hip-Hop": 1, "Polka": 1}
+    st.past.put("artist_genres", {"artist a": ["Jazz"]})
+    st.db.like(yt_track("a", "First Light", "Artist A"))  # another copy of the same song
+    look = lambda g: [t["title"] for t in client.post("/api/smart/look", json={"name": "x", "rules": {"rules": [["genre", "is", g]]}}).json()["tracks"]]  # noqa: E731
+    assert look("Hip-Hop") == ["First Light"] and look("Jazz") == []
+    with st.db.conn() as c:  # a library from before genres were read
+        c.execute("UPDATE local_tracks SET genre = NULL")
+    client.post("/api/library/rescan")
+    assert look("Hip-Hop") == ["First Light"]
 
 
 def test_genres():

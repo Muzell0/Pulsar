@@ -12,18 +12,19 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, checkpc, outgoing
 from .config import Settings, load_settings
 from .db import Database
 from .player import Player, crossfade_pref, load_prefs, normalize_pref, rescale_volumes, save_prefs, speed_pref, volume_pref
 from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
+from .pulse import Pulse
 from .cache import Downloads
+from .covers import Covers
 from .calls import Calls
 from .countdown import Countdown
 from .day import Day
-from .labels import Labels
 from .musicbrainz import MusicBrainz
 from .backup import Backups
 from .safe import Copies
@@ -41,9 +42,11 @@ from .hey import Hey
 from .cards import Cards
 from .running import Run
 from .keys import Keys
+from .leftoff import LeftOff
 from .onair import OnAir
 from .helpers import Helpers
 from .gigs import Gigs
+from .guard import Guard
 from .brain import Brain
 from .claude import Claude
 from .dj import DJ
@@ -55,13 +58,13 @@ from .spelling import Spelling
 from .watch import Watch
 from .words import Words
 from .past import Past
-from . import pc
+from . import lore, pc, webfetch
 from .places import Places
 from .scrobble import Scrobbler
 from .disc import Rip
 from .scout import Coming
 from .shape import Fixes, Sections
-from .shell import Shell
+from .shell import Shell, policy
 from .shop import Shop
 from .setlists import Ready, Setlists
 from .smart import Smart
@@ -92,7 +95,33 @@ class WebFiles(StaticFiles):
     def file_response(self, *args, **kwargs):
         res = super().file_response(*args, **kwargs)
         res.headers["Cache-Control"] = "no-cache"
+        if str(args[0] if args else kwargs["full_path"]).endswith(".html"):
+            res.headers["Content-Security-Policy"] = policy(Path(args[0] if args else kwargs["full_path"]).read_text("utf-8"))
         return res
+
+
+async def _keep(name: str, work, trace, wait: float = 60) -> None:
+    """One of the jobs that run as long as Pulsar does. When it breaks, that's written down and it starts again: after a
+    minute, and after an hour if it breaks again."""
+    while True:
+        try:
+            return await work()
+        except Exception as e:
+            trace.caught(f"{name} stopped", e)
+            log.warning("%s stopped: %r", name, e)
+        await asyncio.sleep(wait)
+        wait = 60 * 60
+
+
+async def _close(steps: dict, trace, most: float = 4) -> None:
+    """Everything that has to be put back when Pulsar closes, side by side: a light that doesn't answer can't keep the
+    wallpaper from coming back, or keep Pulsar open."""
+    async def one(name, step):
+        try:
+            await asyncio.wait_for(step(), most)
+        except Exception as e:
+            trace.caught(f"Closing: {name}", e)
+    await asyncio.gather(*(one(*s) for s in steps.items()))
 
 
 def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, scan_on_start: bool = True) -> FastAPI:
@@ -100,7 +129,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     trace = tracing.Trace(settings.data_dir / "debug", __version__)
     trace.detail = bool(load_prefs(settings.data_dir).get("trace_detail"))
     tracing.tap(trace)
-    tracing.watch_calls()
+    outgoing.watch()
+    pulse = Pulse(trace, tracing.memory_mb)
     trace.step("Pulsar's own code")
     db = Database(settings.db_path)
     trace.step("Your library")
@@ -127,10 +157,13 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             app.state.scrobble.started(t)
             app.state.plugins.song_started(t)
             app.state.friends.playing(t)
-            if n := app.state.past.reached(t):
-                player._broadcast({"type": "milestone", "plays": n, "title": t.title})
         if loudness_box:
             loudness_box[0].request(t.id)
+
+    def counted(t):
+        """It played long enough to be a play and not a skip: now it can reach a milestone."""
+        if n := app.state.past.reached(t):
+            player._broadcast({"type": "milestone", "plays": n, "title": t.title})
 
     player.on_track_start = track_started
     rescale_volumes(settings.data_dir)
@@ -209,6 +242,11 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.on_smart = smart_shuffle
     player.is_liked = lambda t: app.state.db.is_liked(t)
 
+    def health_changed():
+        now = app.state.health.light()
+        trace.note("health", now["title"], {"red": "error", "amber": "warn"}.get(now["light"], "info"), fix=now["text"])
+        player._broadcast({"type": "health", "health": now})
+
     def warm_hint(t):
         """The pointer is resting on a song: get it ready in case it gets clicked.
         Kept small so sweeping across a list doesn't start a pile of downloads."""
@@ -225,42 +263,50 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.loop = asyncio.get_running_loop()
-        app.state.http = httpx.AsyncClient(
-            follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
-        )
+        app.state.http = webfetch.careful(httpx.AsyncClient(
+            follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0), mounts={"all://127.0.0.1": None}  # never through a proxy
+        ))
+        trace.ask = lambda: app.state.loop.call_soon_threadsafe(player._broadcast, {"type": "steps"})
         app.state.plugins.start()
         trace.step("Plugins")
-        background = []
+        background = [asyncio.create_task(app.state.left_off.start())]
         if scan_on_start:
             trace.step("Ready")
             trace.opened()
+            outgoing.CALLS.keep(trace.folder)
             background.append(asyncio.create_task(trace.heartbeat()))
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
-            background.append(asyncio.create_task(app.state.updater.background()))
-            background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready)]
+            jobs = [("Updates", lambda: app.state.updater.background(ahead=lambda: settings.auto_update))]
+            jobs += [("Speed over time", pulse.background), ("What leaves this PC", outgoing.CALLS.background), ("The daily check-up", lambda: checkpc.background(app.state))]
+            jobs += [(type(x).__name__, x.background) for x in (app.state.syncer, app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts, app.state.completionist)]
+            background += [asyncio.create_task(_keep(name, work, trace)) for name, work in jobs]
             if settings.shared:
                 asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
-        await app.state.speakers.close()
-        app.state.people.stop()
-        app.state.focus.stop(tell=False)
-        app.state.countdown.cancel(tell=False)
-        await asyncio.to_thread(app.state.watch.put_back)
-        app.state.discord.set(False, "")
         for task in background:
             task.cancel()
-        await app.state.lights.put_back()
+
+        async def now():
+            app.state.left_off.flush()
+            app.state.people.stop()
+            app.state.focus.stop(tell=False)
+            app.state.countdown.cancel(tell=False)
+            app.state.discord.set(False, "")
+        await _close({"where you were": now}, trace)
+        await _close({"speakers": app.state.speakers.close, "wallpaper": lambda: asyncio.to_thread(app.state.watch.put_back), "lights": app.state.lights.put_back, "keyboard": app.state.keys.stop}, trace)
         await app.state.http.aclose()
+        trace.ask = None
         if scan_on_start:
+            await asyncio.to_thread(outgoing.CALLS.save)
+            await asyncio.to_thread(pulse.save)
             await asyncio.to_thread(trace.closed)
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
     app.state.settings = settings
-    app.state.trace = trace
+    app.state.trace, app.state.pulse = trace, pulse
     app.state.warm_hint = warm_hint
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
@@ -269,15 +315,17 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
     app.state.rest, app.state.capsules = Rest(app.state.past), Capsules(app.state.past)
     app.state.facts = Facts(app.state.past, app.state.musicbrainz)
+    app.state.completionist = lore.Completionist(app.state)
     player.resting = lambda t: app.state.rest.has(t)
     app.state.calls = Calls(player._broadcast)
     app.state.watch = Watch(app.state)
     app.state.countdown = Countdown(player)
     app.state.party = Party(player, player._broadcast)
     app.state.calls.set(pc.load(settings.data_dir).get("calls"))
-    app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
+    app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http, on_play=counted)
     app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
     app.state.places = Places(lambda: app.state.db, app.state.past)
+    app.state.covers = Covers(settings.data_dir / "covers-small")
     app.state.gigs = Gigs(lambda: app.state.db, settings.data_dir / "gigs")
     app.state.spelling = Spelling(settings.data_dir)
     app.state.smart = Smart(lambda: app.state.db, app.state.past, app.state.songs)
@@ -302,17 +350,20 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
     app.state.headphones = Headphones(settings.data_dir, lambda: app.state.http)
-    app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads
     app.state.updater = Updater(keep=settings.data_dir / "versions")
     app.state.day, app.state.ready = Day(app.state), Ready(app.state)
     app.state.focus = Focus(player, lambda: app.state.db, yt)
-    app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()})
+    app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()},
+                                lambda: app.state.people.profiles.saved(), lambda saved, ids: app.state.people.adopt(saved, ids))
     app.state.copies = Copies(settings.data_dir)
     app.state.backups.on_made = app.state.copies.send
-    app.state.health = Health(on_change=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.backups.catch_up = lambda: app.state.copies.catch_up(app.state.backups.all(), app.state.backups.folder)
+    app.state.health = Health(on_change=health_changed)
+    app.state.health.backup = lambda: app.state.backups.error
+    app.state.backups.on_trouble = lambda: app.state.loop.call_soon_threadsafe(app.state.health.on_change)
     app.state.helpers = Helpers(settings.data_dir, on_ready=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
     app.state.health.waiting = lambda: app.state.helpers.waiting
     app.state.health.fallback = lambda: bool(getattr(yt, "download_mode", False))
@@ -329,6 +380,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.coming = Coming(app.state)
     app.state.fixes, app.state.sections = Fixes(app.state.past, player), Sections(app.state.past)
     app.state.people = People(app.state, Profiles(settings.data_dir), db, prefs, lambda changes: save_prefs(settings.data_dir, changes))
+    app.state.left_off = LeftOff(player, app.state.people.profiles.folder(app.state.people.now.id), lambda: app.state.games._kept)
     app.state.onair = OnAir(app.state)
     player.blocked = lambda t: app.state.people.blocked(t) or app.state.onair.why(t)
     app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, app.state.db, settings)
@@ -365,6 +417,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         return res
 
     app.add_middleware(tracing.Watch, trace=trace)
+    app.add_middleware(Guard, token=lambda: settings.token, allowed=settings.allowed_hosts, links=lambda: (app.state.secure.url,),
+                       tell=lambda who: trace.note("guard", f"A website tried to talk to Pulsar: {who}, refused", "warn"))
     app.add_middleware(FrontDoor)  # last added, so it's the first one a visit meets
 
     @app.get("/tv")
@@ -430,7 +484,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
     def front(request: Request):
         stamp, html = shell.page()
-        headers = {"Cache-Control": "no-cache", "ETag": f'"{stamp}"'}
+        headers = {"Cache-Control": "no-cache", "ETag": f'"{stamp}"', "Content-Security-Policy": policy(html)}
         if request.headers.get("if-none-match", "").removeprefix("W/") == headers["ETag"]:
             return Response(status_code=304, headers=headers)
         return HTMLResponse(html, headers=headers)

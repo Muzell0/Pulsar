@@ -29,9 +29,9 @@ export async function react(f, emoji) {
 export const groupPic = (g) => `<span class="avatar group" aria-hidden="true">${g.members.filter((m) => !m.me).slice(0, 2).map((m) => people.avatar(m.name, { id: m.id })).join("") || `<svg><use href="#i-people"/></svg>`}</span>`;
 export const names = (g) => g.members.map((m) => m.name).join(", ");
 
-export function pickPeople({ title, ok, name = null, from = list() }) {
+export function pickPeople({ title, ok, text = "", name = null, from = list() }) {
   const d = openDialog("people-dialog", "people-dialog");
-  d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>
+  d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p class="page-sub">${esc(text)}</p>` : ""}
     ${name === null ? "" : `<label>Name<input name="name" maxlength="40" required autocomplete="off" placeholder="Gym crew" value="${esc(name)}"></label>`}
     <div class="pick-list">${from.map((f) => `<label class="friend-row">${people.avatar(f.name, { id: f.id })}<span><b>${esc(f.name)}</b></span><input type="checkbox" value="${esc(f.id)}"></label>`).join("")}</div>
     <div class="dialog-actions"><button type="button" class="ghost" data-close>Cancel</button><button class="pill" value="ok">${esc(ok)}</button></div></form>`;
@@ -125,8 +125,8 @@ export async function onTaste(id) {
 // ---------- the five songs that sum you up ----------
 let fives = {};
 export function fivesHTML(d, friends) {
-  fives = { me: d.five ?? [], ...Object.fromEntries(friends.map((f) => [f.id, (f.five ?? []).filter((t) => t.id)])) };
-  const row = (id, name, songs) => `<li><button data-five="${esc(id)}"${songs.length ? "" : " disabled"}><span class="five-covers">${songs.map((t) => coverHTML(t.cover)).join("")}</span><b>${esc(name)}</b><small>${esc(songs.map((t) => t.title).join(", ") || "Not picked yet")}</small></button></li>`;
+  fives = { me: (d.five ?? []).filter((t) => t.id), ...Object.fromEntries(friends.map((f) => [f.id, (f.five ?? []).filter((t) => t.id)])) };
+  const row = (id, name, songs) => `<li><button data-five="${esc(id)}"${fives[id]?.length ? "" : " disabled"}><span class="five-covers">${songs.map((t) => coverHTML(t.cover)).join("")}</span><b>${esc(name)}</b><small>${esc(songs.map((t) => t.title).join(", ") || "Not picked yet")}</small></button></li>`;
   return `<section><div class="shelf-head"><h2 class="shelf-title">Top five</h2><button class="ghost small" id="pick-five">${d.five?.length ? "Change yours" : "Pick yours"}</button></div>
     <p class="page-sub">The songs that sum each of you up.</p><ul class="fives">${row("me", "You", d.five ?? [])}${friends.filter((f) => f.five?.length).map((f) => row(f.id, f.name, f.five)).join("")}</ul></section>`;
 }

@@ -6,6 +6,7 @@ import * as store from "./store.js";
 import * as wave from "./wave.js";
 import { $, $$, art, artists, attempt, clock, coverHTML, esc, openDialog, toast } from "./ui.js";
 import { confetti } from "./motion.js";
+import { gaming, inFront } from "./pace.js";
 
 let ctx;
 export const init = (k) => { ctx = k; watchIdle(); api("/api/countdown").then((r) => onCountdown({ countdown: r.countdown })).catch(() => {}); };
@@ -145,6 +146,7 @@ function watchIdle() {
   for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, () => { last = Date.now(); }, { passive: true, capture: true });
   setInterval(() => {
     const m = idleMinutes();
+    if (!inFront() || gaming()) { last = Date.now(); return; }  // you're busy in another window, not gone
     if (!m || over || document.hidden || document.fullscreenElement || document.querySelector("dialog[open], .car:not([hidden])") || Date.now() - last < m * 60000) return;
     last = Date.now();
     wall();
@@ -203,6 +205,7 @@ export function onCountdown(msg) {
   clearInterval(counting);
   if (msg.now) { $(".count")?.remove(); return confetti(140); }
   const c = msg.countdown;
+  if (msg.missed) toast("The countdown's moment passed while this PC was asleep", { seen: true });
   if (!c) return $(".count")?.remove();
   const off = Date.now() / 1000 - c.now;  // this device's clock can be a little off from the PC's
   counting = setInterval(() => {

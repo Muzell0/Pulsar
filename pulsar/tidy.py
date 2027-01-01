@@ -55,6 +55,9 @@ def swap(db, pairs: list[tuple[set[str], Track]], once: bool = False):
     news = {t.id for _, t in pairs}
     saved: dict[str, list] = {"matches": [], "likes": [], "extras": [], "tags": []}
     places = 0
+
+    def put(c, row: dict) -> None:
+        c.execute(f"INSERT OR REPLACE INTO song_extras ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
     with db.conn() as c:
         marks, look = ",".join("?" * len(new_of)), [*new_of, *(news if once else ())]
         synced = {r["id"] for r in c.execute("SELECT id FROM playlists WHERE origin = 'spotify-sync'")}
@@ -80,11 +83,20 @@ def swap(db, pairs: list[tuple[set[str], Track]], once: bool = False):
         for r in c.execute(f"SELECT spotify_key, track_id FROM spotify_likes WHERE track_id IN ({marks})", list(new_of)).fetchall():
             saved["likes"].append((r["track_id"], r["spotify_key"]))
             c.execute("UPDATE spotify_likes SET track_id = ? WHERE spotify_key = ?", (new_of[r["track_id"]].id, r["spotify_key"]))
-        for r in c.execute(f"SELECT * FROM song_extras WHERE track_id IN ({marks})", list(new_of)).fetchall():
-            t = new_of[r["track_id"]]
-            if not c.execute("SELECT 1 FROM song_extras WHERE track_id = ?", (t.id,)).fetchone():
-                saved["extras"].append((r["track_id"], r["track"], r["start_at"], r["end_at"], t.id))
-                c.execute("UPDATE song_extras SET track_id = ?, track = ?, start_at = NULL, end_at = NULL WHERE track_id = ?", (t.id, t.model_dump_json(), r["track_id"]))
+        mine = lambda i: (lambda r: dict(r) if r else None)(c.execute("SELECT * FROM song_extras WHERE track_id = ?", (i,)).fetchone())  # noqa: E731
+        for old, new in new_of.items():
+            if not (r := mine(old)):
+                continue
+            has = mine(new.id)
+            saved["extras"] += [(old, r, None), (new.id, has, None)]
+            e = {**has} if has else {**r, "track_id": new.id, "track": new.model_dump_json(), "start_at": None, "end_at": None, "note": None, "noted_at": None}
+            notes = [n for x in (has, r) if x and (n := x["note"])]  # where it starts and ends is about that copy: it doesn't come along
+            e |= {"stars": e["stars"] or r["stars"], "note": "\n\n".join(dict.fromkeys(notes)) or None,
+                  "noted_at": min((x["noted_at"] for x in (has, r) if x and x["noted_at"]), default=None)}
+            c.execute("DELETE FROM song_extras WHERE track_id IN (?, ?)", (old, new.id))
+            if e["stars"] or e["note"] or e["start_at"] or e["end_at"]:
+                put(c, e)
+            saved["extras"][-1] = (new.id, has, mine(new.id))
         for r in c.execute(f"SELECT tag, track_id, track, added_at FROM song_tags WHERE track_id IN ({marks})", list(new_of)).fetchall():
             t = new_of[r["track_id"]]
             fresh = c.execute("INSERT OR IGNORE INTO song_tags (tag, track_id, track, added_at) VALUES (?, ?, ?, ?)", (r["tag"], t.id, t.model_dump_json(), r["added_at"])).rowcount
@@ -111,7 +123,12 @@ def swap(db, pairs: list[tuple[set[str], Track]], once: bool = False):
                     c.execute("UPDATE playlists SET updated_at = ? WHERE id = ?", (time.time(), pid))
             c.executemany("UPDATE spotify_matches SET track = ? WHERE spotify_key = ?", saved["matches"])
             c.executemany("UPDATE spotify_likes SET track_id = ? WHERE spotify_key = ?", saved["likes"])
-            c.executemany("UPDATE song_extras SET track_id = ?, track = ?, start_at = ?, end_at = ? WHERE track_id = ?", saved["extras"])
+            for i, was, left in reversed(saved["extras"]):
+                now = c.execute("SELECT * FROM song_extras WHERE track_id = ?", (i,)).fetchone()
+                if (dict(now) if now else None) == left:  # you wrote something else since: that stays
+                    c.execute("DELETE FROM song_extras WHERE track_id = ?", (i,))
+                    if was:
+                        put(c, was)
             for row, new in saved["tags"]:
                 c.execute("INSERT OR IGNORE INTO song_tags (tag, track_id, track, added_at) VALUES (?, ?, ?, ?)", row)
                 if new:

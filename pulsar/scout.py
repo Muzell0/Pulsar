@@ -48,13 +48,18 @@ def lineup(text: str) -> list[dict]:
 
 
 def who_you_know(st) -> dict[str, dict]:
-    """{artist: {"plays", "songs": [your songs by them, most played first]}}"""
-    plays, out = Counter(p.key for p in st.past.plays()), {}
+    """{artist: {"plays" in any app, "songs": [your songs by them, most played first]}}"""
+    rows, known = st.past.plays(), set()
+    plays, out = Counter(p.key for p in rows), {}
     for t in st.past.songs().values():
+        known.add(song_key(t))
         for a in t.get("artists") or []:
             x = out.setdefault(_fold(a), {"plays": 0, "songs": []})
             x["plays"] += plays[song_key(t)]
             x["songs"].append(t)
+    for p in rows:
+        if p.key not in known and p.artist:  # played somewhere, never in your library
+            out.setdefault(_fold(p.artist), {"plays": 0, "songs": []})["plays"] += 1
     for x in out.values():
         x["songs"].sort(key=lambda t: -plays[song_key(t)])
     return out
@@ -163,7 +168,7 @@ class Coming:
     def list(self) -> dict:
         d, today = self.st.past.get("coming", {}), self.clock().date().isoformat()
         play = self.st.past.get("coming_play", {})
-        return {"albums": [{**a, "play": a["id"] in play} for a in d.get("albums", []) if a["date"] >= today], "looked": d.get("at"), "looking": self.looking}
+        return {"albums": [{**a, "play": a["id"] in play} for a in d.get("albums", []) if a["date"] >= today], "looked": d.get("at"), "looking": self.looking, "failed": bool(d.get("failed"))}
 
     async def look(self, force: bool = False) -> None:
         d = self.st.past.get("coming", {})
@@ -183,7 +188,7 @@ class Coming:
             self.st.past.put("coming", {"at": time.time(), "albums": sorted(found.values(), key=lambda a: a["date"])})
         except MusicBrainzError as e:
             log.info("Coming soon: %s", e)
-            self.st.past.put("coming", {**d, "at": time.time() - LOOK_EVERY + 3600})  # again in an hour
+            self.st.past.put("coming", {**d, "at": time.time() - LOOK_EVERY + 3600, "failed": True})  # again in an hour
         finally:
             self.looking = False
 

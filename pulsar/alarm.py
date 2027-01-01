@@ -61,14 +61,38 @@ def clean(raw: dict | None) -> dict:
     return out
 
 
+def on_day(alarm: dict, day: dt.datetime) -> dt.datetime:
+    """The alarm's moment on a day. A time the clocks skip (2:30 in the night summer time starts) is the one an hour later."""
+    h, m = (int(x) for x in alarm["time"].split(":"))
+    return dt.datetime.fromtimestamp(day.replace(hour=h, minute=m, second=0, microsecond=0, fold=0).timestamp())
+
+
+def since(a: dt.datetime, b: dt.datetime) -> float:
+    """Seconds from a to b as they really passed, also when the clocks changed in between."""
+    return b.timestamp() - a.timestamp()
+
+
+def later(now: dt.datetime, minutes: float) -> dt.datetime:
+    return dt.datetime.fromtimestamp(now.timestamp() + minutes * 60)
+
+
+def missed(alarm: dict, before: dt.datetime, now: dt.datetime) -> dt.datetime | None:
+    """The last alarm that should have gone off since the clock was looked at before, but is too late to ring now: the PC slept."""
+    if not alarm.get("on"):
+        return None
+    for back in range(8):
+        at = on_day(alarm, now - dt.timedelta(days=back))
+        if at.weekday() in alarm.get("days", []) and since(at, now) >= GRACE:
+            return at if since(before, at) > 0 and alarm.get("last_fired") != at.date().isoformat() else None
+    return None
+
+
 def due(alarm: dict, now: dt.datetime) -> bool:
     """Should the alarm go off now? Once per day, on its days (Monday = 0), from its time
     until GRACE later."""
     if not alarm.get("on") or now.weekday() not in alarm.get("days", []):
         return False
-    h, m = (int(x) for x in alarm["time"].split(":"))
-    at = now.replace(hour=h, minute=m, second=0, microsecond=0)
-    if not (at <= now < at + dt.timedelta(seconds=GRACE)):
+    if not 0 <= since(on_day(alarm, now), now) < GRACE:
         return False
     return alarm.get("last_fired") != now.date().isoformat()
 
@@ -77,10 +101,9 @@ def next_time(alarm: dict, now: dt.datetime) -> dt.datetime | None:
     """When it goes off next (for Settings), or None when it's off or has no days."""
     if not alarm.get("on") or not alarm.get("days"):
         return None
-    h, m = (int(x) for x in alarm["time"].split(":"))
     for ahead in range(8):
         day = now + dt.timedelta(days=ahead)
-        at = day.replace(hour=h, minute=m, second=0, microsecond=0)
+        at = on_day(alarm, day)
         if day.weekday() in alarm["days"] and at > now and not (ahead == 0 and alarm.get("last_fired") == now.date().isoformat()):
             return at
     return None
@@ -96,6 +119,9 @@ class Alarm:
         self._rise: asyncio.Task | None = None
         self.ringing: dt.datetime | None = None        # since when
         self.again_at: dt.datetime | None = None       # snoozed until
+        self.missed: dt.datetime | None = None         # the one that couldn't go off because the PC slept
+        self._looked: dt.datetime | None = None        # when the clock was looked at last
+        self.notify = lambda title, text: None         # people.py: a notification when the window is out of sight
         self.morning = None                            # day.py: async (songs) -> (songs with something said between them, source)
         self.lights = lambda: None                     # people.py: the lights in this home
 
@@ -121,7 +147,15 @@ class Alarm:
         nxt = next_time(self.settings, self.clock())
         return {**{k: v for k, v in self.settings.items() if k != "last_fired"},
                 "next": nxt.isoformat(timespec="minutes") if nxt else None, "ringing": bool(self.ringing),
-                "again_at": self.again_at.isoformat(timespec="minutes") if self.again_at else None}
+                "again_at": self.again_at.isoformat(timespec="minutes") if self.again_at else None,
+                "missed": self.missed.isoformat(timespec="minutes") if self.missed else None}
+
+    def _overslept(self, at: dt.datetime) -> None:
+        """Too late to wake anyone: say so instead of starting music hours after."""
+        self.missed, self.again_at = at, None
+        log.info("The alarm of %s didn't go off: this PC was asleep", at)
+        self.player._broadcast({"type": "alarm", "ringing": False, "again_at": None, "missed": at.isoformat(timespec="minutes")})
+        self.notify("Your alarm didn't go off", "This PC was asleep at that time. Keep it awake for the next one.")
 
     def _tell(self) -> None:
         self.player._broadcast({"type": "alarm", "ringing": bool(self.ringing), "snooze": self.settings["snooze_minutes"],
@@ -132,7 +166,7 @@ class Alarm:
             return False
         self._hush()
         self.player.pause()
-        self.ringing, self.again_at = None, self.clock() + dt.timedelta(minutes=self.settings["snooze_minutes"])
+        self.ringing, self.again_at = None, later(self.clock(), self.settings["snooze_minutes"])
         self._tell()
         return True
 
@@ -164,7 +198,7 @@ class Alarm:
         if not test:
             self.settings["last_fired"] = self.clock().date().isoformat()
             self.save({})
-        self.again_at = None
+        self.again_at = self.missed = None
         tracks = self.tracks()
         if not tracks:
             log.info("Alarm: nothing to play")
@@ -207,11 +241,23 @@ class Alarm:
         if not lights or not self.settings["light"]:
             return
         nxt = next_time(self.settings, now)
-        left = (nxt - now).total_seconds() / 60 if nxt else None
+        left = since(now, nxt) / 60 if nxt else None
         if left is not None and left <= DAWN:
             await lights.sunrise(1 - left / DAWN)
         elif self.ringing:
             await lights.sunrise(1)
+
+    async def look(self) -> None:
+        now = self.clock()
+        before, self._looked = self._looked, now
+        if due(self.settings, now):
+            await self.fire()
+        elif self.again_at and since(self.again_at, now) >= 0:
+            await self.fire(test=True) if since(self.again_at, now) < GRACE else self._overslept(self.again_at)
+        elif before and (at := missed(self.settings, before, now)):
+            self._overslept(at)
+        elif self.ringing and since(self.ringing, now) > 30 * 60:
+            self.done()  # nobody's asking anymore
 
     async def background(self) -> None:
         while True:
@@ -220,12 +266,7 @@ class Alarm:
                     await self.dawn()
                 except Exception as e:
                     log.info("The wake-up light: %s", e)
-                if due(self.settings, self.clock()):
-                    await self.fire()
-                elif self.again_at and self.clock() >= self.again_at:
-                    await self.fire(test=True)
-                elif self.ringing and self.clock() - self.ringing > dt.timedelta(minutes=30):
-                    self.done()  # nobody's asking anymore
+                await self.look()
             except Exception as e:
                 log.warning("Alarm check failed: %s", e)
             await asyncio.sleep(TICK)

@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from pathlib import Path
 
 import mutagen
@@ -15,7 +16,10 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
+from ..books import _natural
 from ..db import Database
+from ..models import Track
+from ..relink import relink
 
 log = logging.getLogger("pulsar.local")
 
@@ -74,7 +78,8 @@ def scan(db: Database, music_dirs: list[Path]) -> dict:
     keep = set(opened(db))
     gone = [p for p in known if p not in seen and not (p in keep and Path(p).is_file())]
     db.delete_local_paths(gone)
-    report = {"total": db.local_count(), "removed": len(gone), "unreadable": failed}
+    moved = relink(db)
+    report = {"total": db.local_count(), "removed": len(gone), "unreadable": failed, "moved": moved}
     log.info("Library scan done: %s", report)
     return report
 
@@ -120,15 +125,32 @@ def read_tags(path: Path, mtime: float) -> dict:
         "album": first("album"),
         "duration": float(audio.info.length) if audio is not None and audio.info else None,
         "has_cover": int(find_cover(path) is not None),
+        "genre": "; ".join(str(g).strip() for g in tags.get("genre", []) or [] if str(g).strip())[:300],
     }
+
+
+PICTURES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp")
+
+
+def album_order(songs: list[tuple[str, Track]]) -> list[Track]:
+    """An album's files front to back: by disc and track number, and without those by file name."""
+    def place(path: str) -> tuple:
+        def number(key: str) -> int:
+            m = re.match(r"\s*(\d+)", str((tags.get(key) or [""])[0]))
+            return int(m[1]) if m else 0
+        try:
+            tags = getattr(mutagen.File(path, easy=True), "tags", None) or {}
+        except Exception:
+            tags = {}
+        return number("discnumber"), number("tracknumber"), _natural(path)
+    return [t for _, t in sorted(songs, key=lambda x: place(x[0]))]
 
 
 def find_cover(path: Path) -> tuple[bytes, str] | None:
     """Embedded art first, then a cover image sitting in the same folder."""
     try:
-        art = _embedded_cover(path)
-        if art:
-            return art
+        if art := _embedded_cover(path):
+            return art[0], art[1] if art[1] in PICTURES else "image/jpeg"  # a file can claim its cover is anything, also a web page
     except Exception:
         pass
     for name in FOLDER_COVERS:

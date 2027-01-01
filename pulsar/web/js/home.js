@@ -35,7 +35,8 @@ export function arrange(main) {
   for (const [k, el] of by) el.classList.toggle("home-hidden", hide.includes(k));
 }
 
-export function dialog(main) {
+/** again: draws Home from scratch. */
+export function dialog(main, again) {
   const page = $(".page", main), d = openDialog("home-dialog", "sift-dialog"), was = kept();
   let keys = rows(page).map(keyOf), hide = new Set(was.hide), held = null;
   const draw = () => {
@@ -48,7 +49,7 @@ export function dialog(main) {
   d.onclick = (e) => {
     const b = e.target.closest("button"), k = e.target.closest("li")?.dataset.k;
     if (b?.dataset.by) { const i = keys.indexOf(k), j = i + Number(b.dataset.by); [keys[i], keys[j]] = [keys[j], keys[i]]; draw(); $(`li:nth-child(${j + 1}) [data-by="${b.dataset.by}"]`, d)?.focus(); }
-    if (b?.dataset.reset !== undefined) { localStorage.removeItem(KEY); d.close(); location.reload(); }
+    if (b?.dataset.reset !== undefined) { localStorage.removeItem(KEY); d.close(); again(); }
   };
   d.onchange = (e) => { const li = e.target.closest("li"); e.target.checked ? hide.delete(li.dataset.k) : hide.add(li.dataset.k); li.classList.toggle("off", !e.target.checked); };
   const list = $(".arrange", d);

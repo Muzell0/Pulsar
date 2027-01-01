@@ -71,7 +71,7 @@ async function keep(l) {
 function share() {
   const code = lookCode(), t = themeOf(), d = openDialog("share-look", "share-look");
   d.innerHTML = `<h2>Share your look</h2><label class="field">Name<input data-name maxlength="60" autocomplete="off"></label>
-    <p class="page-sub">The gallery is on GitHub, where anyone can see it. This opens a form there with your look filled in, and you press the button. It needs a GitHub account.</p>
+    <p class="page-sub">The gallery is on GitHub, where anyone can see it. This opens a form there with your look filled in, and you press the button. It needs a GitHub account. A person looks at each one and adds it by hand, so it can take a while, and not every look makes it. Your friends don't have to wait: they can use the code.</p>
     <div class="dialog-actions"><button class="ghost" data-close>Cancel</button><button class="ghost" data-copy>Copy the code</button><button class="pill" data-send>Open the form</button></div>`;
   $("input", d).value = t.mine ? t.name : `My ${t.name}`;
   d.onclick = async (e) => {

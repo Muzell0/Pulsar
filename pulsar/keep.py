@@ -94,14 +94,17 @@ def _put_items(c: sqlite3.Connection, pid: str, rows: list[dict]) -> None:
 # ---- a playlist's past -------------------------------------------------------------
 def remember(c: sqlite3.Connection, pid: str) -> None:
     """Call before a playlist's songs change."""
-    r = c.execute("SELECT updated_at FROM playlists WHERE id = ?", (pid,)).fetchone()
-    if not r or day_of(r["updated_at"]) >= date.today().isoformat():
+    r = c.execute("SELECT COALESCE(songs_at, updated_at) AS at FROM playlists WHERE id = ?", (pid,)).fetchone()
+    if not r:
+        return
+    c.execute("UPDATE playlists SET songs_at = ? WHERE id = ?", (time.time(), pid))
+    if day_of(r["at"]) >= date.today().isoformat():
         return
     items = _items(c, pid)
     if not items:
         return
     c.execute("INSERT OR REPLACE INTO playlist_days (playlist_id, day, count, items) VALUES (?, ?, ?, ?)",
-              (pid, day_of(r["updated_at"]), len(items), pack(items)))
+              (pid, day_of(r["at"]), len(items), pack(items)))
     c.execute("DELETE FROM playlist_days WHERE playlist_id = ? AND day NOT IN"
               " (SELECT day FROM playlist_days WHERE playlist_id = ? ORDER BY day DESC LIMIT ?)", (pid, pid, KEEP_VERSIONS))
 
@@ -117,12 +120,12 @@ def _diff(old: list[dict], new: list[dict]) -> dict:
 def history(db, pid: str) -> list[dict]:
     """Newest first: [{"day", "count", "now", ...what changed since the day before it}]."""
     with db.conn() as c:
-        r = c.execute("SELECT updated_at FROM playlists WHERE id = ?", (pid,)).fetchone()
+        r = c.execute("SELECT COALESCE(songs_at, updated_at) AS at FROM playlists WHERE id = ?", (pid,)).fetchone()
         if not r:
             raise KeyError(pid)
         days = [(d["day"], unpack(d["items"])) for d in c.execute("SELECT day, items FROM playlist_days WHERE playlist_id = ? ORDER BY day", (pid,))]
         today = _items(c, pid)
-    days = [d for d in days if d[0] < day_of(r["updated_at"])] + [(day_of(r["updated_at"]), today)]
+    days = [d for d in days if d[0] < day_of(r["at"])] + [(day_of(r["at"]), today)]
     out, before = [], None
     for i, (day, items) in enumerate(days):
         change = _diff(before, items) if before is not None else None
@@ -163,15 +166,41 @@ def _set(c: sqlite3.Connection, pid: str, rows: list[dict]) -> None:
 
 
 # ---- the trash ---------------------------------------------------------------------
+def whole(c: sqlite3.Connection, pid: str) -> dict | None:
+    """Everything about a playlist: what it's called and looks like, its songs, its older days and its pin."""
+    r = c.execute("SELECT * FROM playlists WHERE id = ?", (pid,)).fetchone()
+    if not r:
+        return None
+    pin = c.execute("SELECT pinned_at FROM library_meta WHERE item = ?", (f"playlist:{pid}",)).fetchone()
+    return {"playlist": dict(r), "items": _items(c, pid), "pinned_at": pin and pin["pinned_at"],
+            "days": [[d["day"], unpack(d["items"])] for d in c.execute("SELECT day, items FROM playlist_days WHERE playlist_id = ?", (pid,))]}
+
+
+def put_whole(c: sqlite3.Connection, d: dict) -> str:
+    """A playlist from whole() is back as itself, and not deleted anymore for your other PC either."""
+    cols = {x["name"] for x in c.execute("PRAGMA table_info(playlists)")}
+    was = d["playlist"]
+    p = {k: v for k, v in {**was, "songs_at": was.get("songs_at") or was.get("updated_at"), "updated_at": time.time()}.items() if k in cols}
+    pid = p["id"]
+    if p.get("folder_id") and not c.execute("SELECT 1 FROM folders WHERE id = ?", (p["folder_id"],)).fetchone():
+        p["folder_id"] = None
+    c.execute(f"INSERT OR REPLACE INTO playlists ({', '.join(p)}) VALUES ({', '.join('?' * len(p))})", list(p.values()))
+    _put_items(c, pid, d["items"])
+    c.executemany("INSERT OR REPLACE INTO playlist_days (playlist_id, day, count, items) VALUES (?, ?, ?, ?)",
+                  [(pid, day, len(items), pack(items)) for day, items in d.get("days") or []])
+    if d.get("pinned_at"):
+        c.execute("INSERT OR REPLACE INTO library_meta (item, pinned_at) VALUES (?, ?)", (f"playlist:{pid}", d["pinned_at"]))
+    c.execute("DELETE FROM sync_gone WHERE kind = 'playlist' AND id = ?", (pid,))
+    return p["name"]
+
+
 def bin_playlist(c: sqlite3.Connection, pid: str) -> None:
     """Call before a playlist is deleted. Playlists that only mirror Spotify come back by themselves."""
-    r = c.execute("SELECT * FROM playlists WHERE id = ?", (pid,)).fetchone()
-    if not r or r["origin"] == "spotify-sync":
+    d = whole(c, pid)
+    if not d or d["playlist"]["origin"] == "spotify-sync":
         return
-    items = _items(c, pid)
-    pin = c.execute("SELECT pinned_at FROM library_meta WHERE item = ?", (f"playlist:{pid}",)).fetchone()
     c.execute("INSERT OR REPLACE INTO trash (id, name, count, data, deleted_at) VALUES (?, ?, ?, ?, ?)",
-              (pid, r["name"], len(items), pack({"playlist": dict(r), "items": items, "pinned_at": pin and pin["pinned_at"]}), time.time()))
+              (pid, d["playlist"]["name"], len(d["items"]), pack(d), time.time()))
 
 
 def trash(db) -> list[dict]:
@@ -187,19 +216,9 @@ def put_back(db, pid: str) -> str:
         r = c.execute("SELECT data FROM trash WHERE id = ?", (pid,)).fetchone()
         if not r:
             raise KeyError(pid)
-        d = unpack(r["data"])
-        p = {**d["playlist"], "updated_at": time.time()}
-        cols = {x["name"] for x in c.execute("PRAGMA table_info(playlists)")}
-        p = {k: v for k, v in p.items() if k in cols}
-        if p.get("folder_id") and not c.execute("SELECT 1 FROM folders WHERE id = ?", (p["folder_id"],)).fetchone():
-            p["folder_id"] = None
-        c.execute(f"INSERT OR REPLACE INTO playlists ({', '.join(p)}) VALUES ({', '.join('?' * len(p))})", list(p.values()))
-        _put_items(c, pid, d["items"])
-        if d.get("pinned_at"):
-            c.execute("INSERT OR REPLACE INTO library_meta (item, pinned_at) VALUES (?, ?)", (f"playlist:{pid}", d["pinned_at"]))
-        c.execute("DELETE FROM sync_gone WHERE kind = 'playlist' AND id = ?", (pid,))
+        name = put_whole(c, unpack(r["data"]))
         c.execute("DELETE FROM trash WHERE id = ?", (pid,))
-        return p["name"]
+        return name
 
 
 def empty(db, pid: str | None = None) -> None:

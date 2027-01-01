@@ -6,11 +6,13 @@ this PC a real certificate and passes visits on to Pulsar, for your own Tailscal
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -48,6 +50,7 @@ class SecureLink:
     def __init__(self, port: Callable[[], int], run: Callable = run, find: Callable = find):
         self.port, self._run, self._find = port, run, find
         self.url: str | None = None
+        self._seen: tuple[float, dict] = (-1e9, {})  # when Tailscale was asked about your devices, and what it said
 
     def _json(self, *args) -> dict:
         code, out = self._run(list(args))
@@ -75,6 +78,22 @@ class SecureLink:
         port = self._ours(self._json("serve", "status", "--json"), name) if ready else None
         self.url = f"https://{name}{'' if port == 443 else f':{port}'}" if port else None
         return {"tailscale": True, "ready": ready, "url": self.url}
+
+    def near(self, ip: str) -> bool | None:
+        """Is the device at this Tailscale address on the same network as this PC? None: Tailscale can't say (they may
+        be talking through a relay, or haven't in a while)."""
+        if not self._find():
+            return None
+        if time.monotonic() - self._seen[0] > 30:
+            self._seen = (time.monotonic(), self._json("status", "--json"))
+        for peer in (self._seen[1].get("Peer") or {}).values():
+            if ip in (peer.get("TailscaleIPs") or []):
+                try:
+                    at = ipaddress.ip_address((peer.get("CurAddr") or "").rsplit(":", 1)[0].strip("[]").split("%")[0])
+                except ValueError:
+                    return None
+                return at.is_private and not at.is_loopback
+        return None
 
     def turn_on(self) -> dict:
         s = self.status()

@@ -5,6 +5,8 @@ from datetime import datetime
 from pulsar import flow
 from pulsar.models import Track
 from tests.conftest import yt_track
+from tests.test_out import WEB, node
+from tests.test_shelf_arrows import needs_node
 
 SET = """Recorded live in March
 Tracklist:
@@ -31,6 +33,7 @@ def test_drive_plays(client):
         st.db.like(yt_track(f"v{i}", f"V{i}", f"B{i}", 140 + (i * 41) % 170))
     r = client.post("/api/player/drive", json={"minutes": 25}).json()
     assert abs(r["ends"] - time.time() - 1500) < 60 and st.player.queue[-1].title == r["last"]
+    assert client.get("/api/player").json()["finish"] == "drive"  # so autoplay adds nothing when you've arrived
     assert client.post("/api/player/drive", json={"minutes": 600}).status_code == 400
 
 
@@ -131,3 +134,59 @@ def test_discovery_cards(client, fake_yt):
     client.post(f"/api/undo/{undo}")
     assert no["title"] in {c["title"] for c in client.get("/api/discover/cards").json()["cards"]}
     assert isinstance(Track(**yes), Track)
+
+
+def test_a_scene_finds_its_speaker_after_it_was_opened_again(client):
+    p = client.app.state.player
+    pc = p.connect("old-id", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track("s", "S").model_dump()]}, headers={"x-pulsar-client": "old-id"})
+    s = client.post("/api/scenes", json={"name": "Desk", "device": {"pulsar.eq": ""}}).json()
+    p.disconnect(pc)
+    p.connect("new-id", "PC", True)
+    p.connect("phone", "Phone")
+    r = client.post(f"/api/scenes/{s['id']}/play", headers={"x-pulsar-client": "phone"}).json()
+    assert r["missing"] is None and p.output == "new-id" and r["device"] == {"pulsar.eq": ""}  # "": back to how it comes
+
+
+def test_a_scene_you_may_not_play_changes_nothing(client):
+    p = client.app.state.player
+    p.connect("pc", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track("s", "S").model_dump()]}, headers={"x-pulsar-client": "pc"})
+    client.post("/api/player/speed", json={"speed": 0.8})
+    s = client.post("/api/scenes", json={"name": "Loud"}).json()
+    client.post("/api/player/speed", json={"speed": 1})
+    p.blocked = lambda t: "Not on this profile"
+    r = client.post(f"/api/scenes/{s['id']}/play")
+    assert r.status_code == 400 and r.json()["detail"] == "Not on this profile" and p.speed_song == 1
+
+
+def test_practice_gives_a_long_mix_its_own_speed_back(client):
+    p = client.app.state.player
+    p.connect("pc", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track("mix", "Mix", duration=4000).model_dump(), yt_track("s", "S").model_dump()]}, headers={"x-pulsar-client": "pc"})
+    client.post("/api/player/speed", json={"speed": 0.7, "long": True})
+    client.post("/api/player/next")
+    client.post("/api/player/speed", json={"speed": 1.25, "long": True})  # the song changed before the practice ended
+    assert p.speed_long == 1.25 and p.speed_song == 1
+
+
+@needs_node
+def test_swipe_says_when_it_could_not_get_more():
+    """The last card is gone and YouTube doesn't answer: it says so, and Try again goes on from there."""
+    said = node(f"""
+      const mk = () => {{ const o = {{ innerHTML: "", textContent: "", dataset: {{}}, style: {{ setProperty() {{}} }}, classList: {{ add() {{}}, toggle() {{}} }}, kids: {{}} }};
+        o.querySelector = (s) => (o.kids[s] ??= mk()); o.querySelectorAll = () => []; return o; }};
+      globalThis.Audio = class {{ pause() {{}} async play() {{}} }};
+      let asked = 0;
+      globalThis.fetch = async (u) => {{
+        const cards = String(u).includes("cards"), ok = !cards || ++asked !== 2;
+        const body = !ok ? {{ detail: "You seem to be offline." }} : cards ? {{ cards: [{{ id: "yt:" + asked, title: "Song " + asked, artists: ["Ann"], duration: 200 }}] }} : {{ playlist: "p" }};
+        return {{ ok, status: ok ? 200 : 502, headers: {{ get: () => "application/json" }}, json: async () => body, text: async () => JSON.stringify(body) }};
+      }};
+      const flow = await import("{(WEB / 'js/flow.js').as_uri()}"), main = mk(), out = [];
+      flow.init({{ pause() {{}} }});
+      const press = async (key) => {{ const b = {{ dataset: {{ [key]: "" }}, textContent: "" }}; await main.onclick({{ target: {{ closest: () => b }} }}); await new Promise((go) => setTimeout(go, 400)); out.push(main.innerHTML); }};
+      await flow.swipe(main, "", () => true, () => {{}});
+      await press("start"); await press("no"); await press("start");
+      console.log(JSON.stringify(out)); process.exit(0);""")
+    assert "Song 1" in said[0] and "couldn't get more songs. You seem to be offline." in said[1] and "Try again" in said[1] and "Song 3" in said[2]

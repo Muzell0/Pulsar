@@ -16,6 +16,8 @@ const keep = (x) => { try { localStorage.setItem(KEY, JSON.stringify({ ...kept()
 const mixed = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const head = (title, sub = "") => `<a class="look-back" href="#/games">Games</a><h1 class="page-title">${title}</h1>${sub ? `<p class="page-sub">${sub}</p>` : ""}`;
 
+/** The games as big buttons, without the one you're in. */
+export const doors = (but) => `<div class="game-doors">${GAMES.filter(([to]) => to !== but).map(([to, icon, name, says]) => `<a href="#/${to}"><svg aria-hidden="true"><use href="#${icon}"/></svg><b>${name}</b><small>${says}</small></a>`).join("")}</div>`;
 export const GAMES = [
   ["guess", "i-note", "Guess the song", "Five seconds and four answers"],
   ["games/tournament", "i-star", "Song tournament", "Your favorites, two at a time, until one wins"],
@@ -27,13 +29,17 @@ export const more = (key, fn) => { PAGES[key] = fn; };
 export async function page(main, arg, alive, cleanup) {
   if (PAGES[arg]) return PAGES[arg](main, alive, cleanup);
   main.innerHTML = `<div class="page look"><h1 class="page-title">Games</h1><p class="lede">Most of them use your own music.</p>
-    <div class="game-doors">${GAMES.map(([to, icon, name, says]) => `<a href="#/${to}"><svg aria-hidden="true"><use href="#${icon}"/></svg><b>${name}</b><small>${says}</small></a>`).join("")}</div></div>`;
+    ${doors()}</div>`;
 }
-const enough = async (main, title, n, alive) => {
+/** A game that can't start yet: what it needs, where to get it, and the other games. */
+export function needs(main, title, html, but) {
+  main.innerHTML = `<div class="page guess">${head(title)}<p class="empty">${html}</p><h2 class="shelf-title">Play something else</h2>${doors(but)}</div>`;
+}
+const enough = async (main, title, n, alive, but) => {
   const { tracks } = await api("/api/favorites?n=400");
   if (!alive()) return null;
   if (tracks.length >= n) return tracks;
-  main.innerHTML = `<div class="page guess">${head(title)}<p class="empty">This needs ${n} songs you've played. You have ${tracks.length} so far. <a href="#/import"><b>Importing your history from another app</b></a> counts too.</p></div>`;
+  needs(main, title, `This needs ${n} songs you've played. You have ${tracks.length} so far. <a href="#/import"><b>Importing your history from another app</b></a> counts too.`, but);
   return null;
 };
 
@@ -49,7 +55,7 @@ async function tournament(main, alive) {
     draw();
   };
   const intro = async () => {
-    const tracks = await enough(main, "Song tournament", 8, alive);
+    const tracks = await enough(main, "Song tournament", 8, alive, "games/tournament");
     if (!tracks) return;
     const size = [32, 16, 8].find((n) => tracks.length >= n);
     main.innerHTML = `<div class="page guess">${head("Song tournament")}<p class="lede">The ${size} songs you play most, two at a time. Pick one each time until there's a champion. It remembers where you stopped.</p>
@@ -118,14 +124,14 @@ async function bracket(rounds) {
 
 // ---------- higher or lower ----------
 async function higher(main, alive) {
-  const tracks = await enough(main, "Higher or lower", 12, alive);
+  const tracks = await enough(main, "Higher or lower", 12, alive, "games/higher");
   if (!tracks) return;
   let run = 0, left = null, pool = mixed(tracks);
   const next = (not) => { if (pool.length < 2) pool = mixed(tracks); const i = pool.findIndex((t) => t.id !== not?.id && t.plays !== not?.plays); return i < 0 ? null : pool.splice(i, 1)[0]; };
   const turn = () => {
     left ??= next();
     const right = next(left);
-    if (!right) { main.innerHTML = `<div class="page guess">${head("Higher or lower")}<p class="empty">All your songs have the same number of plays. Listen a bit more first.</p></div>`; return; }
+    if (!right) return needs(main, "Higher or lower", "All your songs have the same number of plays. Listen a bit more first.", "games/higher");
     const best = kept().streak ?? 0;
     main.innerHTML = `<div class="page guess duel-page">${head("Which did you play more?", `${plural(run, "right answer")} in a row${best ? `. Your best is ${best}` : ""}`)}
       <div class="duel">${[left, right].map((t, k) => `<div class="duel-side"><button class="duel-pick" data-pick="${k}">${coverHTML(t.cover)}<b>${esc(t.title)}</b><small>${esc(artists(t))}</small></button><strong class="duel-n">${k ? "?" : plural(t.plays, "play")}</strong></div>`).join(`<span class="duel-vs" aria-hidden="true">or</span>`)}</div></div>`;
@@ -151,7 +157,7 @@ async function blur(main, alive, cleanup) {
   const { tracks } = await api("/api/likes");
   if (!alive()) return;
   const own = tracks.filter((t) => t.cover);
-  if (own.length < 8) { main.innerHTML = `<div class="page guess">${head("Blurry cover")}<p class="empty">Like at least 8 songs first.</p></div>`; return; }
+  if (own.length < 8) return needs(main, "Blurry cover", `This needs 8 songs with a cover in Liked Songs. You have ${own.length} so far. <a href="#/search"><b>Find songs to like</b></a>, or <a href="#/import"><b>bring your music in</b></a>.`, "games/blur");
   const start = () => {
     main.innerHTML = `<div class="page guess">${head("Blurry cover")}<p class="lede">A cover from your likes slowly comes into focus. ${names.length ? "" : "Alone, quicker is worth more. With others, hit your name first, then answer."}</p>
       <form><div class="field">Who's playing<div class="players">${(names.length ? names : ["You"]).map((n) => `<input name="who" maxlength="20" value="${esc(n)}" aria-label="A player's name">`).join("")}<button type="button" class="ghost small" data-add>Add a player</button></div></div><button class="pill">Start</button></form></div>`;

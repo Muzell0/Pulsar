@@ -5,6 +5,7 @@ import { api, post } from "./api.js";
 import * as store from "./store.js";
 import * as sift from "./sift.js";
 import { motion } from "./theme.js";
+import { RAD, outlines, toEarth, toFlat } from "./geo.js";
 import { $, $$, attempt, coverHTML, esc, plural, toast, undoToast } from "./ui.js";
 
 let ctx;
@@ -28,11 +29,11 @@ export async function festival(main, id, alive) {
   }
   const f = await api(`/api/festivals/${encodeURIComponent(id)}`);
   if (!alive()) return;
-  const acts = f.days.flatMap((d) => d.acts), known = acts.filter((a) => a.songs);
+  const acts = f.days.flatMap((d) => d.acts), known = acts.filter((a) => a.songs || a.plays);
   main.innerHTML = `<div class="page"><a class="look-back" href="#/festival">Festivals</a><h1 class="page-title">${esc(f.name)}</h1>
     <p class="lede">${plural(acts.length, "act")}. ${known.length ? `You know ${known.length} of them.` : "All of them are new to you."}</p>
     <p class="lineup-acts"><button class="pill" data-new${known.length === acts.length ? " hidden" : ""}>Play the ones I don't know</button><button class="ghost" data-lists>Make a playlist${f.days.length > 1 ? " for each day" : ""}</button><button class="ghost" data-drop>Remove</button></p>
-    ${f.days.map((d) => `${d.name || f.days.length > 1 ? `<h2 class="shelf-title">${esc(d.name || "The lineup")}</h2>` : ""}<ul class="acts">${d.acts.map((a) => `<li${a.songs ? ' class="known"' : ""}><button data-act="${esc(a.name)}">${coverHTML(a.cover, { round: true })}<span><b>${esc(a.name)}</b><small>${a.plays ? `You played them ${plural(a.plays, "time")}` : a.songs ? `${plural(a.songs, "song")} of yours` : "New to you"}</small></span>${icon("i-play")}</button></li>`).join("")}</ul>`).join("")}</div>`;
+    ${f.days.map((d) => `${d.name || f.days.length > 1 ? `<h2 class="shelf-title">${esc(d.name || "The lineup")}</h2>` : ""}<ul class="acts">${d.acts.map((a) => `<li${a.songs || a.plays ? ' class="known"' : ""}><button data-act="${esc(a.name)}">${coverHTML(a.cover, { round: true })}<span><b>${esc(a.name)}</b><small>${a.plays ? `You played them ${plural(a.plays, "time")}` : a.songs ? `${plural(a.songs, "song")} of yours` : "New to you"}</small></span>${icon("i-play")}</button></li>`).join("")}</ul>`).join("")}</div>`;
   const songsOf = async (names, count, say) => {
     const out = [];
     let done = 0, broke = null;
@@ -50,7 +51,7 @@ export async function festival(main, id, alive) {
     if (b.dataset.drop !== undefined) { const r = await attempt(() => api(`/api/festivals/${id}`, { method: "DELETE" })); if (r) { location.hash = "#/festival"; undoToast(`${f.name} is gone`, r.undo, () => (location.hash = `#/festival/${id}`)); } }
     if (b.dataset.new !== undefined) {
       b.disabled = true;
-      const songs = await attempt(() => songsOf(acts.filter((a) => !a.songs).map((a) => a.name), 2, busy));
+      const songs = await attempt(() => songsOf(acts.filter((a) => !known.includes(a)).map((a) => a.name), 2, busy));
       b.disabled = false; b.textContent = words;
       if (songs?.length) ctx.play(store.absorb(songs), 0, { shuffle: false, source: { href: `#/festival/${id}`, title: f.name, kind: "Festival" } });
     }
@@ -70,7 +71,7 @@ export async function festival(main, id, alive) {
 // ---------- a picture ----------
 const handed = {};
 const take = (k) => { const v = handed[k]; delete handed[k]; return v; };
-export function picture(main) {
+export function picture(main, leave) {
   main.innerHTML = `<div class="page"><h1 class="page-title">Read a picture</h1><p class="lede">A screenshot of someone's playlist, or a festival poster. Your PC reads the words itself, so the picture goes nowhere else.</p>
     <label class="drop-pic" tabindex="0">${icon("i-image")}<b>Drop a picture here</b><small>or pick one, or paste it</small><input type="file" accept="image/*" hidden></label><div class="pic-out" aria-live="polite"></div></div>`;
   const zone = $(".drop-pic", main), out = $(".pic-out", main);
@@ -97,27 +98,17 @@ export function picture(main) {
   zone.ondragover = (e) => { e.preventDefault(); zone.classList.add("over"); };
   zone.ondragleave = () => zone.classList.remove("over");
   zone.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); zone.classList.remove("over"); read(e.dataTransfer.files[0]); };
-  const paste = (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/")); if (!main.contains(zone)) return document.removeEventListener("paste", paste); if (f) { e.preventDefault(); read(f); } };
+  const paste = (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); read(f); } };
   document.addEventListener("paste", paste);
+  leave(() => document.removeEventListener("paste", paste));
 }
 
 // ---------- the globe ----------
-// world.json is a flat map (Natural Earth's shape, 1000 wide). These two turn a spot on it into a place on Earth and back.
-const R = 177, RAD = Math.PI / 180;
-const wide = (p) => { const q = p * p, r = q * q; return 0.8707 - 0.131979 * q + r * (-0.013791 + r * (0.003971 * q - 0.001529 * r)); };
-const tall = (p) => { const q = p * p, r = q * q; return p * (1.007226 + q * (0.015085 + r * (-0.044475 + 0.028874 * q - 0.005916 * r))); };
-export const toFlat = (lon, lat) => [500 + R * lon * wide(lat), 250 - R * tall(lat)];
-export function toEarth(x, y) {
-  const want = (250 - y) / R;
-  let lat = want;
-  for (let i = 0; i < 12; i++) lat -= (tall(lat) - want) / ((tall(lat + 1e-4) - tall(lat - 1e-4)) / 2e-4);
-  return [(x - 500) / R / wide(lat), lat];
-}
 const landName = (c) => { try { return new Intl.DisplayNames(undefined, { type: "region" }).of(c); } catch { return c; } };
 let earth = null;
 async function loadEarth() {
   if (earth) return earth;
-  const map = await fetch("world.json").then((r) => r.json());
+  const map = await outlines();
   earth = Object.entries(map).map(([code, d]) => {
     if (typeof d !== "string") return { code, dot: toEarth(...d), flat: d, mid: toEarth(...d) };
     const rings = d.split("M").filter(Boolean).map((s) => s.replace(/Z/g, "").split("L").map((p) => p.trim().split(/[ ,]+/).map(Number)));
@@ -221,7 +212,8 @@ export async function coming(main, _, alive) {
     if (!alive()) return;
     main.innerHTML = `<div class="page"><h1 class="page-title">Coming soon</h1><p class="lede">Announced music by artists you follow or play a lot. Press the bell and it plays the morning it's out, if Pulsar is open.</p>
       ${r.albums.length ? `<ul class="coming">${r.albums.map((a) => `<li><strong>${inWords(daysTo(a.date))}</strong><span><b>${esc(a.title)}</b><small>${esc(a.artist)}, ${new Date(`${a.date}T00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}${a.kind === "Album" ? "" : `, ${esc(a.kind)}`}</small></span><button class="icon-btn" data-bell="${esc(a.id)}" aria-pressed="${a.play}" aria-label="Play ${esc(a.title)} the morning it's out" title="Play it the morning it's out">${icon("i-bell")}</button></li>`).join("")}</ul>`
-        : `<p class="empty">${r.looking ? `<span class="spinner" aria-hidden="true"></span> Asking MusicBrainz about your artists…` : "Nobody you play has announced anything. Pulsar looks again every day."}</p>`}
+        : r.failed && !r.looking ? "" : `<p class="empty">${r.looking ? `<span class="spinner" aria-hidden="true"></span> Asking MusicBrainz about your artists…` : "Nobody you play has announced anything. Pulsar looks again every day."}</p>`}
+      ${r.failed && !r.looking ? `<p class="${r.albums.length ? "page-sub" : "empty"}">MusicBrainz didn't answer${r.albums.length ? ", so something may be missing" : ", so Pulsar doesn't know yet"}. It tries again in an hour.</p>` : ""}
       ${r.looking ? "" : `<p><button class="ghost small" data-look>Look again now</button></p>`}</div>`;
     $("[data-look]", main)?.addEventListener("click", () => attempt(() => show(true)));
     $$("[data-bell]", main).forEach((b) => { b.onclick = async () => { const on = b.getAttribute("aria-pressed") !== "true"; if (await attempt(() => api(`/api/coming/${encodeURIComponent(b.dataset.bell)}`, { method: "PUT", body: { on } }))) { b.setAttribute("aria-pressed", String(on)); toast(on ? "It plays from 8 in the morning that day" : "It won't play by itself"); } }; });

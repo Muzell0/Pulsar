@@ -229,16 +229,34 @@ class Circles:
         g["members"] += self._people([f for f in add or [] if f not in had])
         if len(g["members"]) > MAX_PEOPLE:
             raise self._error(f"{MAX_PEOPLE} people is the most a group can have")
-        gone = [m for m in g["members"] if m["id"] in set(remove or []) and m["id"] != g["owner"]]
-        if gone:
-            import os
-            g["members"] = [m for m in g["members"] if m not in gone]
-            g["key"] = os.urandom(32).hex()
-            for m in gone:
-                self.f._send(m["id"], {"k": "group", "id": gid, "gone": True})
+        if gone := {m["id"] for m in g["members"]} & set(remove or []) - {g["owner"]}:
+            self._take_out(g, gone)
+        else:
+            self._keep(g)
+            self._tell_members(g)
+        return self.public(g)
+
+    def forget_friend(self, fid: str, tell: bool = True) -> None:
+        """Not friends anymore: they're out of your groups, and you're out of theirs."""
+        with self.db.conn() as c:
+            groups = [{**dict(r), "members": json.loads(r["members"])} for r in c.execute("SELECT * FROM groups")]
+        for g in groups:
+            if g["owner"] == fid:
+                self._forget(g["id"])
+                self.f.tell({"type": "friends", "group_gone": g["name"]})
+            elif g["owner"] == self.f.keys.public.hex() and any(m["id"] == fid for m in g["members"]):
+                self._take_out(g, {fid}, tell)
+
+    def _take_out(self, g: dict, who: set[str], tell: bool = True) -> None:
+        """The others get a new key, so whoever left can't read on."""
+        import os
+        for m in [m for m in g["members"] if m["id"] in who]:
+            g["members"].remove(m)
+            if tell:
+                self.f._send(m["id"], {"k": "group", "id": g["id"], "gone": True})
+        g["key"] = os.urandom(32).hex()
         self._keep(g)
         self._tell_members(g)
-        return self.public(g)
 
     def leave(self, gid: str) -> None:
         """Out of the group. When the person who made it leaves, it ends for everyone."""
@@ -276,6 +294,8 @@ class Circles:
             self._they_heard(f, note)
         elif k == "five":
             self._five_from(f, note)
+        elif k == "pick":
+            self.picked(f, note)
         else:
             return False
         self.f._confirm(f["id"], note)
@@ -316,11 +336,7 @@ class Circles:
         except Exception:
             return
         if g["owner"] == self.f.keys.public.hex() and any(m["id"] == f["id"] for m in g["members"]):
-            import os
-            g["members"] = [m for m in g["members"] if m["id"] != f["id"]]
-            g["key"] = os.urandom(32).hex()
-            self._keep(g)
-            self._tell_members(g)
+            self._take_out(g, {f["id"]}, tell=False)
             self.f.tell({"type": "friends"})
 
     def public(self, g: dict) -> dict:
@@ -356,7 +372,7 @@ class Circles:
         return [self._message(r) for r in reversed(rows)]
 
     def write(self, gid: str, text: str = "", track=None, react: bool = False, start: float | None = None) -> dict:
-        from .friends import SongIn, slim
+        from .friends import SongIn, fitted
         self.f._on()
         g = self.group(gid)
         text, song = self.f._checked(text, track)
@@ -365,7 +381,7 @@ class Circles:
         with self.db.conn() as c:
             c.execute("INSERT INTO group_messages (id, group_id, who, text, track, extra, at, state) VALUES (?, ?, '', ?, ?, ?, ?, 'sending')",
                       (mid, gid, text, json.dumps(SongIn(**song).track()) if song else None, json.dumps(extra) if extra else None, now))
-        note = self._signed({"k": "msg", "id": mid, "at": now, "text": text, **extra, **({"song": slim(track)} if track else {})}, gid)
+        note = self._signed(fitted({"k": "msg", "id": mid, "at": now, "text": text, **extra, **({"song": song} if song else {})}), gid)
         self.f._send(f"g:{g['id']}", note, note_id=mid)
         return self.messages(gid, limit=1)[0]
 
@@ -419,8 +435,18 @@ class Circles:
         with self.db.conn() as c:
             c.execute("INSERT OR REPLACE INTO day_songs (day, who, track, note, at) VALUES (?, '', ?, ?, ?)",
                       (day or date.today().isoformat(), json.dumps(song), note.strip()[:140], time.time()))
-        self.f._feed_due = time.time() + 2
+        self.send_pick()
+        self.f._feed_due = time.time() + 2  # friends on an older Pulsar only look for it there
         self.f._work.set()
+
+    def send_pick(self, fids: list[str] | None = None) -> None:
+        """Today's goes to each friend until they have it. Not when you don't share what you listen to."""
+        if not self.f.me["share"]:
+            with self.db.conn() as c:
+                c.execute("DELETE FROM outbox WHERE json_extract(body, '$.k') = 'pick'")
+        elif pick := self.my_pick():
+            for fid in [f["id"] for f in self.f._all("friend")] if fids is None else fids:
+                self.f._send(fid, {"k": "pick", **pick})
 
     def my_pick(self) -> dict | None:
         """Today's, to send along with what you're playing. Yesterday's stays for friends whose day is behind."""
@@ -550,17 +576,16 @@ class Circles:
     def set_five(self, tracks: list) -> list[dict]:
         from .friends import slim
         self.f._on()
-        five = [{**slim(t), "cover": t.cover} for t in tracks[:5]]  # your own page shows any cover; friends get slim ones
+        five = [{**slim(t), "id": t.id, "source": t.source, "cover": t.cover} for t in tracks[:5]]  # your own page plays your own files too; friends get slim ones
         self._put("top_five", five)
         self.send_five([f["id"] for f in self.f._all("friend")])
         return five
 
     def send_five(self, fids: list[str]) -> None:
         from .friends import slim
-        from .models import Track
         if five := self.kv("top_five", []):
             for fid in fids:
-                self.f._send(fid, {"k": "five", "songs": [slim(Track(**{"source": "youtube", **s})) for s in five]})
+                self.f._send(fid, {"k": "five", "songs": [slim(s) for s in five]})
 
     def _five_from(self, f: dict, note: dict) -> None:
         from .friends import SongIn

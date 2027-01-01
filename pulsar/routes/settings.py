@@ -23,6 +23,7 @@ from ..sources.youtube import FORMATS
 from ..whisper import MODELS
 
 router = APIRouter(prefix="/api/settings")
+_busy: set[asyncio.Task] = set()  # keeps what runs on after an answer alive until it's done
 LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 
@@ -142,6 +143,10 @@ async def put_settings(body: SettingsIn, request: Request):
 
     if body.auto_update is not None:
         st.auto_update = body.auto_update
+        if body.auto_update:  # one that was found earlier comes in now, ready for when you quit
+            later = asyncio.get_running_loop().create_task(app.updater.fetch_ahead())
+            _busy.add(later)
+            later.add_done_callback(_busy.discard)
 
     cookies_msg = None
     if body.youtube_cookies is not None:

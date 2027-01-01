@@ -30,11 +30,14 @@ const EASE_STEPS = 40;   // quarters of a second a beat-matched song takes to fi
 const MISSED_MIX = 6;    // you jumped past the spot where the beats would have lined up: fade like this instead
 const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 const SNAP = 0;       // right away: nothing is playing yet
+const QUIET = 10 ** (-45 / 20), QUIET_MS = 500;  // softer than -45 dB for this long is a pause in the talking
+const HURRY = 2.5, LOOK_MS = 50;                 // how much faster a pause goes, and how often we listen for its end
+const REST_MS = 10000;  // this long after the music stops, Web Audio sleeps too
 
-const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 export class Engine {
-  constructor(audio, { onBlocked, onError, onEnergy, wantsEnergy, onPlaying } = {}) {
+  constructor(audio, { onBlocked, onError, onEnergy, wantsEnergy, onPlaying, onNoEffects } = {}) {
     this.audio = audio;      // the player with the song the server says is playing
     this.spare = null;       // the other player: loads the next song (none on iPhone)
     this.spareId = null;     // the song in the spare player
@@ -47,6 +50,8 @@ export class Engine {
     this.active = false;
     this.wantPlaying = false;
     this.gate = 1;           // fades to 0 on pause and back on play
+    this.dusk = 1;           // the sleep timer's last seconds: fades to 0, and stays there until the music has stopped
+    this.held = false;       // waiting while you listen to something else for a moment
     this.switching = false;
     this.lastReport = 0;
     this.volume = 1;         // the volume the server asked for
@@ -54,6 +59,7 @@ export class Engine {
     this.state = null;
     this.onBlocked = onBlocked;
     this.onError = onError;
+    this.onNoEffects = onNoEffects;
     this.onEnergy = onEnergy;
     this.wantsEnergy = wantsEnergy;
     this.onPlaying = onPlaying;
@@ -111,10 +117,11 @@ export class Engine {
       this.report(true);
       this.onPlaying?.();
     });
+    el.addEventListener("pause", () => this.restSoon());
     el.addEventListener("pause", () => {
       // The browser paused on its own (headphones unplugged, OS media key): tell the server.
       if (el !== this.audio) return;
-      if (this.active && !this.switching && this.wantPlaying && !el.ended) {
+      if (this.active && !this.switching && !this.held && this.wantPlaying && !el.ended) {
         post("/api/player/pause").catch(() => {});
       }
     });
@@ -153,6 +160,7 @@ export class Engine {
     }
     this.next = upNext(state);
     this.active = isOutput;
+    this.watchPauses(isOutput && state.skip_silence && state.current?.spoken);
     this.effects?.talk(!!state.current?.spoken);
     if (!isOutput || !state.current) {
       this.wantPlaying = false;
@@ -196,7 +204,7 @@ export class Engine {
         a.src = streamUrl(this.trackId);
         this.loaded(a, this.trackId);
         // Taking over mid-song from another device: pick up where it left off.
-        this.jumpWhenLoaded(a, this.trackId, this.startAt(state), state.position > 1);
+        this.jumpWhenLoaded(a, this.trackId, this.startAt(state));
       }
     } else if (!stale && seekTo !== undefined) {
       const a = this.audio;
@@ -207,12 +215,14 @@ export class Engine {
         // just restarts it). Load the whole file instead and jump once it's there.
         this.switching = true;
         a.src = streamUrl(this.trackId, { whole: true });
-        a.addEventListener("loadedmetadata", () => { a.currentTime = seekTo; }, { once: true });
+        const id = this.trackId;  // you may have skipped on before the file is here
+        a.addEventListener("loadedmetadata", () => { if (a.pulsarTrack === id) a.currentTime = seekTo; }, { once: true });
       }
     }
 
     if (!stale && (state.current.id !== this.gated || seekTo !== undefined)) { this.gated = state.current.id; if (state.playing) this.openGate(); }
     this.volume = state.volume;
+    if (state.playing && (!state.sleep || state.sleep.end_of_song)) this.dusk = 1;
     this.applyVolume();
     if (!stale) {
       this.setPitch(state.pitch, state.pitch_follows);
@@ -242,6 +252,7 @@ export class Engine {
     }, 16);
   }
   start(a) {
+    if (this.held) return;
     if (a.paused) {
       if (this.canFade && softPause() && a.currentTime > 1 && this.gate === 0) this.slide(1); else this.openGate();
       this.applyVolume();
@@ -249,7 +260,7 @@ export class Engine {
     } else if (this.gateTimer && this.gateTo === 0) this.slide(1);  // you changed your mind halfway
   }
   softStop(a) {
-    const stop = () => { if (!a.paused) a.pause(); this.stopFade(); };
+    const stop = () => { if (!a.paused) a.pause(); this.dusk = 1; this.stopFade(); };
     if (this.gateTimer && this.gateTo === 0) return;
     if (a.paused || this.fading || !this.canFade || !softPause() || document.hidden) { stop(); return; }
     const at = a.currentTime;
@@ -261,14 +272,15 @@ export class Engine {
 
   // Go to a spot as soon as the song's loaded. One that's still being downloaded can't jump:
   // when the spot matters (more than a little silence), get the whole song first.
-  jumpWhenLoaded(a, id, at, must = false) {
+  jumpWhenLoaded(a, id, at) {
     if (!(at > 0)) return;
     a.addEventListener("loadedmetadata", () => {
       if (a.pulsarTrack !== id) return;
-      if (must || this.canSeek(at, a)) { a.currentTime = at; return; }
+      if (this.canSeek(at, a)) { a.currentTime = at; return; }
       if (at < 3) return;
+      if (a === this.audio) this.switching = true;
       a.src = streamUrl(id, { whole: true });
-      a.addEventListener("loadedmetadata", () => { a.currentTime = at; }, { once: true });
+      a.addEventListener("loadedmetadata", () => { if (a.pulsarTrack === id) a.currentTime = at; }, { once: true });
       if (a === this.audio && this.wantPlaying) this.play();
     }, { once: true });
   }
@@ -286,7 +298,36 @@ export class Engine {
     r = Number(r) || 1;
     if (el === this.audio) this.rate = r;
     el.defaultPlaybackRate = r;  // a new song in this player starts at it too
+    if (el === this.audio && this.hurrying) return;  // it's a pause in the talking: hurry() goes back to this rate
     if (el.playbackRate !== r) el.playbackRate = r;
+  }
+
+  // ---------- skip silence, in podcasts and books ----------
+  // A song's silence is at its ends, and known beforehand (trim). Here it's the pauses in the talking: they go by faster.
+  watchPauses(on) {
+    if (!!on === !!this.pauseTimer) return;
+    clearInterval(this.pauseTimer);
+    this.pauseTimer = on && this.canFade ? setInterval(() => this.hearPause(), LOOK_MS) : null;
+    if (!on) this.hurry(false);
+  }
+
+  hearPause() {
+    const a = this.audio, now = performance.now(), late = now - (this.looked ?? now) > LOOK_MS * 4;
+    this.looked = now;
+    // Seldom looked (a window in the back can be slowed down): words would fly by before we notice.
+    if (late || !this.ear || a.paused || this.switching || a.volume < 0.01) { this.quietAt = null; return this.hurry(false); }
+    this.ear.getFloatTimeDomainData(this.heard);
+    let sum = 0;
+    for (const x of this.heard) sum += x * x;
+    if (Math.sqrt(sum / this.heard.length) / a.volume >= QUIET) { this.quietAt = null; return this.hurry(false); }
+    this.quietAt ??= now;
+    this.hurry(now - this.quietAt >= QUIET_MS);
+  }
+
+  hurry(on) {
+    if (on === !!this.hurrying) return;
+    this.hurrying = on;
+    this.audio.playbackRate = on ? Math.min(4, this.rate * HURRY) : this.rate;
   }
 
   // Instant play/pause from a click on this device (the server's echo then changes nothing).
@@ -301,6 +342,21 @@ export class Engine {
   setVolume(v) {
     this.volume = v;
     this.applyVolume();
+  }
+
+  /** The sleep timer's fade-out, from 1 to 0. */
+  setDusk(k) {
+    if (k === this.dusk) return;
+    this.dusk = k;
+    this.applyVolume();
+  }
+
+  /** Waits while you listen to something else for a moment, for iPhones: their volume can't be turned down. */
+  hold(on) {
+    if (on === this.held) return;
+    this.held = on;
+    if (on) this.audio.pause();
+    else if (this.active && this.wantPlaying) this.start(this.audio);
   }
 
   /** Softer for a while (a call), under whatever the volume is. */
@@ -322,7 +378,7 @@ export class Engine {
   }
 
   applyVolume() {
-    const v = Math.min(curve(this.volume) * (this.quiet ?? 1) * this.gate, curve(this.cap ?? 1));  // "never louder than" (ears.js)
+    const v = Math.min(curve(this.volume) * (this.quiet ?? 1) * this.gate * this.dusk, curve(this.cap ?? 1));  // "never louder than" (ears.js)
     this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
     if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
   }
@@ -388,9 +444,22 @@ export class Engine {
     this.preamp.gain.setTargetAtTime(dbToGain(preampDb(this.eq)), now, SMOOTH);
   }
 
+  // With nothing playing, Web Audio goes on working out silence, which costs as much as music.
+  restSoon() {
+    clearTimeout(this.resting);
+    this.resting = setTimeout(() => {
+      if (!this.ctx || this.players().some((el) => !el.paused)) return;
+      this.asleep = true;
+      this.ctx.suspend();
+    }, REST_MS);
+  }
+
   async play() {
+    if (this.held) return;
     try {
-      if (this.ctx?.state === "suspended") await this.ctx.resume();
+      clearTimeout(this.resting);
+      // awake before the song starts, so none of it is lost (asleep: it may still say "running")
+      if (this.ctx && (this.asleep || this.ctx.state === "suspended")) { this.asleep = false; await this.ctx.resume(); }
       await this.audio.play();
     } catch (e) {
       if (e.name === "NotAllowedError") this.onBlocked?.();
@@ -402,7 +471,8 @@ export class Engine {
     if (!this.active) return;
     if (!force && this.audio.paused) return;
     this.lastReport = performance.now();
-    post("/api/player/report", { position: this.audio.currentTime || 0, playing: !this.audio.paused }).catch(() => {});
+    // Fading out on a pause still makes sound, but it counts as paused.
+    post("/api/player/report", { position: this.audio.currentTime || 0, playing: !this.audio.paused && this.wantPlaying, version: this.state?.version }).catch(() => {});
   }
 
   // ---------- gapless and crossfade ----------
@@ -466,7 +536,7 @@ export class Engine {
     this.setRate((t.spoken || t.duration >= 1200 ? long : song) * (mix?.rate ?? 1), this.spare);
     this.spare.preservesPitch = !this.follows;
     this.loaded(this.spare, t.id);
-    this.jumpWhenLoaded(this.spare, t.id, mix?.from ?? this.state?.auto_next?.trim?.start ?? 0, !!mix);
+    this.jumpWhenLoaded(this.spare, t.id, mix?.from ?? this.state?.auto_next?.trim?.start ?? 0);
   }
 
   dropSpare(failed = false) {
@@ -576,18 +646,23 @@ export class Engine {
       for (const [k, v] of Object.entries({ threshold: 0, knee: 0, ratio: 20, attack: 0.001, release: 0.1 })) this.limiter[k].value = v;
       this.effects.output.connect(this.limiter);
       this.limiter.connect(this.analyser);
+      this.ear = this.ctx.createAnalyser();  // hears the talking itself, before the equalizer and the rest (hearPause)
+      this.heard = new Float32Array(this.ear.fftSize);
       for (const el of this.players()) {
         const g = this.ctx.createGain();
         g.gain.value = dbToGain(el.pulsarDb || 0);
         this.ctx.createMediaElementSource(el).connect(g);
         g.connect(this.preamp);
+        g.connect(this.ear);
         this.gains.set(el, g);
       }
       this.analyser.connect(this.ctx.destination);
       this.applyVolume();  // the levellers take over from the players' own volume
       if (!this.audio.paused) this.ctx.resume();
       this.loop();
-    } catch {
+      this.restSoon();  // you may only be clicking around
+    } catch (e) {
+      this.onNoEffects?.(e);
       this.ctx = null; // the player still works, just without the beam reacting (or the equalizer)
       this.gains.clear();
       this.filters = [];

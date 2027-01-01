@@ -32,6 +32,16 @@ CREATE TABLE IF NOT EXISTS local_tracks (
 );
 CREATE INDEX IF NOT EXISTS idx_local_title ON local_tracks(title COLLATE NOCASE);
 
+-- Your own files that aren't where they were (relink.py)
+CREATE TABLE IF NOT EXISTS old_files (
+    id       TEXT PRIMARY KEY,
+    path     TEXT NOT NULL,
+    title    TEXT NOT NULL,
+    artists  TEXT NOT NULL,
+    album    TEXT,
+    duration REAL
+);
+
 CREATE TABLE IF NOT EXISTS likes (
     id       TEXT PRIMARY KEY,
     track    TEXT NOT NULL,       -- JSON Track
@@ -138,6 +148,13 @@ CREATE TABLE IF NOT EXISTS library_meta (
 -- Things deleted here, so syncing with another Pulsar deletes them there too (sync.py).
 CREATE TABLE IF NOT EXISTS sync_gone (
     kind TEXT NOT NULL,      -- like | playlist | folder | theme
+    id   TEXT NOT NULL,
+    at   REAL NOT NULL,
+    PRIMARY KEY (kind, id)
+);
+-- Likes that came back after being deleted (an undo, a restored backup): older deletions of them don't count anymore.
+CREATE TABLE IF NOT EXISTS sync_back (
+    kind TEXT NOT NULL,
     id   TEXT NOT NULL,
     at   REAL NOT NULL,
     PRIMARY KEY (kind, id)
@@ -257,11 +274,12 @@ CREATE TABLE IF NOT EXISTS history (
     track     TEXT NOT NULL,
     played_at REAL NOT NULL
 );
+CREATE INDEX IF NOT EXISTS history_at ON history(played_at);
 """
 
 
 # These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
-SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations", *books.SHARED)
+SHARED = ("local_tracks", "old_files", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations", *books.SHARED)
 
 
 class Database:
@@ -270,6 +288,7 @@ class Database:
         self.path = path
         self.shared: Path | None = None
         self._liked_cache: tuple[set[str], set[str]] | None = None
+        self.on_moved = self.forget_kept  # your own files were found somewhere else, and have new ids
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
@@ -279,6 +298,10 @@ class Database:
                 for table in SHARED:
                     c.execute(f"DROP TABLE IF EXISTS {table}")
         self.shared = shared
+
+    def forget_kept(self) -> None:
+        """The library changed from outside: nothing read before counts."""
+        self._liked_cache = None
 
     def refresh(self) -> None:
         """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
@@ -381,6 +404,16 @@ class Database:
             except sqlite3.OperationalError:
                 pass
             c.execute("PRAGMA user_version = 9")
+        if version < 10:
+            # When a playlist's songs last changed (updated_at also moves for a new name or cover), which
+            # deleted playlists went into a time capsule, and the genre your own files say (NULL: not read yet).
+            for table, col, kind in (("playlists", "songs_at", "REAL"), ("sync_gone", "sealed", "INTEGER NOT NULL DEFAULT 0"), ("local_tracks", "genre", "TEXT")):
+                try:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+                except sqlite3.OperationalError:
+                    pass
+            c.execute("UPDATE playlists SET songs_at = updated_at WHERE songs_at IS NULL")
+            c.execute("PRAGMA user_version = 10")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -397,26 +430,33 @@ class Database:
 
     # ---- local library -------------------------------------------------
     def local_mtimes(self) -> dict[str, float]:
+        """{path: when the file changed, 0 when it has to be read again}"""
         with self.conn() as c:
-            return {r["path"]: r["mtime"] for r in c.execute("SELECT path, mtime FROM local_tracks")}
+            return {r["path"]: r["mtime"] for r in c.execute("SELECT path, CASE WHEN genre IS NULL THEN 0 ELSE mtime END AS mtime FROM local_tracks")}
+
+    def local_genres(self) -> list[tuple[Track, str]]:
+        """Your own songs that say their genre, and what they say."""
+        with self.conn() as c:
+            return [(_row_to_track(r), r["genre"]) for r in c.execute(f"SELECT *, 0 AS book FROM local_tracks WHERE genre != '' AND NOT {books.IS_BOOK}")]
 
     def upsert_local(self, rows: list[dict]) -> None:
         if not rows:
             return
         with self.conn() as c:
             c.executemany(
-                """INSERT INTO local_tracks (id, path, mtime, title, artists, album, duration, has_cover)
-                   VALUES (:id, :path, :mtime, :title, :artists, :album, :duration, :has_cover)
+                """INSERT INTO local_tracks (id, path, mtime, title, artists, album, duration, has_cover, genre)
+                   VALUES (:id, :path, :mtime, :title, :artists, :album, :duration, :has_cover, :genre)
                    ON CONFLICT(path) DO UPDATE SET
                      mtime=excluded.mtime, title=excluded.title, artists=excluded.artists,
-                     album=excluded.album, duration=excluded.duration, has_cover=excluded.has_cover""",
-                [{**r, "artists": json.dumps(r["artists"])} for r in rows],
+                     album=excluded.album, duration=excluded.duration, has_cover=excluded.has_cover, genre=excluded.genre""",
+                [{"genre": None, **r, "artists": json.dumps(r["artists"])} for r in rows],
             )
 
     def delete_local_paths(self, paths: list[str]) -> None:
         if not paths:
             return
         with self.conn() as c:
+            c.executemany("INSERT OR REPLACE INTO old_files SELECT id, path, title, artists, album, duration FROM local_tracks WHERE path = ?", [(p,) for p in paths])
             c.executemany("DELETE FROM local_tracks WHERE path = ?", [(p,) for p in paths])
 
     def local_path(self, track_id: str) -> str | None:
@@ -442,6 +482,16 @@ class Database:
         with self.conn() as c:
             return [_row_to_track(r) for r in c.execute(sql, args)]
 
+    def local_albums(self) -> list[list[tuple[str, Track]]]:
+        """Your own albums of two songs or more, each as its files and their songs. The same folder (or its
+        CD 1, CD 2) and the same album name: a compilation has a different artist on every song."""
+        found: dict[tuple, list[tuple[str, Track]]] = {}
+        with self.conn() as c:
+            for r in c.execute(f"SELECT *, 0 AS book FROM local_tracks WHERE NOT {books.IS_BOOK} AND COALESCE(album, '') != '' ORDER BY path"):
+                home = re.sub(r"/(cd|dis[ck])[ _-]?\d+$", "", books.folder_of(r["path"]), flags=re.I)
+                found.setdefault((home, r["album"].casefold()), []).append((r["path"], _row_to_track(r)))
+        return [x for x in found.values() if len(x) > 1]
+
     def local_count(self) -> int:
         with self.conn() as c:
             return c.execute(f"SELECT COUNT(*) FROM local_tracks WHERE NOT {books.IS_BOOK}").fetchone()[0]
@@ -453,8 +503,15 @@ class Database:
                 "INSERT OR REPLACE INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
                 (track.id, track.model_dump_json(), liked_at or time.time()),
             )
-            c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (track.id,))
+            self._not_gone(c, [track.id])
         self._liked_cache = None
+
+    @staticmethod
+    def _not_gone(c: sqlite3.Connection, ids: list[str]) -> None:
+        """These likes are back, maybe with their old date: your other PC shouldn't go by when they were deleted."""
+        for i in ids:
+            if c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (i,)).rowcount:
+                c.execute("INSERT OR REPLACE INTO sync_back (kind, id, at) VALUES ('like', ?, ?)", (i, time.time()))
 
     def liked_since(self, track_id: str, at: float) -> None:
         """The same like from another app: the earliest date is when you really found the song."""
@@ -475,10 +532,11 @@ class Database:
         """Everything Pulsar knows about when: liked, first and last played, and each playlist."""
         with self.conn() as c:
             liked = c.execute("SELECT liked_at FROM likes WHERE id = ?", (track_id,)).fetchone()
-            h = c.execute("SELECT COUNT(*) AS n, MIN(played_at) AS a, MAX(played_at) AS b FROM history WHERE id = ?", (track_id,)).fetchone()
+            at = [r["played_at"] for r in c.execute("SELECT track, played_at, (SELECT MIN(n.played_at) FROM history n WHERE n.played_at > h.played_at) AS next"
+                                                    " FROM history h WHERE id = ? ORDER BY played_at", (track_id,)) if not skipped(r["track"], r["played_at"], r["next"])]
             lists = c.execute("SELECT p.id, p.name, p.origin, i.added_at FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id"
                               " WHERE i.track_id = ? ORDER BY i.added_at", (track_id,)).fetchall()
-        return {"liked": liked["liked_at"] if liked else None, "plays": h["n"], "first": h["a"], "last": h["b"],
+        return {"liked": liked["liked_at"] if liked else None, "plays": len(at), "first": at[0] if at else None, "last": at[-1] if at else None,
                 "playlists": [{"id": r["id"], "name": r["name"], "origin": r["origin"], "added": r["added_at"] or None} for r in lists]}
 
     def timeline(self) -> list[dict]:
@@ -543,7 +601,7 @@ class Database:
         """Undo unlike(): the same likes come back with their original dates."""
         with self.conn() as c:
             c.executemany("INSERT OR IGNORE INTO likes (id, track, liked_at) VALUES (?, ?, ?)", rows)
-            c.executemany("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", [(r[0],) for r in rows])
+            self._not_gone(c, [r[0] for r in rows])
         self._liked_cache = None
 
     def likes(self) -> list[Track]:
@@ -580,11 +638,12 @@ class Database:
         return [Track.model_validate_json(r["track"]) for r in rows]
 
 
-    def plays(self, since: float = 0) -> list[tuple[float, Track]]:
-        """Every play since then, oldest first (what the mixes are made from)."""
+    def _heard(self, since: float, until: float) -> list[sqlite3.Row]:
+        """The plays in this stretch, oldest first, without the songs you skipped right away."""
         with self.conn() as c:
-            rows = c.execute("SELECT track, played_at FROM history WHERE played_at >= ? ORDER BY played_at", (since,)).fetchall()
-        return [(r["played_at"], Track.model_validate_json(r["track"])) for r in rows]
+            rows = c.execute("SELECT id, track, played_at FROM history WHERE played_at >= ? AND played_at < ? ORDER BY played_at, rowid", (since, until)).fetchall()
+            after = c.execute("SELECT MIN(played_at) FROM history WHERE played_at >= ?", (until,)).fetchone()[0]
+        return heard(rows, after)
 
     def history(self, before: float | None = None, limit: int = 100) -> list[tuple[float, Track, dict | None]]:
         """One page of what you've played, newest first, every play listed with what it was played from."""
@@ -597,28 +656,18 @@ class Database:
     def minutes_between(self, times: list[float]) -> list[int]:
         """Minutes listened in each stretch between these times (counted like listening_stats)."""
         seconds = [0.0] * (len(times) - 1)
-        with self.conn() as c:
-            for r in c.execute("SELECT track, played_at FROM history WHERE played_at >= ? AND played_at < ?", (times[0], times[-1])):
-                seconds[bisect.bisect_right(times, r["played_at"]) - 1] += min(json.loads(r["track"]).get("duration") or 0, 900)
+        for r in self._heard(times[0], times[-1]):
+            seconds[bisect.bisect_right(times, r["played_at"]) - 1] += min(json.loads(r["track"]).get("duration") or 0, 900)
         return [round(s / 60) for s in seconds]
-
-    def first_plays(self, since: float, until: float, limit: int = 50) -> list[Track]:
-        """Songs you played for the first time in this stretch, newest first."""
-        with self.conn() as c:
-            rows = c.execute("""SELECT track, MIN(played_at) AS first FROM history GROUP BY id
-                                HAVING first >= ? AND first < ? ORDER BY first DESC LIMIT ?""", (since, until, limit)).fetchall()
-        return [Track.model_validate_json(r["track"]) for r in rows]
 
     def listening_stats(self, since: float = 0, top: int = 25, until: float = 1e12) -> dict:
         """What you played since `since` (a Unix time, 0 for always): totals, top songs, top artists.
 
         History notes when a song starts, not how long it played, so minutes count each play as
         the whole song (capped at 15 minutes, so an hour-long mix left on once doesn't take over).
+        Songs you skipped right away aren't in it.
         """
-        with self.conn() as c:
-            rows = c.execute(
-                "SELECT id, track FROM history WHERE played_at >= ? AND played_at < ? ORDER BY rowid", (since, until)
-            ).fetchall()
+        rows = self._heard(since, until)
         plays: dict[str, int] = {}
         tracks: dict[str, Track] = {}
         seconds = 0.0
@@ -1372,15 +1421,24 @@ class Database:
                 [{"found_at": now, "seen": 0, **r} for r in rows])
 
     def releases(self, limit: int = 100) -> list[dict]:
-        """Newest first: what came out since you followed, then this year's from before."""
+        """Newest first: what came out since you followed, then this year's from before. What a label you
+        follow put out is left out when the artist's own row for it is there too."""
         with self.conn() as c:
-            return [dict(r) for r in c.execute(
+            rows = [dict(r) for r in c.execute(
                 "SELECT * FROM releases WHERE is_new = 1 OR year = ? ORDER BY is_new DESC, found_at DESC, year DESC LIMIT ?",
                 (time.strftime("%Y"), limit))]
+        name = lambda r: (_fold(r["title"]), _fold(r["artist"]))  # noqa: E731
+        own = {name(r) for r in rows if not r["browse_id"].startswith("mb:")}
+        return [r for r in rows if not r["browse_id"].startswith("mb:") or name(r) not in own]
 
     def unseen_releases(self) -> int:
         with self.conn() as c:
             return c.execute("SELECT COUNT(*) FROM releases WHERE is_new = 1 AND seen = 0").fetchone()[0]
+
+    def release(self, browse_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT * FROM releases WHERE browse_id = ?", (browse_id,)).fetchone()
+        return dict(r) if r else None
 
     def mark_releases_seen(self) -> None:
         with self.conn() as c:
@@ -1491,6 +1549,20 @@ def song_key(t) -> str:
     artists = (t.get("artists") if isinstance(t, dict) else t.artists) or [""]
     version = ",".join(sorted(_version_words(title) - {"remaster", "remastered"}))  # a remix isn't the song
     return f"{_norm(title)}|{_norm(artists[0] or '')}|{version}"
+
+
+COUNTS = 30  # seconds: a song you left sooner than this was a skip, not a play
+
+
+def skipped(track: str, started: float, next_start: float | None) -> bool:
+    """History notes a song when it starts, so one with the next song right behind it wasn't listened to."""
+    gap = COUNTS if next_start is None else next_start - started
+    return gap < COUNTS and gap < 0.4 * (json.loads(track).get("duration") or 200)  # a 20 second intro counts sooner
+
+
+def heard(rows: list, after: float | None = None) -> list:
+    """The ones of these starts (oldest first) that count as plays. after: when the song after the last one started."""
+    return [r for r, b in zip(rows, [*(r["played_at"] for r in rows[1:]), after]) if not skipped(r["track"], r["played_at"], b)]
 
 
 def _playlist_row(r: sqlite3.Row) -> dict:

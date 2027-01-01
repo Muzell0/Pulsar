@@ -204,7 +204,22 @@ def test_two_weeks_before_a_show(client, monkeypatch):
     assert p["name"] == "Get ready: Mara Vale" and len(p["tracks"]) == 5
     client.delete(f"/api/playlists/{pid}")
     assert asyncio.run(st.ready.look()) == []  # you didn't want it
-    assert client.post(f"/api/gigs/{r['coming'][1]['id']}/ready").json() == {"songs": 5, "from": 0}
+    assert client.post(f"/api/gigs/{r['coming'][1]['id']}/ready").json() == {"songs": 5, "from": 0, "why": "key"}
+
+
+def test_one_concert_nobody_finds_does_not_stop_the_next(client, fake_yt):
+    st, soon, told = client.app.state, date.today() + timedelta(days=5), []
+    for who in ("Nobody Knows", "Mara Vale"):
+        client.post("/api/gigs", json={"artist": who, "day": soon.isoformat()})
+    asked = []
+
+    async def search(q, *a, **k):
+        asked.append(q)
+        return [yt_track("m1", "One", "Mara Vale")] if q == "Mara Vale" else []
+    fake_yt.search = search
+    st.player._broadcast = told.append
+    assert asyncio.run(st.ready.look()) == ["Mara Vale"] and {"type": "synced"} in told  # the library shows it right away
+    assert asyncio.run(st.ready.look()) == [] and asked.count("Nobody Knows") == 1  # and it's left alone for a few hours
 
 
 # ---- Home Assistant ----

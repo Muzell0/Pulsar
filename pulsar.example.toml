@@ -13,6 +13,10 @@ port = 8765
 # and it's remembered there. Leave empty when host is 127.0.0.1.
 token = ""
 
+# Pulsar only answers to this PC's own addresses and names, so a website can't pretend to be it.
+# If you reach it by another name (your own reverse proxy), put that name here.
+# allowed_hosts = ["music.example.com"]
+
 # "compat" = AAC streams that play everywhere, iPhone included. "best" = highest bitrate (usually Opus).
 audio_quality = "compat"
 
