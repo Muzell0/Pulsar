@@ -306,6 +306,6 @@ async def art(u: str, request: Request):
     except httpx.HTTPError:
         raise HTTPException(502, "Couldn't fetch that cover")
     mime = res.headers.get("content-type", "").split(";")[0].strip()
-    if res.status_code != 200 or not mime.startswith("image/") or len(res.content) > ART_MAX:
+    if res.status_code != 200 or not mime.startswith("image/") or mime == "image/svg+xml" or len(res.content) > ART_MAX:
         raise HTTPException(502, "Couldn't fetch that cover")
     return Response(res.content, media_type=mime, headers={"Cache-Control": "max-age=604800"})

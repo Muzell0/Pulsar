@@ -123,12 +123,14 @@ def read_tags(path: Path, mtime: float) -> dict:
     }
 
 
+PICTURES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp")
+
+
 def find_cover(path: Path) -> tuple[bytes, str] | None:
     """Embedded art first, then a cover image sitting in the same folder."""
     try:
-        art = _embedded_cover(path)
-        if art:
-            return art
+        if art := _embedded_cover(path):
+            return art[0], art[1] if art[1] in PICTURES else "image/jpeg"  # a file can claim its cover is anything, also a web page
     except Exception:
         pass
     for name in FOLDER_COVERS:

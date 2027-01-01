@@ -44,6 +44,7 @@ from .keys import Keys
 from .onair import OnAir
 from .helpers import Helpers
 from .gigs import Gigs
+from .guard import Guard
 from .brain import Brain
 from .claude import Claude
 from .dj import DJ
@@ -61,7 +62,7 @@ from .scrobble import Scrobbler
 from .disc import Rip
 from .scout import Coming
 from .shape import Fixes, Sections
-from .shell import Shell
+from .shell import Shell, policy
 from .shop import Shop
 from .setlists import Ready, Setlists
 from .smart import Smart
@@ -92,6 +93,8 @@ class WebFiles(StaticFiles):
     def file_response(self, *args, **kwargs):
         res = super().file_response(*args, **kwargs)
         res.headers["Cache-Control"] = "no-cache"
+        if str(args[0] if args else kwargs["full_path"]).endswith(".html"):
+            res.headers["Content-Security-Policy"] = policy(Path(args[0] if args else kwargs["full_path"]).read_text("utf-8"))
         return res
 
 
@@ -365,6 +368,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         return res
 
     app.add_middleware(tracing.Watch, trace=trace)
+    app.add_middleware(Guard, token=lambda: settings.token, allowed=settings.allowed_hosts, links=lambda: (app.state.secure.url,),
+                       tell=lambda who: trace.note("guard", f"A website tried to talk to Pulsar: {who}, refused", "warn"))
     app.add_middleware(FrontDoor)  # last added, so it's the first one a visit meets
 
     @app.get("/tv")
@@ -430,7 +435,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
     def front(request: Request):
         stamp, html = shell.page()
-        headers = {"Cache-Control": "no-cache", "ETag": f'"{stamp}"'}
+        headers = {"Cache-Control": "no-cache", "ETag": f'"{stamp}"', "Content-Security-Policy": policy(html)}
         if request.headers.get("if-none-match", "").removeprefix("W/") == headers["ETag"]:
             return Response(status_code=304, headers=headers)
         return HTMLResponse(html, headers=headers)

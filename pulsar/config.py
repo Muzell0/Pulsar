@@ -50,6 +50,8 @@ class Settings:
     youtube_cookies: str = ""
     # The ntfy server friends' notes go through (friends.py). Friends must all use the same one.
     friends_relay: str = "https://ntfy.sh"
+    # Other names this Pulsar may be opened by, like one your own reverse proxy gives it (guard.py).
+    allowed_hosts: list[str] = field(default_factory=list)
     # The file these settings came from (and get saved back to).
     path: Path | None = None
 
@@ -126,6 +128,8 @@ def load_settings(path: Path | None = None) -> Settings:
         s.friends_relay = str(raw["friends_relay"]).strip().rstrip("/")
         if not s.friends_relay.startswith(("https://", "http://")):
             raise ValueError("friends_relay must be a web address, like https://ntfy.sh")
+    if "allowed_hosts" in raw:
+        s.allowed_hosts = [str(h).strip() for h in ([raw["allowed_hosts"]] if isinstance(raw["allowed_hosts"], str) else raw["allowed_hosts"]) if str(h).strip()]
     return s
 
 
@@ -151,6 +155,7 @@ def save_settings(s: Settings) -> Path:
         f"spotify_playback = {'true' if s.spotify_playback else 'false'}",
         f"youtube_cookies = {q(s.youtube_cookies)}",
         *([f"friends_relay = {q(s.friends_relay)}"] if s.friends_relay != Settings.friends_relay else []),
+        *([f"allowed_hosts = [{', '.join(q(h) for h in s.allowed_hosts)}]"] if s.allowed_hosts else []),
         f"data_dir = {q(s.data_dir)}",
         "",
     ]

@@ -3,6 +3,7 @@ so a browser keeps them and doesn't ask again until something changed, and the p
 so they're all fetched at once instead of each one being found in the last."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
 import time
@@ -10,6 +11,18 @@ from pathlib import Path
 
 KINDS = {".js", ".css"}
 IMPORT = re.compile(r"""^\s*(?:import|export)\b(?:[^;'"()]*?\bfrom)?\s*["'](\./[\w./-]+\.js)["']""", re.M)
+
+# The scripts written inside a page itself, which are only let in by their fingerprint.
+INLINE = re.compile(r"<script>(.*?)</script>", re.S)
+
+
+def policy(html: str) -> str:
+    """What a page of Pulsar's may run, so a song title or a message with code in it stays words.
+
+    Its own files, the scripts written in the page, and YouTube's player for music videos. Pictures, sound and styles come
+    from anywhere, as covers and themes do. eval stays allowed because the PC app's window talks to the page with it (pywebview)."""
+    own = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in INLINE.findall(html))
+    return f"script-src 'self' 'unsafe-eval' blob: https://www.youtube.com https://s.ytimg.com {own}".rstrip() + "; object-src 'none'; base-uri 'self'"
 
 
 class Shell:
