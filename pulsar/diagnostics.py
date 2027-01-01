@@ -10,6 +10,7 @@ import asyncio
 import logging
 import subprocess
 import sys
+import threading
 import time
 from importlib import metadata
 from logging.handlers import RotatingFileHandler
@@ -40,7 +41,27 @@ def setup_logging(data_dir: Path) -> Path:
         sh = logging.StreamHandler()
         sh.setFormatter(fmt)
         root.addHandler(sh)
+    _hear_everything()
     return path
+
+
+def _hear_everything() -> None:
+    """Errors Python would only print, where nobody looks: the log and Settings > Debugging get them too (trace.py's LogTap)."""
+    def crashed(kind, err, tb):
+        if issubclass(kind, KeyboardInterrupt):
+            return sys.__excepthook__(kind, err, tb)
+        log.critical("Pulsar stopped", exc_info=(kind, err, tb))
+
+    def thread_ended(a):
+        if a.exc_type is not SystemExit:
+            log.error("%s stopped", a.thread.name if a.thread else "A background job", exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+
+    def unheard(a):
+        try:
+            log.warning("%s: %s", a.err_msg or "Ignored while cleaning up", type(a.object).__name__, exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+        except Exception:  # Python is closing: there may be no log left
+            pass
+    sys.excepthook, threading.excepthook, sys.unraisablehook = crashed, thread_ended, unheard
 
 
 def _version(pkg: str) -> str:

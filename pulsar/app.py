@@ -12,13 +12,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__
+from . import __version__, outgoing
 from .config import Settings, load_settings
 from .db import Database
 from .player import Player, crossfade_pref, load_prefs, normalize_pref, rescale_volumes, save_prefs, speed_pref, volume_pref
 from .loudness import Loudness
 from .people import People, kept_from_kids
 from .profiles import Profiles
+from .pulse import Pulse
 from .cache import Downloads
 from .covers import Covers
 from .calls import Calls
@@ -128,7 +129,8 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     trace = tracing.Trace(settings.data_dir / "debug", __version__)
     trace.detail = bool(load_prefs(settings.data_dir).get("trace_detail"))
     tracing.tap(trace)
-    tracing.watch_calls()
+    outgoing.watch()
+    pulse = Pulse(trace, tracing.memory_mb)
     trace.step("Pulsar's own code")
     db = Database(settings.db_path)
     trace.step("Your library")
@@ -240,6 +242,11 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.on_smart = smart_shuffle
     player.is_liked = lambda t: app.state.db.is_liked(t)
 
+    def health_changed():
+        now = app.state.health.light()
+        trace.note("health", now["title"], {"red": "error", "amber": "warn"}.get(now["light"], "info"), fix=now["text"])
+        player._broadcast({"type": "health", "health": now})
+
     def warm_hint(t):
         """The pointer is resting on a song: get it ready in case it gets clicked.
         Kept small so sweeping across a list doesn't start a pile of downloads."""
@@ -259,16 +266,19 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         app.state.http = webfetch.careful(httpx.AsyncClient(
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0), mounts={"all://127.0.0.1": None}  # never through a proxy
         ))
+        trace.ask = lambda: app.state.loop.call_soon_threadsafe(player._broadcast, {"type": "steps"})
         app.state.plugins.start()
         trace.step("Plugins")
         background = [asyncio.create_task(app.state.left_off.start())]
         if scan_on_start:
             trace.step("Ready")
             trace.opened()
+            outgoing.CALLS.keep(trace.folder)
             background.append(asyncio.create_task(trace.heartbeat()))
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
             app.state.people.start()
             jobs = [("Updates", lambda: app.state.updater.background(ahead=lambda: settings.auto_update))]
+            jobs += [("Speed over time", pulse.background), ("What leaves this PC", outgoing.CALLS.background)]
             jobs += [(type(x).__name__, x.background) for x in (app.state.syncer, app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts, app.state.completionist)]
             background += [asyncio.create_task(_keep(name, work, trace)) for name, work in jobs]
             if settings.shared:
@@ -288,12 +298,15 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         await _close({"where you were": now}, trace)
         await _close({"speakers": app.state.speakers.close, "wallpaper": lambda: asyncio.to_thread(app.state.watch.put_back), "lights": app.state.lights.put_back, "keyboard": app.state.keys.stop}, trace)
         await app.state.http.aclose()
+        trace.ask = None
         if scan_on_start:
+            await asyncio.to_thread(outgoing.CALLS.save)
+            await asyncio.to_thread(pulse.save)
             await asyncio.to_thread(trace.closed)
 
     app = FastAPI(title="Pulsar", version=__version__, lifespan=lifespan)
     app.state.settings = settings
-    app.state.trace = trace
+    app.state.trace, app.state.pulse = trace, pulse
     app.state.warm_hint = warm_hint
     app.state.listening_on = "shared" if settings.shared else "local"
     app.state.db = db
@@ -348,7 +361,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.copies = Copies(settings.data_dir)
     app.state.backups.on_made = app.state.copies.send
     app.state.backups.catch_up = lambda: app.state.copies.catch_up(app.state.backups.all(), app.state.backups.folder)
-    app.state.health = Health(on_change=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.health = Health(on_change=health_changed)
     app.state.health.backup = lambda: app.state.backups.error
     app.state.backups.on_trouble = lambda: app.state.loop.call_soon_threadsafe(app.state.health.on_change)
     app.state.helpers = Helpers(settings.data_dir, on_ready=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))

@@ -45,11 +45,12 @@ def main() -> None:
     app = create_app(settings)
 
     def restart():
+        app.state.trace.closed()
         relaunch("pulsar")
         os._exit(0)
 
     app.state.updater.restart = restart
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning")
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning", log_config=None)  # its errors go to our log
 
 
 if __name__ == "__main__":

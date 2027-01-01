@@ -1,11 +1,25 @@
 """Debugging: the flight recorder, what devices send in, the report, and that no secrets end up in it."""
+import asyncio
 import io
 import json
 import logging
+import socket
+import ssl
+import subprocess
+import sys
+import threading
 import time
 import zipfile
+from pathlib import Path
 
+import httpx
+import pytest
+
+from pulsar import diagnostics, outgoing, webengine
 from pulsar import trace as tr
+from pulsar.outgoing import Calls
+from pulsar.pulse import Pulse
+from tests.test_out import WEB, node
 
 
 def test_secrets_are_taken_out():
@@ -113,9 +127,297 @@ def test_a_crash_is_noticed_the_next_time(tmp_path):
     c.closed()
 
 
-def test_who_pulsar_talks_to():
-    c = tr.Calls()
-    for h in ("rr1.googlevideo.com", "rr2.googlevideo.com", "127.0.0.1", "192.168.1.4", "example.org"):
-        c.seen(h)
-    got = {g["who"]: g["count"] for g in c.list()}
-    assert got == {"YouTube": 2, "example.org": 1}
+# ---- what leaves this PC ----
+def test_who_pulsar_talks_to_and_how_much(tmp_path):
+    now = [time.mktime((2027, 1, 20, 12, 0, 0, 0, 0, -1))]
+    c = Calls(clock=lambda: now[0])
+    for h in ("rr1.googlevideo.com", "rr2.googlevideo.com", "127.0.0.1", "192.168.1.4", "fd7a::1", "tv.local", "nas", "example.org"):
+        c.add(h, 1, 100, 5000)
+    c.seen("lrclib.net")
+    got = {g["who"]: (g["count"], g["sent"], g["got"]) for g in c.list()}
+    assert got == {"YouTube": (2, 200, 10000), "example.org": (1, 100, 5000), "LRCLIB": (0, 0, 0)}
+    c.keep(tmp_path)
+    now[0] += 3 * 86400
+    c.add("example.org", 1, 1, 1)
+    c.save()
+    again = Calls(clock=lambda: now[0])
+    again.add("example.org", 1, 1, 1)  # counted before the file was read
+    again.keep(tmp_path)
+    of = lambda days: {g["who"]: g["sent"] for g in again.list(days)}
+    assert of(1) == {"example.org": 2} and of(7) == {"YouTube": 200, "example.org": 102, "LRCLIB": 0}
+    now[0] += 29 * 86400
+    assert of(30) == {"example.org": 2}
+    for i in range(40):
+        now[0] += 86400
+        again.add("example.org", 1)
+    assert len(again.days) == 30
+    (tmp_path / "outgoing.json").write_text('{"days": {"x": 3}}')
+    Calls().keep(tmp_path)  # a broken file is no reason not to start
+
+
+def test_the_sizes_are_the_real_ones(tmp_path, monkeypatch):
+    """A real encrypted connection on this PC, both ways Python makes them."""
+    key, cert = tmp_path / "k.pem", tmp_path / "c.pem"
+    _certificate(key, cert)
+    monkeypatch.setattr(outgoing, "CALLS", c := Calls())
+    there = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    there.load_cert_chain(cert, key)
+    here = ssl.create_default_context(cafile=str(cert))
+    outgoing.watch()
+
+    async def go():
+        async def answer(r, w):
+            await r.readexactly(3000)
+            w.write(b"y" * 70000)
+            await w.drain()
+            w.close()
+        srv = await asyncio.start_server(answer, "127.0.0.1", 0, ssl=there)
+        port = srv.sockets[0].getsockname()[1]
+        r, w = await asyncio.open_connection("127.0.0.1", port, ssl=here, server_hostname="songs.example.org")
+        w.write(b"x" * 3000)
+        assert len(await r.read(-1)) == 70000
+        w.close()
+
+        def plainly():
+            with socket.create_connection(("127.0.0.1", port)) as s, here.wrap_socket(s, server_hostname="songs.example.org") as t:
+                t.sendall(b"x" * 3000)
+                n, buf = 0, bytearray(9000)
+                while got := t.recv_into(buf):
+                    n += got
+                return n
+        assert await asyncio.to_thread(plainly) == 70000
+        srv.close()
+    asyncio.run(go())
+    g = c.list()[0]
+    assert (g["who"], g["count"], g["sent"], g["got"]) == ("songs.example.org", 2, 6000, 140000)
+
+
+def _certificate(key, cert):
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    k, name, now = ec.generate_private_key(ec.SECP256R1()), x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "test")]), datetime.datetime.now(datetime.timezone.utc)
+    c = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key()).serial_number(7).not_valid_before(now - datetime.timedelta(days=1))
+         .not_valid_after(now + datetime.timedelta(days=2)).add_extension(x509.SubjectAlternativeName([x509.DNSName("songs.example.org")]), False)
+         .add_extension(x509.BasicConstraints(True, None), True).sign(k, hashes.SHA256()))
+    key.write_bytes(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    cert.write_bytes(c.public_bytes(serialization.Encoding.PEM))
+
+
+# ---- speed over time ----
+def test_a_day_of_samples_goes_on_after_a_restart(tmp_path):
+    now, t = [1_800_000_000.0], tr.Trace(tmp_path)
+    p = Pulse(t, lambda: 200, clock=lambda: now[0], work=lambda: 0)
+    for i in range(26 * 60):
+        now[0] += 60
+        t.late = 2.5 if i == 1000 else 0.01
+        p.sample(window=500 if i % 5 == 0 else None)
+    assert len(p.samples) == 1440 and t.late == 0
+    rows = p.rows()
+    assert len(rows) <= 288 and max(r[4] for r in rows) == 2500 and rows[0][0] > now[0] - 86400 and rows[5][1:3] == [200, 500]
+    assert "program 200 to 200 MB, highest 200" in p.summary() and "longest wait 2500 ms" in p.summary()
+    tmp_path.mkdir(exist_ok=True)
+    p.save()
+    now[0] += 3600
+    q = Pulse(t, lambda: 210, clock=lambda: now[0], work=lambda: 0)
+    q.sample()
+    q.load()
+    assert q.samples[-1][1] == 210 and q.samples[0][1] == 200 and len(q.samples) < 1440
+    (tmp_path / "pulse.json").write_text("[[1,")
+    Pulse(t, lambda: 1).load()
+    assert Pulse(t, lambda: 1).summary() == ""
+
+
+def test_the_app_measures_itself(client):
+    client.app.state.pulse.sample()
+    assert len(client.get("/api/debug/pulse").json()["samples"][0]) == 5
+
+
+# ---- one timeline ----
+def test_what_a_phone_tells_later_lands_where_it_happened(client):
+    """The phone's clock is an hour ahead, and it was out of reach for five minutes."""
+    t, now = client.app.state.trace, time.time()
+    t._put("log", "the PC was busy", "warn", {}, now - 200)
+    t.note("log", "just now", "warn")
+    phone = (now + 3600) * 1000
+    client.post("/api/debug/from", json={"name": "iPhone", "now": phone, "events": [
+        {"kind": "network", "what": "early on", "level": "warn", "when": phone - 300_000}, {"kind": "network", "what": "a minute ago", "level": "warn", "when": phone - 60_000}]})
+    got = [e for e in client.get("/api/debug/events").json()["events"] if e["what"] in ("the PC was busy", "just now", "early on", "a minute ago")]
+    assert [e["what"] for e in got] == ["early on", "the PC was busy", "a minute ago", "just now"]
+    assert abs(got[0]["at"] - (now - 300)) < 5 and "when" not in got[0]["data"] and [e["n"] for e in got] != sorted(e["n"] for e in got)
+    client.post("/api/debug/from", json={"name": "Old page", "events": [{"kind": "page", "what": "from before this update", "late_s": 120, "when": phone}]})
+    assert abs(next(e for e in t.events if "before this update" in e["what"])["at"] - (now - 120)) < 5
+    text = client.get("/api/debug/report").text
+    assert text.rindex("early on") < text.rindex("the PC was busy") < text.rindex("just now")
+
+
+def test_only_one_devices_lines(client):
+    t = client.app.state.trace
+    t.note("log", "on the PC", "warn")
+    client.post("/api/debug/from", json={"name": "iPhone", "events": [{"kind": "page", "what": "on the phone", "level": "warn"}]})
+    r = client.get("/api/debug/events", params={"device": "iPhone"}).json()
+    assert [e["what"] for e in r["events"]] == ["on the phone"] and r["devices"] == ["This PC", "iPhone"]
+    assert "on the phone" not in [e["what"] for e in client.get("/api/debug/events", params={"device": "This PC"}).json()["events"]]
+
+
+# ---- the steps before ----
+def test_the_steps_before_a_problem_are_there_with_detail_off(client):
+    t, asked = client.app.state.trace, []
+    t.clear()
+    client.get("/api/player")
+    assert not [e for e in t.events if e["kind"] == "request"] and t.just
+    t.just.appendleft((t.clock() - 200, "request", "long before", {}))
+    t.ask = lambda: asked.append(1)
+    t.note("error", "It broke", "error")
+    said = [e["what"] for e in t.rows()]
+    assert said[-1] == "It broke" and any("/api/player answered 200" in s for s in said[:-1]) and "long before" not in said and asked == [1]
+    n = len(t.events)
+    client.get("/api/player")
+    t.note("log", "nothing much", "warn")  # not a reason to write everything down
+    assert len(t.events) == n + 1
+    client.post("/api/debug/mark", json={"text": "here"})
+    assert len(asked) == 2 and sum("/api/player answered" in e["what"] for e in t.events) == 2
+
+
+def test_a_problem_that_repeats_doesnt_write_everything_down(client):
+    t = client.app.state.trace
+    t.clear()
+    for i in range(40):
+        t.note("request", f"step {i}", "debug")
+        t.note("error", f"again {i}", "error")
+    assert sum(e["what"].startswith("step") for e in t.events) == 10
+
+
+def test_a_window_keeps_its_own_steps_until_something_goes_wrong():
+    a = node(f"""const sent = []; document.getElementsByTagName = () => []; Object.assign(globalThis, {{ innerWidth: 1, innerHeight: 1, devicePixelRatio: 1, isSecureContext: true }});
+globalThis.fetch = async (u, o) => {{ sent.push(...JSON.parse(o.body).events.map((e) => e.what)); return {{ ok: true, json: async () => ({{ detail: false }}) }}; }};
+const t = await import("{(WEB / 'js/trace.js').as_uri()}");
+t.note("page", "Opened #/library", "debug"); t.note("network", "odd", "warn");
+await t.send();
+const before = [...sent];
+const real = Date.now; Date.now = () => real() - 100000; t.note("click", "Pressed something long ago", "debug"); Date.now = real;
+t.note("click", "Pressed play", "debug"); t.note("freeze", "The page froze", "warn");
+await t.send();
+const frozen = sent.slice(before.length);
+t.note("click", "Pressed next", "debug"); t.keep(); await t.send();
+console.log(JSON.stringify([before, frozen, sent.slice(before.length + frozen.length)])); process.exit(0);""")
+    assert a == [["odd"], ["Opened #/library", "Pressed play", "The page froze"], ["Pressed next"]]
+
+
+def test_a_window_that_only_grows_is_noticed():
+    assert node(f"""const {{ grows }} = await import("{(WEB / 'js/trace.js').as_uri()}");
+const up = Array.from({{ length: 12 }}, (_, i) => 100 + i * 12), dips = up.map((n, i) => (i === 6 ? 90 : n));
+console.log(JSON.stringify([grows(up), grows(up.slice(1)), grows(dips), grows(up.map((n) => n / 4))])); process.exit(0);""") == [True, False, False, False]
+
+
+# ---- errors nobody sees ----
+@pytest.fixture
+def hooks(monkeypatch):
+    for where, name in ((sys, "excepthook"), (threading, "excepthook"), (sys, "unraisablehook")):
+        monkeypatch.setattr(where, name, getattr(where, name))
+    diagnostics._hear_everything()
+
+
+def test_errors_outside_every_answer_are_written_down(client, hooks):
+    t = client.app.state.trace
+    th = threading.Thread(target=lambda: 1 / 0, name="a-helper")
+    th.start(), th.join()
+    try:
+        raise KeyError("the main program")
+    except KeyError as e:
+        sys.excepthook(type(e), e, e.__traceback__)
+
+    class Bad:
+        def __del__(self):
+            raise ValueError("while tidying")
+    b = Bad()
+    del b
+    said = " | ".join(p["what"] for p in t.problems())
+    assert "a-helper stopped: ZeroDivisionError" in said and "the main program" in said and "while tidying" in said
+
+
+def test_the_servers_own_errors_reach_the_log():
+    """uvicorn has a log of its own unless it's told not to."""
+    here = Path(tr.__file__).parent
+    for name in ("__main__.py", "desktop.py"):
+        for line in (here / name).read_text(encoding="utf-8").splitlines():
+            if "uvicorn.run(" in line or "uvicorn.Config(" in line:
+                assert "log_config=None" in line, line
+
+
+def test_an_error_that_was_caught_isnt_told_twice(client):
+    t = client.app.state.trace
+    try:
+        1 / 0
+    except ZeroDivisionError as e:
+        t.caught("A job stopped", e)
+        logging.getLogger("uvicorn.error").error("Exception in ASGI application", exc_info=e)
+    assert sum("ZeroDivisionError" in e["what"] for e in t.events) == 1
+
+
+def test_a_song_that_cant_be_sent_says_why(client):
+    client.app.state.youtube.resolve = lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("no"))
+    client.get("/api/stream/yt:gone0000000")
+    assert any(p["kind"] in ("request", "error") and "/api/stream/" in p["what"] for p in client.app.state.trace.problems())
+
+
+def test_youtube_trouble_is_in_the_list(client):
+    for _ in range(3):
+        client.app.state.health.note("bad", "nope")
+    p = next(p for p in client.app.state.trace.problems() if p["kind"] == "health")
+    assert p["what"] == "Songs from YouTube aren't starting" and "Update the YouTube helpers" in p["data"]["fix"]
+
+
+def test_the_web_engines_crash_is_written_down_and_mended(tmp_path):
+    t, did = tr.Trace(tmp_path), []
+    assert webengine.Mender(t.note, lambda: did.append("reload"), lambda: did.append("restart")).failed(webengine.PAGE, "Crashed", 5) == "reload"
+    assert did == ["reload"] and t.problems()[0]["what"] == "The web engine crashed" and t.problems()[0]["data"]["kind"] == webengine.PAGE
+
+
+# ---- crashes ----
+START = """import os, sys, time
+from pathlib import Path
+from pulsar import trace
+t = trace.Trace(Path(sys.argv[1]), sys.argv[2])
+t.opened()
+print("up", flush=True)
+sys.stdin.readline()
+if sys.argv[3] == "crash":
+    import ctypes
+    ctypes.string_at(0)
+t.closed()
+"""
+
+
+def test_two_starts_close_together_keep_each_others_crash(tmp_path):
+    go = lambda v, how: subprocess.Popen([sys.executable, "-c", START, str(tmp_path), v, how], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    first = go("1.0", "crash")
+    assert first.stdout.readline() == "up\n"
+    second = go("1.1", "close")
+    assert second.stdout.readline() == "up\n"
+    first.communicate("\n")
+    assert first.returncode
+    second.communicate("\n")
+    t = tr.Trace(tmp_path, "1.2")
+    assert not [e for e in t.events if e["kind"] == "crash"]  # the second saw the first was still going
+    t.opened()
+    e = [e for e in t.events if e["kind"] == "crash"]
+    assert len(e) == 1 and "Pulsar 1.0" in e[0]["what"] and "it crashed" in e[0]["what"] and "string_at" in e[0]["data"]["stack"]
+    t.closed()
+    assert not list(tmp_path.glob("running*")) and not list(tmp_path.glob("crash*"))
+
+
+def test_trouble_since_the_last_update(tmp_path):
+    a = tr.Trace(tmp_path, "1.0")
+    a.note("error", "old trouble", "error")
+    a.opened(), a.closed()
+    assert a.since_update() is None
+    b = tr.Trace(tmp_path, "1.1")
+    b.opened()
+    b.note("error", "old trouble", "error"), b.note("error", "new trouble", "error"), b.closed()
+    for t in (b, tr.Trace(tmp_path, "1.1")):
+        if t is not b:
+            t._which_version()
+        u = t.since_update()
+        assert (u["from"], u["to"], [n["what"] for n in u["new"]]) == ("1.0", "1.1", ["new trouble"])

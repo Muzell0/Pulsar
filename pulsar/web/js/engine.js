@@ -37,7 +37,7 @@ const REST_MS = 10000;  // this long after the music stops, Web Audio sleeps too
 export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 export class Engine {
-  constructor(audio, { onBlocked, onError, onEnergy, wantsEnergy, onPlaying } = {}) {
+  constructor(audio, { onBlocked, onError, onEnergy, wantsEnergy, onPlaying, onNoEffects } = {}) {
     this.audio = audio;      // the player with the song the server says is playing
     this.spare = null;       // the other player: loads the next song (none on iPhone)
     this.spareId = null;     // the song in the spare player
@@ -59,6 +59,7 @@ export class Engine {
     this.state = null;
     this.onBlocked = onBlocked;
     this.onError = onError;
+    this.onNoEffects = onNoEffects;
     this.onEnergy = onEnergy;
     this.wantsEnergy = wantsEnergy;
     this.onPlaying = onPlaying;
@@ -658,7 +659,8 @@ export class Engine {
       this.applyVolume();  // the levellers take over from the players' own volume
       if (!this.audio.paused) this.ctx.resume();
       this.loop();
-    } catch {
+    } catch (e) {
+      this.onNoEffects?.(e);
       this.ctx = null; // the player still works, just without the beam reacting (or the equalizer)
       this.gains.clear();
       this.filters = [];

@@ -8,6 +8,11 @@ const FILES = [
   "fonts/unbounded.woff2", "fonts/instrument-sans.woff2", "icons/icon-192.png",
 ];
 
+// What breaks in here is written down through an open window (js/trace.js, Settings > Debugging).
+const broke = async (e) => (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))[0]?.postMessage({ trace: String(e?.message ?? e).slice(0, 300), stack: String(e?.stack ?? "").slice(0, 2000) });
+self.addEventListener("error", (e) => broke(e.error ?? e));
+self.addEventListener("unhandledrejection", (e) => broke(e.reason));
+
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });

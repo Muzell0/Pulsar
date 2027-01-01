@@ -132,13 +132,13 @@ def test_opening_it_again_brings_the_open_one_forward(pulsar):
 def test_quitting_finishes_what_it_started(pulsar):
     """The next start must not say the last one crashed."""
     t = pulsar.run()
-    until(lambda: (pulsar.dir / "debug" / "running.json").exists() and ask(pulsar, "/api/pc")["app"])
+    until(lambda: list((pulsar.dir / "debug").glob("running-*.json")) and ask(pulsar, "/api/pc")["app"])
     with httpx.stream("GET", f"{pulsar.url}/api/events?client=x&name=Phone", trust_env=False, timeout=5) as open_page:  # a phone that stays connected
         next(open_page.iter_raw())
         ask(pulsar, "/api/pc/quit", json={})
         t.join(12)
     assert not t.is_alive()
-    assert not (pulsar.dir / "debug" / "running.json").exists()
+    assert not list((pulsar.dir / "debug").glob("running-*.json"))
     assert pc.load(pulsar.dir)["starts"] == 0
 
 
@@ -362,6 +362,6 @@ def test_running_says_which_version(tmp_path):
     from pulsar.trace import Trace
     t = Trace(tmp_path / "debug", "1.0")
     t.opened()
-    assert json.loads((tmp_path / "debug" / "running.json").read_text())["version"] == "1.0"
+    assert json.loads(next((tmp_path / "debug").glob("running*.json")).read_text())["version"] == "1.0"
     t.closed()
-    assert not (tmp_path / "debug" / "running.json").exists()
+    assert not list((tmp_path / "debug").glob("running*.json"))

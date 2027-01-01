@@ -151,7 +151,7 @@ def _in_browser(settings, local: str) -> None:
         time.sleep(.25)  # it's just starting, or just closing
     from .app import create_app
     app = create_app(settings)
-    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", timeout_graceful_shutdown=2))  # open pages don't hold it up
+    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", log_config=None, timeout_graceful_shutdown=2))  # open pages don't hold it up
 
     def restart():
         relaunch("pulsar.desktop")
@@ -236,7 +236,7 @@ def _cant_start(webview, settings, what: str, fix: str) -> None:
 
 def _serve(app, settings) -> tuple[uvicorn.Server, threading.Thread]:
     """The server, in its own thread. Up, or its thread has ended, by the time this returns."""
-    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", timeout_graceful_shutdown=2))  # open pages don't hold it up
+    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", log_config=None, timeout_graceful_shutdown=2))  # open pages don't hold it up
 
     def run():
         try:

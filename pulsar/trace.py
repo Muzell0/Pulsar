@@ -32,9 +32,11 @@ log = logging.getLogger("pulsar.trace")
 
 KEEP = 5000                 # events in memory
 FILE_SIZE, FILES = 2_000_000, 3
+BEFORE, STEPS = 90, 200     # what it was doing right before a problem: this many seconds, this many things at most
 SLOW_MS = 1500              # an answer this slow is written down even with Detail off
 STALL, FROZEN = 0.4, 5.0    # seconds the app stood still: worth a line, and worth looking at what it was doing
 LEVELS = ("debug", "info", "warn", "error")
+HERE = "This PC"            # where something happened, when it wasn't a phone or a window
 QUIET = ("/api/events", "/api/stream/", "/api/debug", "/api/cover/")  # open for hours, or about this page itself
 
 _HIDE = [
@@ -142,6 +144,27 @@ def memory_mb() -> float | None:
         return None
 
 
+def _hold(f) -> None:
+    """Marks a file as belonging to a running Pulsar. Windows does that by itself for every open file."""
+    if os.name != "nt":
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _held(path: Path) -> bool:
+    if os.name == "nt":
+        return False  # deleting it says so
+    import fcntl
+    try:
+        with path.open() as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+
+
 class Trace:
     def __init__(self, folder: Path, version: str = "", clock=time.time):
         self.folder, self.version, self.clock = Path(folder), version, clock
@@ -153,20 +176,35 @@ class Trace:
         self.routes: dict[str, collections.deque] = {}
         self.devices: dict[str, dict] = {}
         self.checks: dict[str, dict] = {}          # the last check-up of each device (js/checkup.js)
+        self.just: collections.deque = collections.deque(maxlen=STEPS)  # small things, only written down when something goes wrong
+        self.ask = None                            # tells every open window to send its own last steps
+        self._asked = 0.0
+        self.late = 0.0                            # the longest wait since pulse.py last looked
+        self.updated: dict = {}                    # the last time another version started here
         self._groups: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._out: queue.Queue = queue.Queue()
         self._writer: threading.Thread | None = None
         self._beat = 0.0
+        self._closed = True
         self._watching = False
         self._load()
 
     # ---- writing ----
-    def note(self, kind: str, what: str, level: str = "info", **data) -> dict | None:
+    def note(self, kind: str, what: str, level: str = "info", /, **data) -> dict | None:
         """kind: request, error, player, device, start, stall, log, mark... `what` is one readable line."""
-        if level == "debug" and not self.detail:
+        return self._put(kind, what, level, data)
+
+    def _put(self, kind: str, what: str, level: str, data: dict, at: float | None = None, keep: bool = False) -> dict | None:
+        """`at`: when it happened, if that wasn't now. `keep`: also with Detail off."""
+        at = round(at or self.clock(), 3)
+        if level == "debug" and not self.detail and not keep:
+            self.just.append((at, kind, what, data))  # as it came: nothing is spent on it unless it's needed
             return None
-        e = {"n": 0, "at": round(self.clock(), 3), "kind": kind, "level": level, "what": hide(str(what)[:600])}
+        what = hide(str(what)[:600])
+        if kind == "mark" or level == "error" or (level == "warn" and kind in ("stall", "freeze")):
+            self._steps_before(kind, what, data)
+        e = {"n": 0, "at": at, "kind": kind, "level": level, "what": what}
         if data := {k: _clean(v) for k, v in data.items() if v not in (None, "", [], {})}:
             e["data"] = data
         with self._lock:
@@ -181,18 +219,47 @@ class Trace:
             self._writer.start()
         return e
 
-    def caught(self, what: str, err: BaseException, **data) -> dict | None:
+    def _steps_before(self, kind: str, what: str, data: dict) -> None:
+        """Something went wrong: what happened in the last minute and a half belongs to it, here and in every open window."""
+        if kind != "mark" and self._groups.get(self._key(kind, what), {}).get("count", 0) >= 10:
+            return  # the same thing over and over: the first ones showed it
+        since = self.clock() - BEFORE
+        while self.just:
+            try:
+                at, k, said, more = self.just.popleft()
+            except IndexError:  # another thread took the last one
+                break
+            if at >= since:
+                self._put(k, said, "debug", more, at, keep=True)
+        if self.ask and (kind == "mark" or (not data.get("device") and self.clock() - self._asked > 10)):  # a window sends its own along
+            self._asked = self.clock()
+            try:
+                self.ask()
+            except Exception:  # nobody's there, or Pulsar is closing
+                pass
+
+    def caught(self, what: str, err: BaseException, /, **data) -> dict | None:
         where = traceback.extract_tb(err.__traceback__)
         mine = next((f for f in reversed(where) if "pulsar" in f.filename.replace("\\", "/").split("/")), where[-1] if where else None)
         at = f" at {Path(mine.filename).name}:{mine.lineno} ({mine.name})" if mine else ""
+        try:
+            err._pulsar_told = True  # it may pass a log on its way out: once is enough
+        except AttributeError:
+            pass
         return self.note("error", f"{what}: {type(err).__name__}: {err}{at}", "error",
                          stack="".join(traceback.format_exception(type(err), err, err.__traceback__))[-4000:], **data)
 
+    @staticmethod
+    def _key(kind: str, what: str) -> str:
+        return f"{kind}|{re.sub(r'[0-9a-f]{8,}|[0-9]+|yt:[\w-]+', '#', what)[:160]}"
+
     def _group(self, e: dict) -> None:
         """The same problem again is one line with a count."""
-        key = f"{e['kind']}|{re.sub(r'[0-9a-f]{8,}|[0-9]+|yt:[\w-]+', '#', e['what'])[:160]}"
-        g = self._groups.setdefault(key, {"key": key, "kind": e["kind"], "level": e["level"], "what": e["what"], "count": 0, "first": e["at"]})
-        g.update(count=g["count"] + 1, last=e["at"], what=e["what"], data=e.get("data"), n=e["n"])
+        key = self._key(e["kind"], e["what"])
+        g = self._groups.setdefault(key, {"key": key, "kind": e["kind"], "level": e["level"], "what": e["what"], "count": 0, "first": e["at"], "last": 0})
+        g.update(count=g["count"] + 1, first=min(g["first"], e["at"]))
+        if e["at"] >= g["last"]:  # a phone that was out of reach tells later what happened before
+            g.update(last=e["at"], what=e["what"], data=e.get("data"), n=e["n"])
         if len(self._groups) > 300:
             self._groups.pop(min(self._groups, key=lambda k: self._groups[k]["last"]))
 
@@ -201,6 +268,7 @@ class Trace:
         return self.folder / "trace.jsonl"
 
     def _write(self) -> None:
+        lost = False
         while True:
             batch = [self._out.get()]
             time.sleep(0.5)  # a burst is one write
@@ -215,8 +283,11 @@ class Trace:
                             old.replace(self.folder / f"trace.{i}.jsonl")
                 with self.path.open("a", encoding="utf-8") as f:
                     f.writelines(json.dumps(e, ensure_ascii=False) + "\n" for e in batch)
-            except OSError:
-                pass  # a full disk mustn't take the music down with it
+                lost = False
+            except OSError as e:  # a full disk mustn't take the music down with it. It's said once, in memory
+                if not lost:
+                    lost = True
+                    self.note("disk", f"Pulsar couldn't write in its data folder: {e.strerror or type(e).__name__}", "error")
             for _ in batch:
                 self._out.task_done()
 
@@ -229,9 +300,11 @@ class Trace:
         for line in lines:
             try:
                 e = json.loads(line)
+                if not (isinstance(e["at"], (int, float)) and e["level"] in LEVELS and e["kind"] and e["what"]):
+                    continue
                 self.n += 1
                 self.events.append({**e, "n": self.n, "before": True})
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, KeyError):  # half a line, from when the power went out
                 continue
         for e in self.events:
             if e["level"] in ("warn", "error"):
@@ -242,6 +315,7 @@ class Trace:
             self.events.clear()
             self._groups.clear()
             self.routes.clear()
+            self.just.clear()
         for i in range(FILES):
             (self.folder / (f"trace.{i}.jsonl" if i else "trace.jsonl")).unlink(missing_ok=True)
 
@@ -252,33 +326,88 @@ class Trace:
         self.steps.append((what, at))
 
     def opened(self) -> None:
-        """Pulsar runs. If the last run never said goodbye, it crashed (or the PC went off): say so, with what's known."""
-        self.folder.mkdir(parents=True, exist_ok=True)
-        flag, crash = self.folder / "running.json", self.folder / "crash.txt"
+        """Pulsar runs. If the last run never said goodbye, it crashed (or the PC went off): say so, with what's known.
+        Each run has files of its own, so one that starts while another is still closing doesn't wipe what that one left."""
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+        except OSError:  # a full disk, or a folder that can't be written in: _write says so
+            pass
+        for flag in sorted(self.folder.glob("running*.json")):
+            self._ended(flag)
+        flag, crash = (self.folder / f"{x}-{os.getpid()}.{end}" for x, end in (("running", "json"), ("crash", "txt")))
+        try:
+            self._crash = crash.open("w", encoding="utf-8")
+            _hold(self._crash)
+            faulthandler.enable(self._crash)
+        except (OSError, ValueError, RuntimeError):
+            pass
+        try:
+            flag.write_text(json.dumps({"pid": os.getpid(), "version": self.version, "at": self.clock()}), encoding="utf-8")
+        except OSError:
+            pass
+        self._closed = False
+        self._which_version()
+        self.note("start", f"Pulsar {self.version} started in {self.steps[-1][1] if self.steps else 0} ms", system=self.system(),
+                  steps={k: v for k, v in self.steps})
+
+    def _ended(self, flag: Path) -> None:
+        """What an earlier run left behind, unless that one is still going."""
+        crash = flag.with_name(flag.name.replace("running", "crash")).with_suffix(".txt")
         try:
             was = json.loads(flag.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            was = None
+            was = {}
         try:
             stack = crash.read_text(encoding="utf-8", errors="replace").strip()
         except OSError:
             stack = ""
-        if was:
-            self.note("crash", f"Pulsar {was.get('version', '')} didn't close properly last time" + (", it crashed" if stack else ""),
-                      "error" if stack else "warn", stack=stack[-4000:], started=was.get("at"))
-        flag.write_text(json.dumps({"pid": os.getpid(), "version": self.version, "at": self.clock()}), encoding="utf-8")
+        if was.get("pid") != os.getpid() and _held(crash):
+            return
+        for f in (crash, flag):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:  # Windows: still open, so still going
+                return
+        self.note("crash", f"Pulsar {was.get('version', '')} didn't close properly last time" + (", it crashed" if stack else ""),
+                  "error" if stack else "warn", stack=stack[-4000:], started=was.get("at"))
+
+    def _which_version(self) -> None:
+        """Remembers when another version started here: trouble that began right after is the update's."""
+        f = self.folder / "version.json"
         try:
-            self._crash = crash.open("w", encoding="utf-8")
-            faulthandler.enable(self._crash)
-        except (OSError, ValueError, RuntimeError):
-            pass
-        self.note("start", f"Pulsar {self.version} started in {self.steps[-1][1] if self.steps else 0} ms", system=self.system(),
-                  steps={k: v for k, v in self.steps})
+            was = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            was = {}
+        if was.get("to") != self.version:
+            was = {"from": was.get("to"), "to": self.version, "at": self.clock()}
+            try:
+                f.write_text(json.dumps(was), encoding="utf-8")
+            except OSError:
+                pass
+        self.updated = was
+
+    def since_update(self) -> dict | None:
+        """{"from", "to", "at", "new": errors that never happened before it, oldest first}"""
+        u = self.updated
+        if not u.get("from"):
+            return None
+        new = sorted((g for g in self.problems() if g["level"] == "error" and g["first"] >= u["at"]), key=lambda g: g["first"])
+        return {**u, "new": [{"what": g["what"], "at": g["first"]} for g in new[:20]]}
 
     def closed(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         self.note("start", "Pulsar closed")
         self.flush()
-        (self.folder / "running.json").unlink(missing_ok=True)
+        try:
+            if getattr(self, "_crash", None):
+                faulthandler.disable()
+                self._crash.close()
+            for name in (f"crash-{os.getpid()}.txt", f"running-{os.getpid()}.json"):
+                (self.folder / name).unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def flush(self, wait: float = 2) -> None:
         until = time.time() + wait
@@ -297,7 +426,9 @@ class Trace:
                 before = time.monotonic()
                 await asyncio.sleep(0.5)
                 self._beat = time.monotonic()
-                if (late := self._beat - before - 0.5) > STALL:
+                late = self._beat - before - 0.5
+                self.late = max(self.late, late)
+                if late > STALL:
                     self.note("stall", f"Everything stood still for {late:.1f} s", "warn" if late > 1.5 else "info", seconds=round(late, 2))
         finally:
             self._watching = False
@@ -324,10 +455,11 @@ class Trace:
                 told = False
 
     # ---- requests ----
-    def request(self, method: str, route: str, status: int, ms: float, who: str = "") -> None:
-        self.routes.setdefault(f"{method} {route}", collections.deque(maxlen=200)).append(ms)
+    def request(self, method: str, route: str, status: int, ms: float, who: str = "", words: str = "", timed: bool = True) -> None:
+        if timed:
+            self.routes.setdefault(f"{method} {route}", collections.deque(maxlen=200)).append(ms)
         level = "error" if status >= 500 else "warn" if ms > SLOW_MS * 4 else "info" if status >= 400 or ms > SLOW_MS else "debug"
-        self.note("request", f"{method} {route} answered {status} in {ms:.0f} ms", level, device=who[:8])
+        self.note("request", f"{method} {route} answered {status} in {ms:.0f} ms" + (f": {words}" if words else ""), level, asked_by=who[:8])
 
     def speed(self) -> list[dict]:
         out = []
@@ -337,7 +469,9 @@ class Trace:
         return sorted(out, key=lambda r: -r["slow"])
 
     # ---- devices ----
-    def from_device(self, who: str, name: str, about: dict, events: list[dict]) -> None:
+    def from_device(self, who: str, name: str, about: dict, events: list[dict], now: float | None = None) -> None:
+        """`now`: what the device's own clock said as it sent this, so each event lands where it happened."""
+        here = self.clock()
         d = self.devices.setdefault(who, {"id": who[:8], "since": self.clock()})
         d.update(name=name, seen=self.clock(), about=_clean(about, 300))
         while len(self.devices) > 40:
@@ -345,9 +479,10 @@ class Trace:
         for e in events:
             if e["kind"] == "sound":
                 d.setdefault("starts", collections.deque(maxlen=60)).append(e.get("ms") or 0)
-            data = {k: v for k, v in e.items() if k not in ("kind", "what", "level", "at")}
-            if e["level"] != "debug" or self.detail:
-                self.note(e["kind"], e["what"], e["level"], device=name, **data)
+            when, late = e.get("when"), e.get("late_s")
+            ago = (now - when) / 1000 if now and isinstance(when, (int, float)) else late if isinstance(late, (int, float)) else 0
+            data = {k: v for k, v in e.items() if k not in ("kind", "what", "level", "when", "late_s")}
+            self._put(e["kind"], e["what"], e["level"], {"device": name, **data}, here - min(max(ago, 0), 7 * 86400), keep=True)
 
     def device_list(self) -> list[dict]:
         out = []
@@ -361,11 +496,15 @@ class Trace:
         with self._lock:
             return sorted((dict(g) for g in self._groups.values()), key=lambda g: -g["last"])
 
-    def find(self, after: int = 0, kind: str = "", level: str = "", q: str = "", limit: int = 300) -> list[dict]:
-        floor, words = LEVELS.index(level) if level in LEVELS else 0, q.lower().split()
+    def rows(self) -> list[dict]:
+        """Everything in the order it happened, which isn't always the order it came in."""
         with self._lock:
-            rows = list(self.events)
-        got = [e for e in rows if e["n"] > after and (not kind or e["kind"] == kind) and LEVELS.index(e["level"]) >= floor
+            return sorted(self.events, key=lambda e: e["at"])
+
+    def find(self, after: int = 0, kind: str = "", level: str = "", q: str = "", device: str = "", limit: int = 300) -> list[dict]:
+        floor, words = LEVELS.index(level) if level in LEVELS else 0, q.lower().split()
+        got = [e for e in self.rows() if e["n"] > after and (not kind or e["kind"] == kind) and LEVELS.index(e["level"]) >= floor
+               and (not device or (e.get("data") or {}).get("device", HERE) == device)
                and all(w in json.dumps(e, ensure_ascii=False).lower() for w in words)]
         return got[-limit:]
 
@@ -388,12 +527,13 @@ class Trace:
             out += [f"- {g['count']}x {g['what']}  (first {when(g['first'])}, last {when(g['last'])})"]
             if stack := (g.get("data") or {}).get("stack"):
                 out += ["```", stack.strip()[-1800:], "```"]
-        marks = [e for e in self.events if e["kind"] == "mark"][-5:]
+        rows = self.rows()
+        marks = [e for e in rows if e["kind"] == "mark"][-5:]
         for m in marks:
-            near = [e for e in self.events if m["at"] - 90 <= e["at"] <= m["at"] + 20]
+            near = [e for e in rows if m["at"] - 90 <= e["at"] <= m["at"] + 20]
             out += ["", f"## Marked: {m['what']} ({when(m['at'])})", "```", *[line(e) for e in near[-80:]], "```"]
         out += ["", "## Slowest answers", *[f"- {r['route']}: usually {r['usual']} ms, slow {r['slow']} ms, worst {r['worst']} ms, {r['count']} times" for r in self.speed()[:12]]]
-        out += ["", "## Last events", "```", *[line(e) for e in list(self.events)[-150:]], "```"]
+        out += ["", "## Last events", "```", *[line(e) for e in rows[-150:]], "```"]
         return unname("\n".join(out))  # a friend's name may be in lines from before you were friends
 
 
@@ -406,7 +546,7 @@ class LogTap(logging.Handler):
 
     def emit(self, r: logging.LogRecord) -> None:
         t = LogTap.trace and LogTap.trace()
-        if not t or r.name == log.name or getattr(r, "traced", False):
+        if not t or r.name == log.name or getattr(r, "traced", False) or (r.exc_info and getattr(r.exc_info[1], "_pulsar_told", False)):
             return
         try:
             level = "error" if r.levelno >= logging.ERROR else "warn" if r.levelno >= logging.WARNING else "debug"
@@ -425,65 +565,16 @@ def tap(trace: Trace) -> None:
         root.addHandler(LogTap(logging.INFO))
 
 
-# ---- who Pulsar talks to ----
-WHO = [("googlevideo.com", "YouTube", "The songs themselves"), ("music.youtube.com", "YouTube Music", "Searching, artists, albums and radio"), ("youtube.com", "YouTube", "Looking songs up"),
-       ("ytimg.com", "YouTube", "Covers"), ("googleusercontent.com", "YouTube Music", "Covers"), ("ggpht.com", "YouTube", "Pictures of artists"), ("sndcdn.com", "SoundCloud", "Songs and covers"), ("soundcloud.com", "SoundCloud", "Searching and songs"),
-       ("spotify.com", "Spotify", "Your playlists and the Spotify app"), ("scdn.co", "Spotify", "Covers"), ("lrclib.net", "LRCLIB", "Lyrics"), ("musicbrainz.org", "MusicBrainz", "Credits, labels and dates"),
-       ("coverartarchive.org", "Cover Art Archive", "Covers"), ("ntfy.sh", "ntfy", "Locked notes between you and your friends"), ("github.com", "GitHub", "Pulsar's own updates"), ("githubusercontent.com", "GitHub", "Pulsar's own updates"),
-       ("pypi.org", "PyPI", "YouTube helper updates"), ("pythonhosted.org", "PyPI", "YouTube helper updates"), ("audioscrobbler.com", "Last.fm", "Saving your plays"), ("listenbrainz.org", "ListenBrainz", "Saving your plays"),
-       ("setlist.fm", "setlist.fm", "Setlists"), ("bandsintown.com", "Bandsintown", "Concerts"), ("ticketmaster.com", "Ticketmaster", "Concerts"), ("itunes.apple.com", "Apple", "Finding podcasts and dates"), ("deezer.com", "Deezer", "Bringing in playlists"),
-       ("push.apple.com", "Apple", "Notifications to your iPhone"), ("fcm.googleapis.com", "Google", "Notifications to your phone"), ("open-meteo.com", "Open-Meteo", "The weather"), ("huggingface.co", "Hugging Face", "The lyrics maker, once"),
-       ("api.anthropic.com", "Claude", "What you asked, with your own key"), ("wikipedia.org", "Wikipedia", "About artists"), ("tidal.com", "TIDAL", "Your TIDAL library"), ("shazam.com", "Shazam", "Naming a song it heard")]
-
-
-class Calls:
-    """Counts each connection Pulsar opens to somewhere else, by asking Python itself, so nothing is missed."""
-
-    def __init__(self):
-        self.hosts: dict[str, dict] = {}
-        self.since = time.time()
-
-    def seen(self, host: str) -> None:
-        if not host or host in ("localhost", "0.0.0.0", "::") or host.startswith(("127.", "::1", "192.168.", "10.", "fe80")) or "." not in host:
-            return
-        h = self.hosts.setdefault(host, {"count": 0, "first": time.time()})
-        h["count"] += 1
-        h["last"] = time.time()
-        if len(self.hosts) > 500:
-            self.hosts.pop(min(self.hosts, key=lambda k: self.hosts[k]["last"]))
-
-    def list(self) -> list[dict]:
-        out: dict[tuple, dict] = {}
-        for host, h in list(self.hosts.items()):
-            _, who, why = next((w for w in WHO if host == w[0] or host.endswith("." + w[0])), (None, host, ""))
-            g = out.setdefault((who, why), {"who": who, "why": why, "count": 0, "last": 0, "hosts": []})
-            g["count"] += h["count"]
-            g["last"] = max(g["last"], h["last"])
-            g["hosts"].append(host)
-        return sorted(out.values(), key=lambda g: -g["last"])
-
-
-CALLS = Calls()
-_hooked = False
-
-
-def watch_calls() -> None:
-    global _hooked
-    if _hooked:
-        return
-    _hooked = True
-
-    def hook(event, args):
-        if event == "socket.getaddrinfo":
-            try:
-                host = args[0]
-                CALLS.seen((host.decode() if isinstance(host, bytes) else host or "").lower())
-            except Exception:
-                pass
-    sys.addaudithook(hook)
-
-
 # ---- between the visitor and the app ----
+def _why(body: bytes) -> str:
+    """The reason in an answer that says no, as its visitor sees it."""
+    try:
+        d = json.loads(body[:4000])["detail"]
+        return d[:200] if isinstance(d, str) else "something in the question wasn't right"
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 class Watch:
     """Times every answer, and turns a crash in one into a line in the list and words on the screen."""
 
@@ -496,19 +587,29 @@ class Watch:
         began, status, path = time.perf_counter(), 0, scope["path"]
         who = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"x-pulsar-client"), "")
 
+        quiet = path.startswith(QUIET)
+        told = quiet and not path.startswith("/api/stream/")  # a song that can't be sent counts, a missing cover doesn't
+
+        def tell(words=""):
+            nonlocal told
+            told = True
+            route = getattr(scope.get("route"), "path", None) or re.sub(r"/[^/]{12,}|:[^/]+", "/…", path)
+            self.trace.request(scope["method"], route, status, (time.perf_counter() - began) * 1000, who, words, timed=not quiet)
+
         async def out(msg):
             nonlocal status
             if msg["type"] == "http.response.start":
                 status = msg["status"]
-                if not path.startswith(QUIET):
-                    route = getattr(scope.get("route"), "path", None) or re.sub(r"/[^/]{12,}|:[^/]+", "/…", path)
-                    self.trace.request(scope["method"], route, status, (time.perf_counter() - began) * 1000, who)
+                if not told and status < 400 and not quiet:
+                    tell()
+            elif not told and status >= 400:
+                tell(_why(msg.get("body", b"")))
             await send(msg)
 
         try:
             await self.app(scope, receive, out)
         except Exception as e:
-            made = self.trace.caught(f"{scope['method']} {path} broke", e, device=who[:8])
+            made = self.trace.caught(f"{scope['method']} {path} broke", e, asked_by=who[:8])
             log.error("%s %s broke", scope["method"], path, exc_info=e, extra={"traced": True})
             if status:
                 raise

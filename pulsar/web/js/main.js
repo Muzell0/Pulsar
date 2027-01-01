@@ -413,6 +413,7 @@ let failuresInARow = 0;  // songs in a row that wouldn't play (see songFailed)
 const engine = new Engine(audio, {
   onBlocked: () => ($("#unlock").hidden = false),
   onError: () => songFailed(),
+  onNoEffects: (e) => trace.note("sound", `The equalizer and even volume couldn't start: ${e.message}`, "warn"),
   onEnergy: motion.beat,
   wantsEnergy: motion.beats,
   onPlaying: () => { failuresInARow = 0; },
@@ -1026,6 +1027,9 @@ function onEvent(msg) {
     store.refreshLibrary();
   } else if (["gaming", "back", "copied"].includes(msg.type)) {
     watch.onEvent(msg);
+  } else if (msg.type === "steps") {  // something went wrong on the PC, or someone marked this moment
+    trace.keep();
+    trace.send();
   } else if (msg.type === "pad") {
     gamepad.remote(msg);
   } else if (msg.type === "onair" || msg.type === "game") {
@@ -1176,6 +1180,6 @@ async function start() {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
   });
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").then(() => setTimeout(keepAll, 20000)).catch(() => {});
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").then(() => setTimeout(keepAll, 20000)).catch((e) => trace.note("page", `Pulsar can't be kept on this device: ${e.message}`, "warn"));
 }
 start();

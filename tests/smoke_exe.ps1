@@ -39,7 +39,7 @@ try {
 
   Start-Process $Exe -ArgumentList "--quit" -Wait
   Wait-For "it quits completely" 20 { (Running).Count -eq 0 }
-  if (Test-Path "$dir\data\debug\running.json") { throw "It didn't close the normal way, so the next start would say it crashed" }
+  if (Test-Path "$dir\data\debug\running*.json") { throw "It didn't close the normal way, so the next start would say it crashed" }
   Write-Host "ok: it closed the normal way"
 } catch {
   Write-Host "::error::$_"

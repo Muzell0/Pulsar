@@ -12,6 +12,7 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import trace as tr
+from ..outgoing import CALLS
 from ..player import save_prefs
 from ..sources import tools
 from .settings import _is_local
@@ -38,9 +39,11 @@ def overview(request: Request):
 
 
 @router.get("/events")
-def events(request: Request, after: int = 0, kind: str = "", level: str = "", q: str = ""):
+def events(request: Request, after: int = 0, kind: str = "", level: str = "", q: str = "", device: str = ""):
     t = _t(request)
-    return {"events": t.find(after, kind[:20], level, q[:100]), "kinds": sorted({e["kind"] for e in list(t.events)}), "last": t.n}
+    last, rows = t.n, list(t.events)
+    return {"events": t.find(after, kind[:20], level, q[:100], device[:80]), "kinds": sorted({e["kind"] for e in rows}), "last": last,
+            "devices": [tr.HERE, *sorted({d for e in rows if (d := (e.get("data") or {}).get("device"))} - {tr.HERE})]}
 
 
 class Event(BaseModel):
@@ -53,6 +56,7 @@ class Event(BaseModel):
 class Batch(BaseModel):
     name: str = Field(max_length=80)
     about: dict = {}
+    now: float | None = None  # its own clock, in milliseconds
     events: list[Event] = Field(max_length=120)
 
 
@@ -63,7 +67,7 @@ def from_device(body: Batch, request: Request):
     events = [e.model_dump() for e in body.events]
     if any(len(json.dumps(e)) > 12_000 for e in events):
         raise HTTPException(413, "That's too much at once")
-    _t(request).from_device(who[:80], body.name, body.about, events)
+    _t(request).from_device(who[:80], body.name, body.about, events, body.now)
     return {"detail": _t(request).detail}
 
 
@@ -149,6 +153,12 @@ def report_zip(request: Request):
     return Response(out.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="pulsar-debug-{time.strftime("%Y-%m-%d-%H%M")}.zip"'})
 
 
+@router.get("/pulse")
+def pulse(request: Request):
+    """How much memory and work Pulsar took over the last day."""
+    return {"samples": request.app.state.pulse.rows()}
+
+
 @router.get("/calls")
-def calls():
-    return {"since": tr.CALLS.since, "calls": tr.CALLS.list()}
+def calls(days: Literal[1, 7, 30] = 1):
+    return {"days": days, "calls": CALLS.list(days)}
