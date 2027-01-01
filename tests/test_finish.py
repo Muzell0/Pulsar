@@ -63,3 +63,21 @@ def test_the_tab_youre_on_is_in_view_on_a_phone():
     row.scrollLeft = 0; globalThis.innerWidth = 1400; you.showChosen(main2);
     console.log(JSON.stringify({ phone, pc: row.scrollLeft }));""")
     assert out == {"phone": [470, 0], "pc": 0}
+
+
+def test_a_picture_dropped_on_the_window_becomes_a_design_and_music_still_plays():
+    js = f"""
+    const on = {{}}; globalThis.addEventListener = (k, f) => (on[k] ??= []).push(f);
+    let box = null;
+    document.createElement = () => ({{ style: {{}}, classList: {{ toggle() {{}} }}, remove() {{ box = null; }}, querySelectorAll() {{ return [...this.innerHTML.matchAll(/data-to="(\\w+)"/g)].map(([, to]) => ({{ dataset: {{ to }}, classList: {{ toggle() {{}} }} }})); }} }});
+    document.body.append = (b) => {{ box = b; }};
+    const {{ dropZone }} = await import({(JS / 'drop.js').as_uri()!r});
+    dropZone(() => {{}});
+    const drag = async (...types) => {{
+      on.dragover.at(-1)({{ dataTransfer: {{ types: ["Files"], items: types.map((type) => ({{ type }})) }}, target: {{}}, preventDefault() {{}} }});
+      const said = box.querySelectorAll().map((x) => x.dataset.to);
+      await new Promise((ok) => setTimeout(ok, 450));  // the pointer left
+      return said;
+    }};
+    console.log(JSON.stringify([await drag("image/png"), await drag("image/png", "audio/mpeg"), await drag("audio/mpeg")]));"""
+    assert node(js) == [["look"], ["play", "queue"], ["play", "queue"]]

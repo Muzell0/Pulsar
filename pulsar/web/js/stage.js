@@ -5,13 +5,13 @@
 import { $, $$, art, artists, clock, esc, openDialog, sizesOf } from "./ui.js";
 import { current as lyricsOf, currentLine } from "./nowlyrics.js";
 import { SCENES, bands, play } from "./scenes.js";
-import { GADGETS, open as openGadget } from "./gadgets.js";
 import { motion } from "./theme.js";
 import * as aura from "./aura.js";
+import { later } from "./later.js";
 import * as store from "./store.js";
 
 let el = null, idle, hear = () => ({}), again = () => {}, seek = () => {}, last = null, page = null;
-let stopScene = null, gadget = null, words = null, wordsFor = "", looks = null, styles = null;
+let stopScene = null, gadget = null, words = null, wordsFor = "", looks = null, styles = null, gadgets = null;
 export const heard = () => hear();
 export const init = (ask, go) => { hear = ask; seek = go; };
 
@@ -20,13 +20,13 @@ const KEY = "pulsar.scene", WORDS = "cine:";
 const isWords = (id) => id.startsWith(WORDS);
 /** Every choice on one side, in order: [id, name]. */
 const list = (side) => (side === "words" ? Object.entries(styles?.STYLES ?? {}).map(([k, s]) => [WORDS + k, s.name])
-  : [["", "Cover"], ...Object.entries(looks?.LOOKS ?? {}).map(([k, [n]]) => [k, n]), ...Object.entries(SCENES).map(([k, [n]]) => [k, n]), ...Object.entries(GADGETS).map(([k, g]) => [k, g.name])]);
+  : [["", "Cover"], ...Object.entries(looks?.LOOKS ?? {}).map(([k, [n]]) => [k, n]), ...Object.entries(SCENES).map(([k, [n]]) => [k, n]), ...Object.entries(gadgets?.GADGETS ?? {}).map(([k, g]) => [k, g.name])]);
 const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 function scene() {
   const id = kept() ?? (page ? `${WORDS}beside` : "");
   return list(isWords(id) ? "words" : "players").some(([x]) => x === id) ? id : "";
 }
-const load = async () => { [looks, styles] = await Promise.all([looks ?? import("./players.js"), styles ?? import("./cinema.js")]); };
+const load = async () => { [looks, styles, gadgets] = await Promise.all([looks ?? import("./players.js"), styles ?? import("./cinema.js"), gadgets ?? later("gadgets")]); };
 function pick(id) {
   try { localStorage.setItem(KEY, id); localStorage.setItem(`${KEY}.${isWords(id) ? "words" : "players"}`, id); } catch {}
   show();
@@ -59,16 +59,16 @@ function show() {
   wordsFor = "";
   if (!el) return;
   const id = isOpen() ? scene() : "", canvas = $(".stage-canvas", el), box = $(".stage-gadget", el), cine = $(".cine", el);
-  const look = looks?.LOOKS[id], drawn = !!(SCENES[id] || look);
-  el.dataset.kind = isWords(id) ? "words" : drawn ? "scene" : GADGETS[id] ? "gadget" : "";
+  const look = looks?.LOOKS[id], old = gadgets?.GADGETS[id], drawn = !!(SCENES[id] || look);
+  el.dataset.kind = isWords(id) ? "words" : drawn ? "scene" : old ? "gadget" : "";
   el.dataset.view = id;
   look ? (el.dataset.own = "") : delete el.dataset.own;
   canvas.hidden = !drawn;
-  box.hidden = !GADGETS[id];
+  box.hidden = !old;
   cine.hidden = !isWords(id);
   if (SCENES[id]) stopScene = play(canvas, id, hear);
   if (look) stopScene = play(canvas, id, hear, () => { const one = look[1](); return (g, w, h, b, dt) => one(g, w, h, b, dt, facts()); });
-  if (GADGETS[id]) gadget = openGadget(box, id, hear);
+  if (old) gadget = gadgets.open(box, id, hear);
   if (isWords(id)) words = styles.show(cine, id.slice(WORDS.length), hear, { seek, small, calm: motion() !== "full" });
   if (!isOpen()) return;
   window.dispatchEvent(new Event("pulsar:buttons"));
@@ -85,10 +85,10 @@ export async function choose() {
   const tile = ([id, name], cls = "") => `<button type="button" class="view-tile ${cls}" data-view="${id}"${id === now ? ' aria-current="true"' : ""}>`;
   const wordTile = ([id, name]) => `${tile([id, name], "for-words")}<span class="view-pic cine-${id.slice(5)}"><b>${esc(styles.STYLES[id.slice(5)].sample ?? "la la")}</b></span><small>${esc(name)}</small></button>`;
   const lookTile = ([id, name]) => `${tile([id, name])}<span class="view-pic">${SCENES[id] || looks.LOOKS[id] ? `<canvas width="240" height="150" data-paint="${id}"></canvas>` : `<img alt="" src="${esc(last?.current?.cover ? art(small(last.current.cover)) : "")}"${last?.current?.cover ? "" : " hidden"}>${GADGETS[id] ? '<i></i>' : ""}`}</span><small>${esc(name)}</small></button>`;
-  const players = list("players"), old = players.filter(([id]) => GADGETS[id]);
+  const players = list("players"), old = players.filter(([id]) => gadgets.GADGETS[id]);
   d.innerHTML = `<div class="view-head"><h2>What fills the player</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
     <h3>Lyrics</h3><div class="view-grid">${list("words").map(wordTile).join("")}</div>
-    <h3>Players</h3><div class="view-grid">${players.filter(([id]) => !GADGETS[id]).map(lookTile).join("")}</div>
+    <h3>Players</h3><div class="view-grid">${players.filter(([id]) => !gadgets.GADGETS[id]).map(lookTile).join("")}</div>
     <h3>Old players</h3><div class="view-grid">${old.map(lookTile).join("")}</div>`;
   d.onclick = (e) => { const b = e.target.closest("[data-view]"); if (b) { d.close(); pick(b.dataset.view); } else if (e.target === d || e.target.closest("[data-close]")) d.close(); };
   d.showModal();

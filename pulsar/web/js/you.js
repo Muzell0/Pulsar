@@ -4,7 +4,7 @@
 import { api, post } from "./api.js";
 import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML, openMenu } from "./ui.js";
 import * as store from "./store.js";
-import * as past from "./past.js";
+import { use } from "./later.js";
 
 let kit;  // { ctx, TrackList, topPage }: what these pages need from views.js
 export const init = (k) => { kit = k; };
@@ -94,7 +94,7 @@ export async function week(main, arg, alive) {
       </div></div>`
     : `<p class="empty">Nothing played ${when}${back ? "" : " yet"}. Songs you play on any of your devices count here.</p>`}
   </div>`;
-  const picture = () => past.picture({ title: `My week, ${name}`, big: d.minutes.toLocaleString(), unit: "minutes of music", songs: d.top_tracks, names: d.top_artists.map((a) => a.name) });
+  const picture = () => use("past", (m) => m.picture({ title: `My week, ${name}`, big: d.minutes.toLocaleString(), unit: "minutes of music", songs: d.top_tracks, names: d.top_artists.map((a) => a.name) }));
   $$("[data-share]", main).forEach((b) => b.addEventListener("click", () => openMenu(b, [{ text: "As a picture", icon: "i-image", run: picture }, { text: "As text", icon: "i-link", run: () => share([
     `My week in music, ${name}`, `${plural(d.minutes, "minute")} listened`,
     song && `Top song: ${song.title} by ${artists(song)}`, artist && `Top artist: ${artist.name}`].filter(Boolean).join("\n")) }])));

@@ -5,11 +5,11 @@
 import { api, post } from "./api.js";
 import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText, undoToast } from "./ui.js";
 import * as store from "./store.js";
+import { use } from "./later.js";
 import * as sift from "./sift.js";
 import * as offline from "./offline.js";
 import * as platforms from "./platforms.js";
 import * as marks from "./marks.js";
-import * as tidy from "./tidy.js";
 import { saveRow } from "./phone.js";
 
 // ---------- shared view settings (remembered per device) ----------
@@ -245,7 +245,7 @@ export function itemMenu(it) {
   }
   if (it.kind === "smart") {
     return [{ text: "Play", icon: "i-play", run: () => playItem(it) }, { text: "Add to queue", run: () => playItem(it, true) }, ...saveRow(it.key, it.name), ...pin,
-      { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => tidy.deleteSmart(it.id, it.name) }];
+      { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => use("tidy", (m) => m.deleteSmart(it.id, it.name)) }];
   }
   if (it.kind === "artist") {
     return [
@@ -337,7 +337,7 @@ export function createMenu(anchor, parent = null) {
       if (parent) { await api(`/api/playlists/${id}/folder`, { method: "PUT", body: { folder_id: parent } }); store.refreshLibrary(); }
       location.hash = `#/playlist/${id}`;
     } },
-    { text: "Smart playlist", icon: "i-tune", run: () => tidy.editRules() },
+    { text: "Smart playlist", icon: "i-tune", run: () => use("tidy", (m) => m.editRules()) },
     { text: "Folder", icon: "i-folder", run: () => newFolder(parent) },
     { text: "From a list of songs", icon: "i-list", run: () => sift.paste() },
     { text: "Merge playlists", icon: "i-plus", run: () => sift.merge() },

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from pulsar import covers
+from pulsar.shell import Shell
 from tests.test_out import node
 
 WEB = Path(__file__).parents[1] / "pulsar" / "web"
@@ -194,3 +195,62 @@ def test_small_covers_dont_pile_up_and_odd_ones_go_out_as_they_are(tmp_path, mon
 def test_the_page_asks_for_the_small_ones():
     out = node(f"""const ui = await import({(JS / 'ui.js').as_uri()!r}); console.log(JSON.stringify(ui.pic("/api/cover/local:a")));""")
     assert "/api/cover/local:a?s=120" in out and "120w" in out and "600w" in out
+
+
+# ---- starting light ----
+LATER = re.findall(r'"(\w+)"', re.search(r"LATER = \[(.*?)\]", (JS / "later.js").read_text("utf-8"), re.S)[1])
+
+
+def test_pages_you_rarely_open_arent_loaded_at_the_start():
+    first = {Path(f).stem for f in Shell(WEB).scripts()}
+    assert not first & set(LATER), "something loaded at the start imports one of these"
+    assert len(first) < 100
+    asked = {n for f in JS.glob("*.js") for n in re.findall(r'(?<![\w.])(?:later|lazy|use|setup|loaded)\("(\w+)"', f.read_text("utf-8"))}
+    assert asked == set(LATER), "a name with no file behind it, or a file nobody asks for"
+
+
+def test_every_script_is_there_for_when_the_pc_is_away():
+    sw = (WEB / "sw.js").read_text("utf-8")
+    missing = [f.name for f in JS.glob("*.js") if f'"js/{f.name}"' not in sw]
+    assert not missing
+
+
+def test_every_page_asks_its_script_for_something_it_has():
+    views = (JS / "views.js").read_text("utf-8")
+    pages = re.findall(r'lazy\("(\w+)", \([^)]*\) => m\.(\w+)\(', views) + [x for f in JS.glob("*.js") for x in re.findall(r'use\("(\w+)", \((?:m|g)\) => (?:alive\(\) && )?[mg]\.(\w+)\(', f.read_text("utf-8"))]
+    assert len(pages) > 50
+    for file, name in pages:
+        assert re.search(rf"^export (?:async )?(?:function|const) {name}\b", (JS / f"{file}.js").read_text("utf-8"), re.M), f"{file}.js has no {name}"
+
+
+def test_a_script_is_set_up_once_and_a_failed_one_can_be_tried_again(tmp_path):
+    (tmp_path / "later.js").write_text((JS / "later.js").read_text("utf-8"), "utf-8")
+    (tmp_path / "ui.js").write_text("export const toast = () => {};", "utf-8")
+    (tmp_path / "past.js").write_text("export const log = []; export const init = (x) => log.push(x);", "utf-8")
+    (tmp_path / "story.js").write_text("""import { log } from "./past.js"; export const was = () => log.join();""", "utf-8")
+    (tmp_path / "package.json").write_text('{"type": "module"}', "utf-8")
+    out = node(f"""const l = await import({(tmp_path / 'later.js').as_uri()!r}), fs = await import("node:fs");
+    l.setup("past", (m) => m.init("ready"));
+    const before = l.loaded("story") === undefined, story = await l.later("story"), was = story.was();
+    await l.later("past"); l.setup("past", (m) => m.init("late"));
+    const said = await l.later("cards").then(() => "", (e) => e.message);
+    fs.writeFileSync({str(tmp_path / 'cards.js')!r}, "export const page = () => 7;");
+    const again = (await l.later("cards")).page();
+    console.log(JSON.stringify({{ before, was, all: story.was(), said, again }}));""")
+    assert out["before"] and out["was"] == "ready" and out["all"] == "ready,late"
+    assert "try again" in out["said"] and out["again"] == 7
+
+
+def test_every_name_a_script_asks_another_for_exists():
+    """One that doesn't keeps the whole page (or that part of it) from opening."""
+    has = {}
+    for f in JS.glob("*.js"):
+        s = f.read_text("utf-8")
+        has[f.name] = set(re.findall(r"^export (?:async )?(?:function\*?|const|let|class) ([\w$]+)", s, re.M)) | {n.split(" as ")[-1].strip() for b in re.findall(r"^export \{([^}]*)\}", s, re.M) for n in b.split(",")}
+        for line in re.findall(r"^export (?:const|let) ([^\n]*);", s, re.M):
+            has[f.name] |= set(re.findall(r"(?:^|, )([\w$]+) = ", line))
+    for f in JS.glob("*.js"):
+        for names, other in re.findall(r'^(?:import|export) \{([^}]*)\} from "\./([\w.-]+)"', f.read_text("utf-8"), re.M):
+            for n in names.split(","):
+                if n := n.split(" as ")[0].strip():
+                    assert n in has[other], f"{f.name} wants {n} from {other}"

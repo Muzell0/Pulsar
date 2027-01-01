@@ -18,14 +18,11 @@ import * as motion from "./motion.js";
 import * as nowlyrics from "./nowlyrics.js";
 import * as stage from "./stage.js";
 import * as aura from "./aura.js";
-import * as gadgets from "./gadgets.js";
 import * as wave from "./wave.js";
-import * as vinyl from "./vinyl.js";
 import * as speakers from "./speakers.js";
 import * as access from "./access.js";
 import "./layout.js";
 import * as origins from "./origins.js";
-import * as guess from "./guess.js";
 import * as guests from "./guests.js";
 import * as places from "./places.js";
 import "./designs.js";
@@ -48,7 +45,8 @@ import * as tune from "./tune.js";
 import * as spoken from "./spoken.js";
 import * as marks from "./marks.js";
 import * as find from "./find.js";
-import * as tidy from "./tidy.js";
+import { dropZone } from "./drop.js";
+import { keepAll, setup, use } from "./later.js";
 import * as mood from "./mood.js";
 import * as timing from "./timing.js";
 import * as pc from "./pc.js";
@@ -56,24 +54,17 @@ import * as command from "./command.js";
 import * as car from "./car.js";
 import * as tour from "./tour.js";
 import * as trace from "./trace.js";
-import * as debug from "./debug.js";
 import * as sift from "./sift.js";
 import * as lore from "./lore.js";
 import * as calm from "./calm.js";
 import * as flow from "./flow.js";
 import * as shape from "./shape.js";
-import * as scout from "./scout.js";
-import * as quiz from "./quiz.js";
-import * as records from "./records.js";
-import * as clip from "./clip.js";
 import * as ambient from "./ambient.js";
 import * as watch from "./watch.js";
 import * as desk from "./desk.js";
 import * as gamepad from "./gamepad.js";
-import * as run from "./run.js";
 import * as day from "./day.js";
 import * as ears from "./ears.js";
-import * as blind from "./blind.js";
 import * as sharein from "./sharein.js";
 import { menu as designMenu } from "./designs.js";
 
@@ -181,14 +172,14 @@ function trackMenu(anchor, t, { at, extra = [] } = {}) {
       { text: "Credits", icon: "i-people", run: () => credits(t) },
       { text: "Samples and covers", icon: "i-link", run: () => origins.kin(t) },
       { text: "Why this song?", icon: "i-info", run: () => find.why(t) },
-      ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => tidy.copies(t) }]),
+      ...(t.lookup ? [] : [{ text: "Find a better copy", icon: "i-repeat", run: () => use("tidy", (m) => m.copies(t)) }]),
       ...(t.lookup ? [] : [{ text: "Fix its details", icon: "i-paint", run: () => shape.fix(t) }]),
       { text: "Dates", icon: "i-clock", run: () => platforms.songDates(anchor, t, at) },
       { text: "Where it starts and ends", icon: "i-cut", run: () => tune.songEnds(t) },
       { text: "Sound format", icon: "i-tune", run: () => tune.hearing(t) },
     ] }, ...spoken.bookRow(t)]),
     ...(!t.spoken && people.sendMenu(t).length ? [{ text: "Send to a friend", icon: "i-send", sub: () => people.sendMenu(t) }] : []),
-    ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => clip.open(t, state?.current?.id === t.id ? currentPosition() : 0) }] : []),
+    ...(!t.spoken ? [{ text: "Clip for a story", icon: "i-image", run: () => use("clip", (m) => m.open(t, state?.current?.id === t.id ? currentPosition() : 0)) }] : []),
     ...(t.spoken ? [] : desk.songRow(t)),
     ...(t.url ? [{ text: "Copy link", icon: "i-link", run: () => copyText(t.url, "Link copied") }] : []),
     ...(extra.length ? [{ sep: true }, ...extra] : []),
@@ -463,7 +454,7 @@ async function songFailed() {
     failuresInARow = 0;
     return;
   }
-  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => tidy.copies(t)]] : []);
+  notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => use("tidy", (m) => m.copies(t))]] : []);
   setTimeout(() => { if (state?.current?.id === t?.id) post("/api/player/next").catch(() => {}); }, 1500);
 }
 
@@ -598,9 +589,9 @@ desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVo
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
 ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
   playing: () => (isOutput() && state?.playing && !state.external ? { volume: canSetVolume ? curve(Math.min(state.volume, engine.cap ?? 1)) : 1, lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (canSetVolume ? engine.audio.pulsarDb || 0 : 0) } : null) });
-blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source });
+setup("blind", (m) => m.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source }));
 let loudWas = null;  // what the volume was before a workout turned it down
-run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
+setup("run", (m) => m.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } }));
 gamepad.init({ smooth: () => moves() === "full", toggle: () => controls.play(), next: () => controls.next(), prev: () => controls.prev(), like: () => store.toggleLike(state?.current), seek: (by) => nudgeSeek(by), volume: (by) => nudgeVolume(by),
   search: () => focusSearch(), full: () => stage.toggle(() => stage.draw(state)), fullscreen: () => stage.isFull() });
 stage.init(() => {
@@ -613,12 +604,12 @@ stage.init(() => {
 }, (t) => attempt(() => post("/api/player/seek", { value: t })));
 aura.init({ state: () => state, hear: () => stage.heard(), surprise: () => find.surprise() });
 views.usePlayer({ dock: (box) => stage.dock(box, () => stage.draw(state)), undock: stage.undock });
-vinyl.init({ play });
+setup("vinyl", (m) => m.init({ play }));
 origins.init({ play, current: () => state?.current });
-quiz.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
-guess.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
+setup("quiz", (m) => m.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) }));
+setup("guess", (m) => m.init({ play, pause: () => state?.playing && post("/api/player/pause").catch(() => {}) }));
 places.init({ play, speaker: () => !!state?.playing && isOutput() });
-gadgets.init({
+setup("gadgets", (m) => m.init({
   volume: () => state?.volume ?? 1, setVolume: (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); },
   seek: (x) => attempt(() => post("/api/player/seek", { value: x * (state?.current?.duration ?? 0) })),
   lists: () => (store.summary.playlists ?? []).filter((p) => p.count),
@@ -629,7 +620,7 @@ gadgets.init({
   },
   seekBy: (d) => attempt(() => post("/api/player/seek", { value: Math.max(0, currentPosition() + d) })),
   jump: (i) => attempt(() => post("/api/player/jump", { index: i })), close: () => stage.close(),
-});
+}));
 addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
@@ -964,7 +955,7 @@ document.addEventListener("keydown", (e) => {
   if ($("dialog[open]") || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && e.key === "k") { e.preventDefault(); return command.open(); }
-  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); return debug.mark(); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "d") { e.preventDefault(); return void use("debug", (m) => m.mark()); }
   if (mod && !e.shiftKey && e.key === "l") { e.preventDefault(); return focusSearch(); }
   const typing = e.target.closest("input, textarea, [contenteditable]") && e.target.type !== "range";
   if (typing) return;
@@ -1018,9 +1009,9 @@ function onEvent(msg) {
   } else if (msg.type === "speaker") {
     around.onSpeaker(msg);
   } else if (msg.type === "disc") {
-    records.onEvent(msg);
+    use("records", (m) => m.onEvent(msg));
   } else if (msg.type === "out-now") {
-    scout.outNow(msg);
+    use("scout", (m) => m.outNow(msg));
   } else if (msg.type === "podcasts") {
     spoken.onEvent(msg);
   } else if (msg.type === "releases") {
@@ -1161,7 +1152,7 @@ async function start() {
   plugins.init({ play });
   phone.init({ play, tokenQuery: () => (getToken() ? `?token=${encodeURIComponent(getToken())}` : "") });
   speakers.init({ engine, state: () => state, mine: () => isOutput() && !state?.external, redraw: connect.redraw });
-  tidy.dropZone((id) => { if (location.hash === `#/playlist/${id}`) route(); });
+  dropZone(play, (id) => { if (location.hash === `#/playlist/${id}`) route(); });
   api("/api/focus").then((r) => { pc.onFocus(r.focus); if (state) tune.draw(state); }).catch(() => {});
   api("/api/alarm").then((a) => a.ringing && pc.onAlarm({ ringing: true, snooze: a.snooze_minutes })).catch(() => {});
   tour.maybe(!info.used && !store.summary.liked && !store.summary.playlists?.length);
@@ -1182,6 +1173,6 @@ async function start() {
     if (!up && !wasDown) { wasDown = true; toast("Lost the connection to Pulsar. Reconnecting…"); }
     if (up && wasDown) { wasDown = false; toast("Reconnected"); }
   });
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").then(() => setTimeout(keepAll, 20000)).catch(() => {});
 }
 start();

@@ -8,7 +8,7 @@ import { luminance } from "./theme.js";
 import { subHead, share } from "./you.js";
 import * as circles from "./circles.js";
 import * as together from "./together.js";
-import * as gifts from "./gifts.js";
+import { later, loaded, setup, use } from "./later.js";
 import { doorHTML } from "./guests.js";
 import { calendarMenu, gigsSection } from "./credits.js";
 
@@ -18,7 +18,7 @@ export const init = (c) => {
   const mine = { friends: () => friends, avatar, reload: async () => { await loadFriends(); if (open?.alive()) open.draw(); } };
   circles.init(c, mine);
   together.init(c, mine);
-  gifts.init(c, mine);
+  setup("gifts", (m) => m.init(c, mine));
 };
 
 export let profiles = { active: "me", has_pin: false, profiles: [{ id: "me", name: "", color: "#1ed760", kid: false, limits: {} }], colors: [] };
@@ -58,7 +58,8 @@ export async function onEvent(msg) {
   if (msg.group_gone) toast(`${msg.group_gone} is over, or you were taken out of it`);
   if (msg.picked) { toast(`${msg.picked}'s song of the day: ${msg.text}`, { action: "Show", run: () => (location.hash = "#/friends") }); await circles.loadDays(); }
   together.onEvent(msg);
-  gifts.onEvent(msg);
+  if (msg.gift) use("gifts", (m) => m.onEvent(msg));
+  else loaded("gifts")?.onEvent(msg);
   if (msg.taste) return circles.onTaste(msg.taste);
   if (msg.played) toast(msg.liked ? `${msg.played} liked ${msg.title}, the song you sent` : `${msg.played} played ${msg.title}, the song you sent`);
   if (msg.asked) toast(`${msg.asked} wants to be friends`, { action: "Show", run: () => (location.hash = "#/friends") });
@@ -166,7 +167,7 @@ export async function friendsPage(main, _, alive) {
         <div class="settings-row"><p style="margin:0">You're <b>${esc(d.name)}</b> to them.</p><button class="ghost small" id="rename">Change name</button></div>
         <p class="fine">${PRIVACY} <button class="linky" id="friends-off">Turn off friends</button></p></section>` : ""}</div>`;
     const input = $("#friend-code", main), box = $(".gift-box", main);
-    if (box) gifts.section(box);
+    if (box) use("gifts", (m) => m.section(box));
     if (input) { input.value = typed; if (typing === "friend-code") input.focus(); }
   }
   const PRIVACY = "Notes to friends go through ntfy.sh, a free message service. They're locked on this PC first, so ntfy can see that something was sent, when, and from which internet address, but not what it says.";
@@ -230,7 +231,7 @@ function friendMenu(anchor, f) {
     { text: "Message", icon: "i-chat", run: () => (location.hash = `#/messages/${f.id}`) },
     { text: "Compare taste", icon: "i-people", run: () => circles.compare(f) },
     together.blendRow(f),
-    ...gifts.friendRows(f),
+    ...(loaded("gifts")?.friendRows(f) ?? []),
     { text: "Share a playlist with them", icon: "i-list", run: () => setTimeout(() => together.newMenu(anchor)) },
     ...(f.song?.id ? [{ text: `React to ${f.song.title}`, icon: "i-heart", run: () => setTimeout(() => circles.reactMenu(anchor, f)) }] : []),
     ...(f.song?.id ? [{ text: `Play ${f.song.title}`, icon: "i-play", run: () => ctx.play([f.song], 0, { source: null }) }, { text: "Add their song to the queue", icon: "i-plus", run: () => ctx.enqueue(f.song) }] : []),
@@ -274,6 +275,7 @@ const stamp = (at) => {
 const STATE = { sending: "Sending", sent: "Sent", delivered: "Delivered", failed: "Not delivered. They haven't opened Pulsar in two weeks." };
 
 export async function messagesPage(main, id, alive) {
+  later("gifts").catch(() => {});  // voice notes, ready before you tap one: a phone only plays what a tap started
   if (!id) return chatList(main, alive);
   const gid = id.match(/^group-([0-9a-f]{32})$/)?.[1];
   if (!gid && !/^[0-9a-f]{64}$/.test(id)) throw new Error("That conversation isn't here anymore.");
@@ -327,7 +329,7 @@ export async function messagesPage(main, id, alive) {
   const send = async () => {
     const text = box.value.trim();
     if (!text && !song && !voice) return;
-    const r = await attempt(() => voice ? gifts.sendVoice(id, voice, text, song, moment ? from : null) : post(`${base}/messages`, { text, track: song && store.clean(song), start: song && moment ? from : null }));
+    const r = await attempt(() => voice ? loaded("gifts").sendVoice(id, voice, text, song, moment ? from : null) : post(`${base}/messages`, { text, track: song && store.clean(song), start: song && moment ? from : null }));
     if (!r) return;
     box.value = ""; song = voice = null; moment = false; drawSong(); grow();
     list.push(r); drawLog(); log.scrollTop = log.scrollHeight;
@@ -340,16 +342,16 @@ export async function messagesPage(main, id, alive) {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.attach !== undefined) { song = ctx.current(); from = song ? ctx.position() : 0; moment = false; if (!song) toast("Play a song first, then send it from here"); drawSong(); }
-    if (b.dataset.record !== undefined) { const v = await gifts.record(b); if (v && alive()) { voice = v; drawSong(); if (!song) toast("Add the song it's about with the note button, or send it as it is"); } return; }
+    if (b.dataset.record !== undefined) { const v = await use("gifts", (m) => m.record(b)); if (v && alive()) { voice = v; drawSong(); if (!song) toast("Add the song it's about with the note button, or send it as it is"); } return; }
     if (b.dataset.hear !== undefined) { const a = new Audio(URL.createObjectURL(voice.blob)); a.play(); return; }
     if (b.dataset.mute !== undefined) { voice = null; drawSong(); }
-    if (b.dataset.voice !== undefined) return void gifts.hear(list[b.closest(".msg").dataset.i].id);
+    if (b.dataset.voice !== undefined) return void use("gifts", (m) => m.hear(list[b.closest(".msg").dataset.i].id));
     if (b.dataset.from !== undefined) { moment = !moment; drawSong(); }
     if (b.dataset.react !== undefined) return circles.reactMenu(b, who());
     if (b.dataset.drop !== undefined) { song = null; drawSong(); }
     if (b.dataset.their !== undefined) ctx.play([who().song], 0, { source: null });
     if (b.dataset.menu !== undefined) gid ? circles.groupMenu(b, who()) : friendMenu(b, who());
-    if (b.dataset.song !== undefined) { const m = list[b.closest(".msg").dataset.i]; if (m.voice) await gifts.hear(m.id); circles.playFrom(m.track, m.start); }
+    if (b.dataset.song !== undefined) { const m = list[b.closest(".msg").dataset.i]; if (m.voice) await use("gifts", (g) => g.hear(m.id)); circles.playFrom(m.track, m.start); }
     if (b.dataset.older !== undefined) {
       const r = await attempt(() => api(`${base}/messages?before=${list[0].at}`));
       if (!r || !alive()) return;
