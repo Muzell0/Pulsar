@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..sync import SyncError, merge, snapshot
+from ..sync import BIGGEST, SyncError, merge, snapshot
 from .settings import _is_local
 
 router = APIRouter(prefix="/api/sync")
@@ -31,8 +32,15 @@ async def get_snapshot(request: Request):
 @router.post("/merge")
 async def post_merge(request: Request):
     st = request.app.state
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "That isn't a Pulsar library.")
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > BIGGEST:
+            raise HTTPException(413, "That library is too big to sync.")
     try:
-        body = await request.json()
+        body = await asyncio.to_thread(json.loads, raw)
         changes = await asyncio.to_thread(merge, st.people.owner_db, st.settings.data_dir, body)
     except SyncError as e:
         raise HTTPException(400, str(e))

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import secrets
 import time
@@ -30,6 +31,7 @@ import httpx
 
 from . import keep
 from .db import Database
+from .models import Track
 from .themes import ThemeStore
 
 log = logging.getLogger("pulsar.sync")
@@ -37,6 +39,10 @@ log = logging.getLogger("pulsar.sync")
 VERSION = 1
 EVERY = 5 * 60          # seconds between automatic syncs
 FORGET_GONE = 180 * 86400  # deletions older than this are forgotten
+BIGGEST = 300_000_000   # bytes: many times the biggest library anyone has
+
+ID = re.compile(r"[A-Za-z0-9_-]{1,64}")  # playlists, folders and themes
+SONG_ID = re.compile(r"(?:yt|sc|local|pod|plug):[\w:.=%~-]{1,300}", re.ASCII)
 
 
 class SyncError(Exception):
@@ -77,6 +83,55 @@ def snapshot(db: Database, data_dir: Path) -> dict:
             "folders": folders, "themes": store.all(), "gone": gone}
 
 
+# ---- what the other PC sends, looked through before any of it is used ---------------------
+def _text(v, most: int = 1000) -> str | None:
+    return v[:most] if isinstance(v, str) and v else None
+
+
+def _time(v) -> float:
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0
+
+
+def _web(v) -> str | None:
+    """A picture or a page: on the web, or a cover of Pulsar's own."""
+    return v if isinstance(v, str) and len(v) <= 4000 and v.startswith(("https://", "http://", "/api/")) else None
+
+
+def _song(t) -> dict | None:
+    if not isinstance(t, dict) or not isinstance(t.get("id"), str) or not SONG_ID.fullmatch(t["id"]):
+        return None
+    t = {**t, **{k: _web(t[k]) for k in ("cover", "url") if k in t}}
+    try:
+        Track.model_validate(t)
+    except ValueError:
+        return None
+    return t
+
+
+def _rows(snap: dict, key: str, ids: re.Pattern = ID) -> list[dict]:
+    found = snap.get(key)
+    return [r for r in found if isinstance(r, dict) and isinstance(r.get("id"), str) and ids.fullmatch(r["id"])] if isinstance(found, list) else []
+
+
+def checked(snap: dict) -> dict:
+    """The snapshot with only what really is a song, playlist, folder or theme. Anything else in it is left out."""
+    folders = [{"id": f["id"], "name": _text(f.get("name")), "parent_id": f.get("parent_id") if isinstance(f.get("parent_id"), str) else None, "origin": _text(f.get("origin"), 40),
+                "created_at": _time(f.get("created_at")), "updated_at": _time(f.get("updated_at")) or None} for f in _rows(snap, "folders")]
+    playlists = []
+    for p in _rows(snap, "playlists"):
+        items = [{"track": t, "added_at": _time(i.get("added_at")), "added_by": _text(i.get("added_by"), 200)}
+                 for i in (p.get("items") if isinstance(p.get("items"), list) else []) if isinstance(i, dict) and (t := _song(i.get("track")))]
+        playlists.append({"id": p["id"], "name": _text(p.get("name")), "description": _text(p.get("description"), 20_000), "origin": _text(p.get("origin"), 40),
+                          "origin_url": _web(p.get("origin_url")), "image": _web(p.get("image")), "owner": _text(p.get("owner")), "folder_id": _text(p.get("folder_id")),
+                          "collaborative": bool(p.get("collaborative")), "created_at": _time(p.get("created_at")), "updated_at": _time(p.get("updated_at")), "items": items})
+    gone = []
+    for g in _rows(snap, "gone", re.compile(f"{ID.pattern}|{SONG_ID.pattern}", re.ASCII)):
+        if g.get("kind") in ("like", "playlist", "folder", "theme") and (ID, SONG_ID)[g["kind"] == "like"].fullmatch(g["id"]) and _time(g.get("at")):
+            gone.append({"kind": g["kind"], "id": g["id"], "at": float(g["at"])})
+    return {"likes": [{"id": t["id"], "track": t, "liked_at": _time(k.get("liked_at"))} for k in _rows(snap, "likes", SONG_ID) if (t := _song(k.get("track")))],
+            "playlists": playlists, "folders": folders, "themes": [{**t, "updated": _time(t.get("updated"))} for t in _rows(snap, "themes")], "gone": gone}
+
+
 # ---- merge ------------------------------------------------------------------------------
 @dataclass
 class Changes:
@@ -101,9 +156,10 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
         raise SyncError("The other Pulsar is a different version. Update both PCs, then sync again.")
     if snap.get("instance") == instance_id(data_dir):
         raise SyncError("That link is this PC's own Pulsar. Use the link from your main PC.")
+    snap = checked(snap)
     ch = Changes()
     now = time.time()
-    gone_remote: dict[tuple[str, str], float] = {(g["kind"], g["id"]): float(g["at"]) for g in snap.get("gone") or []}
+    gone_remote: dict[tuple[str, str], float] = {(g["kind"], g["id"]): g["at"] for g in snap["gone"]}
 
     with db.conn() as c:
         gone_here = {(r["kind"], r["id"]): r["at"] for r in c.execute("SELECT kind, id, at FROM sync_gone")}
@@ -115,9 +171,9 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
 
         # folders first, so playlists can go in them
         local_folders = {r["id"]: dict(r) for r in c.execute("SELECT * FROM folders")}
-        for f in snap.get("folders") or []:
-            fid = f.get("id")
-            if not fid or gone_here.get(("folder", fid), 0) >= _folder_time(f):
+        for f in snap["folders"]:
+            fid = f["id"]
+            if gone_here.get(("folder", fid), 0) >= _folder_time(f):
                 continue
             mine = local_folders.get(fid)
             if mine is None:
@@ -128,7 +184,7 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
             elif _folder_time(f) > _folder_time(mine) and (f.get("name") != mine["name"] or f.get("parent_id") != mine["parent_id"]):
                 c.execute("UPDATE folders SET name = ?, updated_at = ? WHERE id = ?", (f.get("name") or mine["name"], f.get("updated_at"), fid))
                 ch.folders += 1
-        for f in snap.get("folders") or []:  # parents, once every folder exists
+        for f in snap["folders"]:  # parents, once every folder exists
             fid, parent = f.get("id"), f.get("parent_id")
             mine = local_folders.get(fid)
             if mine and _folder_time(f) >= _folder_time(mine) and parent != mine.get("parent_id"):
@@ -138,9 +194,9 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
 
         # liked songs
         liked_here = {r["id"]: r["liked_at"] for r in c.execute("SELECT id, liked_at FROM likes")}
-        for lk in snap.get("likes") or []:
-            tid = lk.get("id")
-            if not tid or tid in liked_here or gone_here.get(("like", tid), 0) >= lk.get("liked_at", 0):
+        for lk in snap["likes"]:
+            tid = lk["id"]
+            if tid in liked_here or gone_here.get(("like", tid), 0) >= lk["liked_at"]:
                 continue
             c.execute("INSERT INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
                       (tid, json.dumps(lk["track"]), lk.get("liked_at") or now))
@@ -150,15 +206,15 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
         # playlists
         local_pl = {r["id"]: dict(r) for r in c.execute("SELECT id, updated_at, origin_url FROM playlists")}
         by_url = {p["origin_url"]: pid for pid, p in local_pl.items() if p["origin_url"]}
-        for p in snap.get("playlists") or []:
-            pid = p.get("id")
-            if not pid or gone_here.get(("playlist", pid), 0) >= p.get("updated_at", 0):
+        for p in snap["playlists"]:
+            pid = p["id"]
+            if gone_here.get(("playlist", pid), 0) >= p["updated_at"]:
                 continue
             # The same import or Spotify mirror made separately on each PC: keep this PC's.
             if p.get("origin_url") and by_url.get(p["origin_url"], pid) != pid:
                 continue
             mine = local_pl.get(pid)
-            if mine and mine["updated_at"] >= p.get("updated_at", 0):
+            if mine and mine["updated_at"] >= p["updated_at"]:
                 continue
             folder = p.get("folder_id") if p.get("folder_id") in local_folders else None
             if mine:
@@ -175,8 +231,7 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
             c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
             c.executemany(
                 "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
-                [(pid, i, it["track"]["id"], json.dumps(it["track"]), it.get("added_at") or now, it.get("added_by"))
-                 for i, it in enumerate(p.get("items") or []) if (it.get("track") or {}).get("id")])
+                [(pid, i, it["track"]["id"], json.dumps(it["track"]), it["added_at"] or now, it["added_by"]) for i, it in enumerate(p["items"])])
             ch.playlists += 1
 
         # what the other Pulsar deleted
@@ -204,7 +259,7 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
         c.execute("DELETE FROM sync_gone WHERE at < ?", (now - FORGET_GONE,))
     db._liked_cache = None
 
-    ch.themes = ThemeStore(data_dir).merge(snap.get("themes") or [],
+    ch.themes = ThemeStore(data_dir).merge(snap["themes"],
                                            {iid: at for (kind, iid), at in gone_remote.items() if kind == "theme"})
     return ch
 
