@@ -11,7 +11,8 @@ Only the other PC ever starts a connection, so the main PC never needs to reach 
 
 What syncs: liked songs, playlists (with their songs), folders and your saved themes.
 Deleting something deletes it on the other PC too: each Pulsar remembers what was
-deleted and when (the sync_gone table, themes-gone.json). When both sides changed
+deleted and when (the sync_gone table, themes-gone.json), and which likes came back after that
+(sync_back), so an undo or a restored backup isn't deleted again. When both sides changed
 the same playlist, the newer change wins. Downloads, history and settings stay per PC.
 """
 from __future__ import annotations
@@ -76,11 +77,12 @@ def snapshot(db: Database, data_dir: Path) -> dict:
                            " folder_id, collaborative FROM playlists"):
             playlists.append({**dict(r), "items": items.get(r["id"], [])})
         folders = [dict(r) for r in c.execute("SELECT id, name, parent_id, origin, created_at, updated_at FROM folders")]
-        gone = [dict(r) for r in c.execute("SELECT kind, id, at FROM sync_gone")]
+        gone = [{**dict(r), "sealed": bool(r["sealed"])} for r in c.execute("SELECT kind, id, at, sealed FROM sync_gone")]
+        back = [dict(r) for r in c.execute("SELECT kind, id, at FROM sync_back")]
     store = ThemeStore(data_dir)
     gone += [{"kind": "theme", "id": k, "at": v} for k, v in store.gone().items()]
     return {"version": VERSION, "instance": instance_id(data_dir), "likes": likes, "playlists": playlists,
-            "folders": folders, "themes": store.all(), "gone": gone}
+            "folders": folders, "themes": store.all(), "gone": gone, "back": back}
 
 
 # ---- what the other PC sends, looked through before any of it is used ---------------------
@@ -127,9 +129,10 @@ def checked(snap: dict) -> dict:
     gone = []
     for g in _rows(snap, "gone", re.compile(f"{ID.pattern}|{SONG_ID.pattern}", re.ASCII)):
         if g.get("kind") in ("like", "playlist", "folder", "theme") and (ID, SONG_ID)[g["kind"] == "like"].fullmatch(g["id"]) and _time(g.get("at")):
-            gone.append({"kind": g["kind"], "id": g["id"], "at": float(g["at"])})
+            gone.append({"kind": g["kind"], "id": g["id"], "at": float(g["at"]), "sealed": g["kind"] == "playlist" and g.get("sealed") is True})
+    back = [{"id": b["id"], "at": float(b["at"])} for b in _rows(snap, "back", SONG_ID) if b.get("kind") == "like" and _time(b.get("at"))]
     return {"likes": [{"id": t["id"], "track": t, "liked_at": _time(k.get("liked_at"))} for k in _rows(snap, "likes", SONG_ID) if (t := _song(k.get("track")))],
-            "playlists": playlists, "folders": folders, "themes": [{**t, "updated": _time(t.get("updated"))} for t in _rows(snap, "themes")], "gone": gone}
+            "playlists": playlists, "folders": folders, "themes": [{**t, "updated": _time(t.get("updated"))} for t in _rows(snap, "themes")], "gone": gone, "back": back}
 
 
 # ---- merge ------------------------------------------------------------------------------
@@ -160,14 +163,28 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
     ch = Changes()
     now = time.time()
     gone_remote: dict[tuple[str, str], float] = {(g["kind"], g["id"]): g["at"] for g in snap["gone"]}
+    sealed = {g["id"] for g in snap["gone"] if g["sealed"]}  # in a time capsule there: not in the trash here, that would be a way to peek
 
     with db.conn() as c:
         gone_here = {(r["kind"], r["id"]): r["at"] for r in c.execute("SELECT kind, id, at FROM sync_gone")}
 
         def mark_gone(kind: str, iid: str, at: float) -> None:
             if gone_here.get((kind, iid), 0) < at:
-                c.execute("INSERT OR REPLACE INTO sync_gone (kind, id, at) VALUES (?, ?, ?)", (kind, iid, at))
+                c.execute("INSERT OR REPLACE INTO sync_gone (kind, id, at, sealed) VALUES (?, ?, ?, ?)", (kind, iid, at, int(kind == "playlist" and iid in sealed)))
                 gone_here[(kind, iid)] = at
+
+        # likes that came back after they were deleted, here or there: the older deletion is forgotten on both
+        back = {r["id"]: r["at"] for r in c.execute("SELECT id, at FROM sync_back WHERE kind = 'like'")}
+        for b in snap["back"]:
+            if back.get(b["id"], 0) < b["at"]:
+                back[b["id"]] = b["at"]
+                c.execute("INSERT OR REPLACE INTO sync_back (kind, id, at) VALUES ('like', ?, ?)", (b["id"], b["at"]))
+        for tid, at in back.items():
+            if gone_here.get(("like", tid), at + 1) <= at:
+                c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (tid,))
+                del gone_here[("like", tid)]
+            if gone_remote.get(("like", tid), at + 1) <= at:
+                del gone_remote[("like", tid)]
 
         # folders first, so playlists can go in them
         local_folders = {r["id"]: dict(r) for r in c.execute("SELECT * FROM folders")}
@@ -226,8 +243,8 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
                           " folder_id = ?, collaborative = ?, updated_at = ? WHERE id = ?", (*fields, pid))
             else:
                 c.execute("INSERT INTO playlists (name, description, origin, origin_url, image, owner, folder_id, collaborative,"
-                          " updated_at, id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                          (*fields, pid, p.get("created_at") or now))
+                          " updated_at, id, created_at, songs_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                          (*fields, pid, p.get("created_at") or now, p.get("updated_at") or now))
             c.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (pid,))
             c.executemany(
                 "INSERT INTO playlist_items (playlist_id, pos, track_id, track, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)",
@@ -242,7 +259,8 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
             elif kind == "playlist":
                 r = c.execute("SELECT updated_at FROM playlists WHERE id = ?", (iid,)).fetchone()
                 if r and r["updated_at"] <= at:
-                    keep.bin_playlist(c, iid)
+                    if iid not in sealed:
+                        keep.bin_playlist(c, iid)
                     c.execute("DELETE FROM library_meta WHERE item = ?", (f"playlist:{iid}",))
                     c.execute("DELETE FROM playlists WHERE id = ?", (iid,))
                     ch.playlists_removed += 1
@@ -256,7 +274,8 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
                 ch.folders += 1
             if kind != "theme":
                 mark_gone(kind, iid, at)
-        c.execute("DELETE FROM sync_gone WHERE at < ?", (now - FORGET_GONE,))
+        for table in ("sync_gone", "sync_back"):
+            c.execute(f"DELETE FROM {table} WHERE at < ?", (now - FORGET_GONE,))
     db._liked_cache = None
 
     ch.themes = ThemeStore(data_dir).merge(snap["themes"],

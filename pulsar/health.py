@@ -1,4 +1,5 @@
 """The YouTube light: green while songs start normally, amber when something is off, red when they don't.
+It's also amber while backups don't work.
 
 It goes by how the last songs really went, so it can turn amber before you notice anything.
 """
@@ -21,12 +22,13 @@ class Health:
         self.seen: deque = deque(maxlen=LOOK)  # (time, how it went, what was said)
         self.fallback = lambda: False  # playing through downloads right now?
         self.waiting = lambda: None    # a helper version that's ready for the next start
+        self.backup = lambda: None     # {"at", "text"} when the last backup didn't work
         self._said = "ok"
 
     def note(self, how: str, words: str = "") -> None:
         """how: "ok", "odd" (it worked, with a warning) or "bad"."""
         self.seen.append((self.clock(), how, words))
-        now = self.light()["light"]
+        now = self._youtube()["light"]
         if now != self._said:
             self._said = now
             if self.on_change:
@@ -38,6 +40,12 @@ class Health:
         self.note("odd" if any(o in text for o in OMENS) else "ok", text[:300])
 
     def light(self) -> dict:
+        h = self._youtube()
+        if h["light"] == "ok" and (e := self.backup()):
+            return {"light": "amber", "title": "Your library isn't being backed up", "fix": "backup", "text": e["text"]}
+        return h
+
+    def _youtube(self) -> dict:
         recent = [s for s in self.seen if s[0] > self.clock() - HOURS * 3600]
         last = [s[1] for s in recent]
         words = " ".join(s[2] for s in recent if s[1] == "bad").lower()

@@ -127,6 +127,33 @@ def test_a_time_capsule(client):
     assert st.capsules.open_due(now=time.time() + 1e7) == []
 
 
+def test_a_capsule_keeps_everything_and_never_gets_lost(client, monkeypatch):
+    from pulsar import keep
+    st, db = client.app.state, client.app.state.db
+    pid, fid = db.create_playlist("Winter", "cold", tracks=[yt_track("a"), yt_track("b")]), db.create_folder("Box")
+    db.move_playlist(pid, fid)
+    keep.set_cover(db, pid, "/api/playlist-cover/" + "a" * 16 + ".png")
+    st.capsules.seal(pid, time.time() + 9e6)
+    assert keep.trash(db) == []
+    later = time.time() + 1e7
+    real = keep.put_whole
+
+    def stop(*a):
+        real(*a)
+        raise OSError("the power went out")
+    monkeypatch.setattr(keep, "put_whole", stop)
+    with pytest.raises(OSError):
+        st.capsules.open_due(now=later)
+    assert st.capsules.public()[0]["count"] == 2 and not db.playlist(pid)  # still there, and not twice
+    monkeypatch.setattr(keep, "put_whole", real)
+    st.capsules.open_due(now=later)
+    p = db.playlist(pid)
+    assert p["cover"] and p["folder_id"] == fid and p["count"] == 2 and not st.capsules.public()
+    # one sealed by an older Pulsar
+    st.past.put("capsules", {"old1": {"name": "Older", "description": "", "tracks": [yt_track("c").model_dump()], "dates": [5.0], "sealed": 1e9, "opens": 1.1e9}})
+    assert st.capsules.open_due()[0]["name"] == "Older" and db.playlist("old1")["added"][0][0] == 5.0
+
+
 def test_reading_a_pasted_list():
     text = """# my list
     1. Daft Punk - One More Time (Official Video) 5:20

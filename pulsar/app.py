@@ -314,10 +314,14 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.updater = Updater(keep=settings.data_dir / "versions")
     app.state.day, app.state.ready = Day(app.state), Ready(app.state)
     app.state.focus = Focus(player, lambda: app.state.db, yt)
-    app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()})
+    app.state.backups = Backups(settings.data_dir, lambda: {pid: p.db for pid, p in app.state.people.all.items()},
+                                lambda: app.state.people.profiles.saved(), lambda saved, ids: app.state.people.adopt(saved, ids))
     app.state.copies = Copies(settings.data_dir)
     app.state.backups.on_made = app.state.copies.send
+    app.state.backups.catch_up = lambda: app.state.copies.catch_up(app.state.backups.all(), app.state.backups.folder)
     app.state.health = Health(on_change=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
+    app.state.health.backup = lambda: app.state.backups.error
+    app.state.backups.on_trouble = lambda: app.state.loop.call_soon_threadsafe(app.state.health.on_change)
     app.state.helpers = Helpers(settings.data_dir, on_ready=lambda: player._broadcast({"type": "health", "health": app.state.health.light()}))
     app.state.health.waiting = lambda: app.state.helpers.waiting
     app.state.health.fallback = lambda: bool(getattr(yt, "download_mode", False))

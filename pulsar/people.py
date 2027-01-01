@@ -164,6 +164,15 @@ class People:
         self._start(self._make(p["id"]))
         return p
 
+    def adopt(self, saved: dict, ids: list[str]) -> list[str]:
+        """Profiles that come back with a backup. Called from a worker thread. Returns their names."""
+        new = self.profiles.adopt(saved, ids)
+        for p in new:
+            me = self._make(p["id"])
+            if self._running:
+                self.state.loop.call_soon_threadsafe(self._start, me)
+        return [p["name"] for p in new]
+
     def change(self, pid: str, changes: dict) -> dict:
         p = self.profiles.change(pid, changes)
         self.all[pid].friends._changed.set()

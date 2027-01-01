@@ -45,7 +45,7 @@ async def copies_on(body: CopyIn, request: Request):
         await asyncio.to_thread(st.copies.turn_on, body.folder, body.password)
     except safe.SafeError as e:
         raise _no(e)
-    await asyncio.to_thread(st.backups.make, "by hand")  # the first copy goes there now
+    await asyncio.to_thread(st.backups.try_make, "by hand")  # the first copy goes there now
     return st.copies.status()
 
 
@@ -63,10 +63,10 @@ async def copies_restore(request: Request, password: str = Form(max_length=200),
     st, blob = _st(request), await file.read(MAX_FILE)
     try:
         plain = await asyncio.to_thread(safe.unlock, blob, password)
-        await asyncio.to_thread(st.backups.restore_bytes, plain)
+        before = await asyncio.to_thread(st.backups.restore_bytes, plain)
     except (safe.SafeError, ValueError) as e:
         raise _no(e)
-    return {"ok": True}
+    return {"ok": True, "profiles": before["profiles"]}
 
 
 class PackIn(BaseModel):

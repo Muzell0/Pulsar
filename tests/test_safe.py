@@ -6,9 +6,22 @@ import sqlite3
 
 import pytest
 
+from fastapi.testclient import TestClient
+
 from pulsar import safe
+from pulsar.app import create_app
+from pulsar.config import Settings
 from pulsar.updater import Updater, UpdateError
+from tests.conftest import FakeSoundCloud
 from tests.test_updater import repos  # noqa: F401
+
+
+@pytest.fixture
+def fresh(tmp_path, fake_yt):
+    """Pulsar on a PC that has nothing yet."""
+    app = create_app(Settings(music_dirs=[], data_dir=tmp_path / "fresh", path=tmp_path / "fresh.toml"), youtube=fake_yt, soundcloud=FakeSoundCloud(), scan_on_start=False)
+    with TestClient(app) as c:
+        yield c
 
 
 def test_a_file_only_opens_with_its_password():
@@ -33,13 +46,16 @@ def test_nightly_copies_go_to_the_other_folder(client, tmp_path):
     client.post("/api/playlists", json={"name": "Made later"})
     bad = client.post("/api/copies/restore", data={"password": "secret2"}, files={"file": files[0].read_bytes()})
     assert bad.status_code == 400
-    assert client.post("/api/copies/restore", data={"password": "secret1"}, files={"file": files[0].read_bytes()}).json() == {"ok": True}
+    assert client.post("/api/copies/restore", data={"password": "secret1"}, files={"file": files[0].read_bytes()}).json() == {"ok": True, "profiles": []}
     assert "Made later" not in [p["name"] for p in client.get("/api/playlists").json()["playlists"]]
+    mine = files[0].name[len("Pulsar backup 2026-01-01"):]
     for i in range(1, 20):
-        (stick / f"Pulsar backup 2020-01-{i:02}.pulsar").write_bytes(b"old")
+        (stick / f"Pulsar backup 2020-01-{i:02}{mine}").write_bytes(b"old")
+    (stick / "Pulsar backup 2020-01-01 Laptop 00ff.pulsar").write_bytes(b"another PC's")
+    (stick / "Pulsar backup 2020-01-01.pulsar").write_bytes(b"an older Pulsar's")
     (stick / "my thesis.docx").write_bytes(b"keep")
     client.post("/api/backups")
-    assert len([f for f in stick.iterdir() if safe.COPY.match(f.name)]) == safe.KEEP_COPIES and (stick / "my thesis.docx").exists()
+    assert len([f for f in stick.iterdir() if f.name.endswith(mine)]) == safe.KEEP_COPIES and len([f for f in stick.iterdir() if safe.COPY.match(f.name)]) == safe.KEEP_COPIES + 2 and (stick / "my thesis.docx").exists()
     files = [stick / "x"]
     client.app.state.copies.set  # the folder goes away: the backup itself still works, and Settings says so
     for f in stick.iterdir():
@@ -48,7 +64,55 @@ def test_nightly_copies_go_to_the_other_folder(client, tmp_path):
     stick.write_text("not a folder now")
     assert client.post("/api/backups").status_code == 200
     assert "couldn't reach" in client.get("/api/copies").json()["error"]
+    stick.unlink()  # plugged in again: the next look copies what was missed, once
+    b = client.app.state.backups
+    b.catch_up()
+    assert len(list(stick.iterdir())) == 1 and client.get("/api/copies").json()["error"] is None
+    next(stick.iterdir()).unlink()
+    b.catch_up()
+    assert not list(stick.iterdir())
     assert client.delete("/api/copies").json()["on"] is False
+
+
+def test_a_locked_copy_brings_everyone_to_a_fresh_pc(client, tmp_path, fresh):
+    st = client.app.state
+    st.people.profiles.set_pin("1234", None)
+    client.post("/api/profiles", json={"name": "Mia", "kid": True})
+    mia = next(p for p in st.people.profiles.all if p["name"] == "Mia")
+    st.people.all[mia["id"]].db.create_playlist("Mia's songs")
+    cover = "ab" * 8 + ".png"
+    (st.settings.data_dir / "covers").mkdir(exist_ok=True)
+    (st.settings.data_dir / "covers" / cover).write_bytes(b"cover")
+    client.put("/api/copies", json={"folder": str(tmp_path / "stick"), "password": "secret1"})
+    blob = next((tmp_path / "stick").iterdir()).read_bytes()
+
+    new = fresh.app.state
+    send = lambda: fresh.post("/api/copies/restore", data={"password": "secret1"}, files={"file": blob}).json()  # noqa: E731
+    assert send() == {"ok": True, "profiles": ["Mia"]}
+    got = next(p for p in new.people.profiles.all if p["id"] == mia["id"])
+    assert got["kid"] and got["color"] == mia["color"] and new.people.profiles.has_pin
+    assert [p["name"] for p in new.people.all[mia["id"]].db.playlists()] == ["Mia's songs"]
+    assert (new.settings.data_dir / "covers" / cover).read_bytes() == b"cover"
+    new.people.profiles.set_pin("9999", "1234")
+    assert send()["profiles"] == []
+    new.people.profiles.check_pin("9999")  # this PC's own PIN stays
+
+
+def test_a_backup_that_fails_says_so(client, monkeypatch):
+    import errno
+    st = client.app.state
+    real = st.backups.make
+    def full(*a):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(st.backups, "make", full)
+    assert st.backups.try_make() is None
+    assert "disk is full" in client.get("/api/backups").json()["error"]["text"]
+    h = client.get("/api/health").json()["health"]
+    assert h["light"] == "amber" and h["fix"] == "backup"
+    assert "disk is full" in client.post("/api/backups").json()["detail"]
+    monkeypatch.setattr(st.backups, "make", real)
+    assert client.post("/api/backups").status_code == 200
+    assert client.get("/api/backups").json()["error"] is None and client.get("/api/health").json()["health"]["light"] == "ok"
 
 
 def test_moving_to_a_new_pc(client, tmp_path):

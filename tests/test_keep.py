@@ -18,7 +18,7 @@ def new(client, n=3, name="Mix"):
 
 def age(client, pid, days):
     with client.app.state.db.conn() as c:
-        c.execute("UPDATE playlists SET updated_at = updated_at - ? WHERE id = ?", (days * 86400, pid))
+        c.execute("UPDATE playlists SET updated_at = updated_at - ?, songs_at = songs_at - ? WHERE id = ?", (days * 86400, days * 86400, pid))
 
 
 short = lambda tracks: [t["id"].rstrip("x") for t in tracks]  # noqa: E731
@@ -113,3 +113,24 @@ def test_a_synced_delete_goes_to_the_trash_too(client, tmp_path):
 @pytest.mark.parametrize("data,kind", [(b"\xff\xd8\xff\xe0", "jpg"), (b"RIFF1234WEBPVP8", "webp"), (b"GIF89a", "gif"), (b"<html>", None)])
 def test_picture_kind(data, kind):
     assert keep.picture_kind(data) == kind
+
+
+def test_a_new_name_doesnt_hide_yesterdays_songs(client):
+    pid = new(client)
+    age(client, pid, 5)
+    client.patch(f"/api/playlists/{pid}", json={"name": "Renamed"})
+    db = client.app.state.db
+    keep.set_cover(db, pid, None)
+    db.move_playlist(pid, None)
+    client.post(f"/api/playlists/{pid}/remove", json={"index": 0})
+    days = client.get(f"/api/playlists/{pid}/history").json()["days"]
+    assert [d["count"] for d in days] == [2, 3]
+
+
+def test_the_trash_keeps_a_playlists_older_days(client):
+    pid = new(client)
+    age(client, pid, 5)
+    client.post(f"/api/playlists/{pid}/remove", json={"index": 0})
+    client.delete(f"/api/playlists/{pid}")
+    client.post(f"/api/trash/{pid}")
+    assert [d["count"] for d in client.get(f"/api/playlists/{pid}/history").json()["days"]] == [2, 3]

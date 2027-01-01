@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -26,13 +27,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from . import __version__, pc
+from .sync import instance_id
 from .updater import newer
 
 log = logging.getLogger("pulsar.safe")
 
 MAGIC = b"PULSAR1"
 KEEP_COPIES = 14
-COPY = re.compile(r"^Pulsar backup \d{4}-\d\d-\d\d\.pulsar$")
+COPY = re.compile(r"^Pulsar backup \d{4}-\d\d-\d\d(?: .{1,24} ([0-9a-f]{4}))?\.pulsar$")  # without a PC's name: from before 0.21
+MOST_COVERS = 100_000_000  # bytes of covers you picked that go along with a copy
 ARRIVING = "arriving"
 # What moves to a new PC besides the libraries. Caches, downloads and this PC's own things stay.
 FILES = ("themes.json", "claude.json", "mixes.json", "plugins.json", "profiles.json", "push.json", "alarm.json", "player.json", "pc.json", "spotify_token.json", "sync.json", "youtube-cookies.txt")
@@ -120,18 +123,42 @@ class Copies:
         s = self.set
         if not s.get("folder"):
             return
+        me = instance_id(self.data_dir)[:4]  # two PCs may share the folder: each has its own files
+        name = re.sub(r"[^\w-]+", "-", platform.node())[:24].strip("-") or "PC"
         try:
             f = Path(s["folder"])
             f.mkdir(exist_ok=True)
-            tmp = f / ".pulsar-making"
-            tmp.write_bytes(lock(backup.read_bytes(), base64.b64decode(s["key"]), base64.b64decode(s["salt"])))
-            tmp.replace(f / f"Pulsar backup {day}.pulsar")
-            for old in sorted(p for p in f.iterdir() if COPY.match(p.name))[:-KEEP_COPIES]:
+            tmp = f / f".pulsar-making-{me}"
+            tmp.write_bytes(lock(self._with_covers(backup), base64.b64decode(s["key"]), base64.b64decode(s["salt"])))
+            tmp.replace(f / f"Pulsar backup {day} {name} {me}.pulsar")
+            for old in sorted((p for p in f.iterdir() if (m := COPY.match(p.name)) and m[1] == me), key=lambda p: p.name[:24])[:-KEEP_COPIES]:
                 old.unlink()
             pc.save(self.data_dir, {"copies": {**s, "last": time.time(), "error": None}})
         except OSError as e:
             log.warning("Couldn't copy the backup to the other folder: %s", e)
             pc.save(self.data_dir, {"copies": {**s, "error": "Pulsar couldn't reach that folder last time. Is the drive plugged in?"}})
+
+
+    def _with_covers(self, backup: Path) -> bytes:
+        """The backup and the covers you picked: on another PC those wouldn't be there."""
+        with tempfile.TemporaryDirectory() as work:
+            all_ = Path(shutil.copy(backup, work))
+            room = MOST_COVERS
+            covers = sorted((self.data_dir / "covers").glob("*.*"), key=lambda p: -p.stat().st_mtime) if (self.data_dir / "covers").is_dir() else []
+            with zipfile.ZipFile(all_, "a") as z:
+                for p in covers:
+                    room -= p.stat().st_size
+                    if room < 0:
+                        break
+                    z.write(p, f"covers/{p.name}")
+            return all_.read_bytes()
+
+    def catch_up(self, backups: list[dict], folder: Path) -> None:
+        """The drive wasn't there when the newest backup was made: now it may be."""
+        s = self.set
+        newest = next((b for b in backups if b["kind"] != "restore"), None)
+        if s.get("folder") and newest and newest["at"] > (s.get("last") or 0):
+            self.send(folder / newest["name"], newest["day"])
 
 
 # ---- moving to a new PC ----

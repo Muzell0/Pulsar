@@ -142,6 +142,13 @@ CREATE TABLE IF NOT EXISTS sync_gone (
     at   REAL NOT NULL,
     PRIMARY KEY (kind, id)
 );
+-- Likes that came back after being deleted (an undo, a restored backup): older deletions of them don't count anymore.
+CREATE TABLE IF NOT EXISTS sync_back (
+    kind TEXT NOT NULL,
+    id   TEXT NOT NULL,
+    at   REAL NOT NULL,
+    PRIMARY KEY (kind, id)
+);
 
 CREATE TABLE IF NOT EXISTS loudness (
     track_id    TEXT PRIMARY KEY,
@@ -381,6 +388,16 @@ class Database:
             except sqlite3.OperationalError:
                 pass
             c.execute("PRAGMA user_version = 9")
+        if version < 10:
+            # When a playlist's songs last changed (updated_at also moves for a new name or cover), and
+            # which deleted playlists went into a time capsule.
+            for table, col, kind in (("playlists", "songs_at", "REAL"), ("sync_gone", "sealed", "INTEGER NOT NULL DEFAULT 0")):
+                try:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+                except sqlite3.OperationalError:
+                    pass
+            c.execute("UPDATE playlists SET songs_at = updated_at WHERE songs_at IS NULL")
+            c.execute("PRAGMA user_version = 10")
 
     @contextmanager
     def conn(self) -> Iterator[sqlite3.Connection]:
@@ -463,8 +480,15 @@ class Database:
                 "INSERT OR REPLACE INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
                 (track.id, track.model_dump_json(), liked_at or time.time()),
             )
-            c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (track.id,))
+            self._not_gone(c, [track.id])
         self._liked_cache = None
+
+    @staticmethod
+    def _not_gone(c: sqlite3.Connection, ids: list[str]) -> None:
+        """These likes are back, maybe with their old date: your other PC shouldn't go by when they were deleted."""
+        for i in ids:
+            if c.execute("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", (i,)).rowcount:
+                c.execute("INSERT OR REPLACE INTO sync_back (kind, id, at) VALUES ('like', ?, ?)", (i, time.time()))
 
     def liked_since(self, track_id: str, at: float) -> None:
         """The same like from another app: the earliest date is when you really found the song."""
@@ -553,7 +577,7 @@ class Database:
         """Undo unlike(): the same likes come back with their original dates."""
         with self.conn() as c:
             c.executemany("INSERT OR IGNORE INTO likes (id, track, liked_at) VALUES (?, ?, ?)", rows)
-            c.executemany("DELETE FROM sync_gone WHERE kind = 'like' AND id = ?", [(r[0],) for r in rows])
+            self._not_gone(c, [r[0] for r in rows])
         self._liked_cache = None
 
     def likes(self) -> list[Track]:

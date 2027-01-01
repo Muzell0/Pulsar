@@ -43,6 +43,9 @@ async function sendLocked(path, title, text) {
   return attempt(() => api(path, { method: "POST", form }));
 }
 
+/** What a restored backup did, in one line. */
+export const cameBack = (r) => `Your library is back to how it was then${r.profiles.length ? `, and so ${r.profiles.length > 1 ? "are these profiles" : "is the profile"}: ${r.profiles.map((n) => n || "the first one").join(", ")}` : ""}`;
+
 // ---------- backups somewhere else ----------
 export async function drawCopies(r) {
   const box = $("#copies-body");
@@ -58,7 +61,8 @@ export async function drawCopies(r) {
     if (!b) return;
     if (b.dataset.off !== undefined) return drawCopies(await attempt(() => api("/api/copies", { method: "DELETE" })));
     if (b.dataset.open !== undefined) {
-      if (await sendLocked("/api/copies/restore", "Open the backup", "The password you picked when you turned copies on. Your library goes back to how it was in that backup. Pulsar copies how things are now first.")) { toast("Your library is back to how it was then"); setTimeout(() => location.reload(), 1200); }
+      const got = await sendLocked("/api/copies/restore", "Open the backup", "The password you picked when you turned copies on. Your library goes back to how it was in that backup. Pulsar copies how things are now first.");
+      if (got) { toast(cameBack(got)); setTimeout(() => location.reload(), got.profiles.length ? 3500 : 1200); }
       return;
     }
     const at = r.places[b.dataset.place]?.path ?? await ask({ title: "Which folder?", text: "The whole path, like D:\\Backups", placeholder: "D:\\Backups", ok: "Next" });

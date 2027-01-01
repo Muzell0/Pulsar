@@ -5,8 +5,12 @@ import time
 import httpx
 import pytest
 
+from pulsar import keep
+from pulsar.backup import Backups
 from pulsar.db import Database
 from pulsar.models import Track
+from pulsar.past import Past
+from pulsar.sift import Capsules
 from pulsar.sync import PeerStore, SyncError, Syncer, merge, parse_link, snapshot
 from pulsar.themes import ThemeStore
 
@@ -194,3 +198,66 @@ def test_a_library_has_to_come_as_one(client, monkeypatch):
     assert client.post("/api/sync/merge", json=[]).status_code == 400 and client.post("/api/sync/merge", content="{", headers={"Content-Type": "application/json"}).status_code == 400
     monkeypatch.setattr("pulsar.routes.sync.BIGGEST", 10)
     assert client.post("/api/sync/merge", content=lib, headers={"Content-Type": "application/json"}).status_code == 413
+
+
+# ---- a restored backup, and undo, next to another PC -------------------------------------
+def backups_of(db, d):
+    return Backups(d, lambda: {"me": db})
+
+
+def test_a_restored_backup_stays_restored(two, tmp_path):
+    (a, ad), (b, bd) = two
+    a.like(tr(1), 1000.0); a.like(tr(2), 2000.0)
+    pid, fid = a.create_playlist("Summer", tracks=[tr(3), tr(4)]), a.create_folder("Box")
+    other = a.create_playlist("Changed", tracks=[tr(5)])
+    merge(b, bd, snapshot(a, ad))
+    bk = backups_of(a, ad)
+    made = bk.make("by hand")
+    a.unlike(tr(1).id); a.delete_playlist(pid); a.delete_folder(fid); a.remove_from_playlist(other, 0)
+    b.like(tr(9))
+    merge(b, bd, snapshot(a, ad))
+    merge(a, ad, snapshot(b, bd))
+    time.sleep(0.01)
+    bk.restore(made["name"])
+    old = {**snapshot(b, bd)}
+    old.pop("back")  # an older Pulsar on the other PC doesn't send this
+    for snap in (old, snapshot(b, bd)):
+        merge(a, ad, snap)
+        assert {t.id for t in a.likes()} == {tr(1).id, tr(2).id, tr(9).id} and names(a) == ["Changed", "Summer"]
+        assert [f["name"] for f in a.folders()] == ["Box"] and a.playlist(other)["count"] == 1
+    merge(b, bd, snapshot(a, ad))
+    assert b.liked_dates()[tr(1).id] == 1000.0 and names(b) == ["Changed", "Summer"] and b.playlist(other)["count"] == 1
+    assert [f["name"] for f in b.folders()] == ["Box"]
+    time.sleep(0.01)
+    b.unlike(tr(1).id)  # deleting it after that counts again
+    merge(a, ad, snapshot(b, bd))
+    assert tr(1).id not in a.liked_ids()
+    merge(b, bd, snapshot(a, ad))
+    assert tr(1).id not in b.liked_ids()
+
+
+def test_an_undone_unlike_isnt_taken_away_again(two):
+    (a, ad), (b, bd) = two
+    a.like(tr(1), 1000.0)
+    merge(b, bd, snapshot(a, ad))
+    gone = a.unlike(tr(1).id)
+    merge(b, bd, snapshot(a, ad))
+    time.sleep(0.01)
+    a.restore_likes(gone)
+    merge(a, ad, snapshot(b, bd))
+    merge(b, bd, snapshot(a, ad))
+    assert a.liked_dates() == b.liked_dates() == {tr(1).id: 1000.0}
+
+
+def test_a_time_capsule_isnt_in_the_other_pcs_trash(two):
+    (a, ad), (b, bd) = two
+    pid = a.create_playlist("Secret", tracks=[tr(1)])
+    merge(b, bd, snapshot(a, ad))
+    cap = Capsules(Past(lambda: a))
+    cap.seal(pid, time.time() + 86400)
+    merge(b, bd, snapshot(a, ad))
+    assert not b.playlists() and not keep.trash(b) and not keep.trash(a)
+    assert cap.open_due(time.time() + 2 * 86400)[0]["id"] == pid
+    merge(a, ad, snapshot(b, bd))
+    merge(b, bd, snapshot(a, ad))
+    assert [p["id"] for p in a.playlists()] == [p["id"] for p in b.playlists()] == [pid]

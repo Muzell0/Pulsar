@@ -73,13 +73,17 @@ async def focus_stop(request: Request):
 @router.get("/backups")
 def backups(request: Request):
     b = _st(request).backups
-    return {"backups": b.all(), "folder": str(b.folder) if _is_local(request) else None, "editable": _is_local(request)}
+    return {"backups": b.all(), "error": b.error, "folder": str(b.folder) if _is_local(request) else None, "editable": _is_local(request)}
 
 
 @router.post("/backups")
 async def backup_now(request: Request):
     _only_here(request)
-    return await asyncio.to_thread(_st(request).backups.make, "by hand")
+    b = _st(request).backups
+    made = await asyncio.to_thread(b.try_make, "by hand")
+    if not made:
+        raise HTTPException(500, f"That didn't work. {b.error['text']}")
+    return made
 
 
 class RestoreIn(BaseModel):
@@ -97,7 +101,9 @@ async def backup_restore(body: RestoreIn, request: Request):
     except ValueError as e:
         raise HTTPException(400, str(e))
     st.player._broadcast({"type": "synced"})
-    return {"before": before}
+    if before["profiles"]:
+        st.player._broadcast({"type": "profiles"})
+    return {"before": before, "profiles": before.pop("profiles")}
 
 
 @router.get("/backups/{name}")
