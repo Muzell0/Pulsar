@@ -30,7 +30,7 @@ tags tags/rated tags/notes trash tidy tidy/duplicates tidy/gone compare picks/un
 deep/UCx discography/UCx story/{song} lines chart chart/show versus river yearbook ask look look/song when eras wrapped map/UCx trophies world
 games games/daily games/tournament games/higher games/blur games/line games/year guess capsules match
 looks shelf coverflow records cd tapes mixtape friends messages concerts profiles profiles/parental labels places apps
-podcasts books dj plugin shop cards run intervals ears blind pad breathe words day coming festival picture globe ways year year/2009 swipe party
+podcasts books dj plugin shop cards run intervals ears blind pad breathe words day coming festival picture globe smart swap battle ways year year/2009 swipe party
 import debug debug/events debug/speed debug/devices debug/calls checkup notes/MPREx band/UCx player now lyrics
 settings settings/playback settings/customize settings/quality settings/devices settings/offline settings/history settings/about""".split()
 

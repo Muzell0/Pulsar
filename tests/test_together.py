@@ -330,3 +330,13 @@ def test_flags_in_long_mixes_come_along(tmp_path):
     for bad in ([[9999999, "after the end"]], [["nan", "x"]], "no", [[1]], [[-4, "x"]]):
         b.together._pl_note(ann, {"id": sid, "ops": [{"i": mix.id, "at": 1, "m": bad}]})
     assert len(flags(b, mix)) == 3
+
+
+def test_a_friends_songs_for_guess_the_song(tmp_path):
+    a, b, bo, ann = (net := Net(tmp_path, "Ann", "Bo")).friends()
+    a.db.like(song("a")), b.db.like(song("b", "His"))
+    with pytest.raises(fr.FriendError, match="Blend"):
+        a.together.theirs(bo)
+    a.together.blend(bo), b.together.blend(ann)
+    net.turn()
+    assert [t.title for t in a.together.theirs(bo)] == ["His"]

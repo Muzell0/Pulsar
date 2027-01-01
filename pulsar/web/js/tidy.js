@@ -337,7 +337,18 @@ export function ruleWords(r, f = FIELDS.fields) {
   return r.rules.map(word).join(r.all ? ", and " : ", or ");
 }
 
-export async function smart(main, id, alive) {
+/** #/smart on its own: what they are, the ones you have, and the maker, open. */
+function smartStart(main, leave) {
+  const mine = store.summary.smart ?? [];
+  main.innerHTML = `<div class="page"><h1 class="page-title">Smart playlists</h1><p class="lede">You say what fits, like songs you love but haven't played in a while. Pulsar keeps the list up to date by itself.</p>
+    <p class="settings-row"><button class="pill" data-make>Make one</button></p>
+    ${mine.length ? `<h2 class="shelf-title">Yours</h2>${mine.map((s) => `<a class="friend-row" href="#/smart/${esc(s.id)}"><span class="avatar"><svg aria-hidden="true"><use href="#i-tune"/></svg></span><span><b>${esc(s.name)}</b></span></a>`).join("")}` : ""}</div>`;
+  $("[data-make]", main).onclick = () => editRules();
+  leave(() => $("#smart-dialog")?.close());
+  return editRules();
+}
+export async function smart(main, id, alive, leave) {
+  if (!id) return smartStart(main, leave);
   const [d] = await Promise.all([api(`/api/smart/${encodeURIComponent(id)}`), fields()]);
   if (!alive()) return;
   store.absorb(d.tracks);

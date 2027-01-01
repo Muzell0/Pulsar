@@ -424,6 +424,7 @@ class Gifts:
         tapes = self.tapes()
         return {"tapes": [{k: t.get(k) for k in ("id", "name", "who", "look", "at", "opened", "from")} | {"songs": sum(map(len, t["sides"]))} for t in tapes],
                 "swaps": [s for s in self._get("swaps").values() if not s["mine"] and s["stars"] is None],
+                "given": [s for s in self._get("swaps").values() if s["mine"] and s["stars"] is None],
                 "battles": {g["id"]: b[0]["state"] for g in self.f.circles.groups() if (b := self.battles(g["id"]))}}
 
     def forget_friend(self, fid: str) -> None:

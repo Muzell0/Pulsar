@@ -5,7 +5,7 @@ import { api, post, streamUrl } from "./api.js";
 import * as store from "./store.js";
 import * as people from "./people.js";
 import * as you from "./you.js";
-import { GAMES, doors, more } from "./games.js";
+import { GAMES, doors, more, needs } from "./games.js";
 import { $, $$, artists, attempt, coverHTML, esc, openMenu, plural, toast } from "./ui.js";
 
 let ctx;
@@ -109,7 +109,12 @@ async function line(main, alive, cleanup) {
     main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">Finish the line</h1><p class="empty"><span class="spinner" aria-hidden="true"></span> Finding a line…</p></div>`;
     const q = await api(`/api/quiz/line?skip=${seen.join(",")}`).catch((e) => ({ error: e.message }));
     if (!alive()) return;
-    if (q.error) { main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">Finish the line</h1><p class="empty">${esc(q.error)}</p></div>`; return; }
+    if (q.error) {
+      needs(main, "Finish the line", `${asked ? `You got ${score} of ${asked}. ` : ""}${esc(q.error)}`, "games/line");
+      $(".empty", main).insertAdjacentHTML("afterend", `<p class="centered-row"><button class="pill" data-retry>Try again</button></p>`);
+      $("[data-retry]", main).onclick = turn;
+      return;
+    }
     seen.push(q.track.id); asked += 1;
     main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">Finish the line</h1><p class="page-sub">${asked > 1 ? `${score} of ${asked - 1} so far` : "Which word is missing?"}</p>
       <blockquote class="quiz-line"><small>${esc(q.before)}</small><b>${esc(q.line).replace("____", "<i>?</i>")}</b></blockquote><div class="guess-picks">${q.choices.map((c, i) => `<button data-pick="${i}"><b>${esc(c)}</b></button>`).join("")}</div><div class="quiz-after"></div></div>`;
@@ -137,9 +142,9 @@ async function year(main, alive, cleanup) {
   const p = player(cleanup), FROM = 1960, TO = new Date().getFullYear();
   let g = null;
   const board = () => `<ol class="guess-board">${[...g.who].sort((a, b) => b.points - a.points).map((w) => `<li><b>${esc(w.name)}</b><span>${w.points.toLocaleString()}</span></li>`).join("")}</ol>`;
-  const start = () => {
+  const start = (said = "") => {
     const names = kept().names ?? ["You"];
-    main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">Name the year</h1><p class="lede">A song plays. Everyone slides to the year they think it came out. The closer, the more points.</p>
+    main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">Name the year</h1><p class="lede">A song plays. Everyone slides to the year they think it came out. The closer, the more points.</p>${said ? `<p class="empty" role="status">${esc(said)}</p>` : ""}
       <form><label class="field">Songs<select name="from"><option value="">Famous songs</option><option value="yours">My own music</option></select></label>
       <div class="field">Who's playing<div class="players">${names.map((n) => `<input name="who" maxlength="20" value="${esc(n)}" aria-label="A player's name">`).join("")}<button type="button" class="ghost small" data-add>Add a player</button></div></div><button class="pill">Start</button></form></div>`;
     $("[data-add]", main).onclick = (e) => { if ($$("[name=who]", main).length < 8) { e.target.insertAdjacentHTML("beforebegin", `<input name="who" maxlength="20" placeholder="Name" aria-label="A player's name">`); e.target.previousElementSibling.focus(); } };
@@ -155,9 +160,9 @@ async function year(main, alive, cleanup) {
   const round = async () => {
     p.stop();
     main.innerHTML = `<div class="page guess">${back}<p class="empty"><span class="spinner" aria-hidden="true"></span> Picking a song…</p></div>`;
-    const q = await attempt(() => api(`/api/quiz/year?yours=${g.yours}&skip=${g.seen.join(",")}`));
+    const q = await api(`/api/quiz/year?yours=${g.yours}&skip=${g.seen.join(",")}`).catch((e) => ({ error: e.message }));
     if (!alive()) return;
-    if (!q) return start();
+    if (q.error) return start(q.error);
     g.seen.push(q.track.id); g.songs.push(q.track); g.said = [];
     ask(q, true);
   };
@@ -187,7 +192,7 @@ async function year(main, alive, cleanup) {
     if (top[0].points > best) keep({ bestYear: top[0].points });
     main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">${top.length > 1 ? (tie ? "It's a tie!" : `${esc(top[0].name)} wins!`) : `${top[0].points.toLocaleString()} points`}</h1>${top[0].points > best && best ? `<p class="lede">That's a new best.</p>` : ""}${top.length > 1 ? board() : ""}
       <div class="marks-act"><button class="pill" data-new>Play again</button><button class="ghost" data-hear>Hear these songs</button></div></div>`;
-    $("[data-new]", main).onclick = start;
+    $("[data-new]", main).onclick = () => start();
     $("[data-hear]", main).onclick = () => ctx.play(store.absorb(g.songs), 0, { source: null });
   };
   start();

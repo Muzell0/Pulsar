@@ -22,6 +22,7 @@ from .pc import _only_here
 from .settings import _is_local
 
 router = APIRouter(prefix="/api")
+LOOK_FOR = 15  # seconds, for a song with words
 
 
 # ---- games ----
@@ -61,14 +62,19 @@ async def daily(request: Request, day: date | None = None):
 @_source_errors
 async def line(request: Request, skip: str = ""):
     """One of the songs you play most with a word missing. Words it already has go first, so this is quick."""
-    st, r, seen = _st(request), random.Random(), set(skip.split(",")[-60:])
+    st, r, seen, stop = _st(request), random.Random(), set(skip.split(",")[-60:]), time.monotonic() + LOOK_FOR
     pool = [Track(**{k: v for k, v in t.items() if k in Track.model_fields}) for t in lore.pairs(st, 300) if t["id"] not in seen]
     pool = [t for t in pool if not st.people.blocked(t)]
+    if not pool:
+        raise HTTPException(404, "Those were all the songs you play most. Listen to some others, then come back." if seen - {""} else
+                            "This uses the words of songs you've played, and there aren't any yet. Listen to a few songs with lyrics first.")
     r.shuffle(pool)
     pool.sort(key=lambda t: not ((w := st.db.get_lyrics(t.id)) and (w["synced"] or w["plain"])))
     for t in pool[:12]:
         try:
-            w = await st.lyrics.get(t)
+            w = await asyncio.wait_for(st.lyrics.get(t), max(.1, stop - time.monotonic()))
+        except asyncio.TimeoutError:
+            raise HTTPException(504, "Looking up the words takes too long right now. Check your internet, then try again.")
         except Exception:
             continue
         lines = [x["text"] for x in w["lines"]] or (w["plain"] or "").splitlines()
@@ -87,7 +93,9 @@ async def year(request: Request, yours: bool = False, skip: str = ""):
     if yours:
         years, known = st.facts.years(), st.past.songs()
         pool = [(t, years[k]) for k, t in known.items() if k in years and t["id"] not in seen and not t.get("spoken") and not st.people.blocked(Track(**{a: b for a, b in t.items() if a in Track.model_fields}))]
-        if len(pool) + len(seen) < 8:
+        if len(known) < 8:
+            raise HTTPException(404, f"This needs 8 songs in your library, and you have {len(known)}. Like or play some first, or use famous songs.")
+        if not pool or len(pool) + len(seen - {""}) < 8:
             st.facts.start("albums")
             raise HTTPException(404, "Pulsar is looking up when your albums came out. Try again in a few minutes, or play with famous songs.")
         t, y = r.choice(pool)

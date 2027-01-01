@@ -1,8 +1,10 @@
 """The daily song, missing words, years, bingo, CDs, and the records you own."""
+import json
 import random
 import shutil
 import threading
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +12,9 @@ from pulsar import disc, quiz
 from pulsar.models import Track
 from pulsar.sources.youtube import SourceError
 from tests.conftest import yt_track
+from tests.test_out import node
+
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="Node.js needed to run the app's JavaScript")
 
 
 def test_the_daily_song_is_the_same_for_everyone_and_takes_its_time_to_repeat():
@@ -45,7 +50,8 @@ def test_the_games_ask(client, fake_yt):
     assert today["track"]["id"] == "yt:it" and today["number"] >= 1
     assert client.get("/api/daily?day=2020-01-01").status_code == 404
     assert client.get("/api/quiz/year").json()["year"] > 1960
-    assert client.get("/api/quiz/year?yours=true").status_code == 404
+    assert "needs 8 songs" in client.get("/api/quiz/year?yours=true").json()["detail"]  # says what's missing, not that it's looking
+    assert "there aren't any yet" in client.get("/api/quiz/line").json()["detail"]
     t = yt_track("w", "Words", "Novak")
     st.db.add_history(t, None)
     st.past.forget_kept()
@@ -187,3 +193,57 @@ def test_records(client, fake_yt):
     assert client.get("/api/records").json()["records"] == []
     client.post(f"/api/undo/{undo}")
     assert client.get("/api/records").json()["records"][0]["album_id"] == "MPREb"
+
+
+def test_finish_the_line_doesnt_look_forever(client, monkeypatch):
+    import asyncio
+
+    from pulsar.routes import quiz as routes
+    st = client.app.state
+    st.db.add_history(yt_track("w", "Words", "Novak"), None)
+    st.past.forget_kept()
+
+    async def slow(track):
+        await asyncio.sleep(30)
+    monkeypatch.setattr(st.lyrics, "get", slow)
+    monkeypatch.setattr(routes, "LOOK_FOR", .2)
+    r = client.get("/api/quiz/line")
+    assert r.status_code == 504 and "too long" in r.json()["detail"]
+
+
+# ---- pages opened with little or nothing in the library ----
+WEB = Path(__file__).parent.parent / "pulsar/web/js"
+PAGE = """globalThis.asked = []; globalThis.fetch = async (u) => { const p = String(u).replace(/^https?:..[^/]+/, ""); asked.push(p); const b = SAYS[p] ?? {}; return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => b, text: async () => JSON.stringify(b) }; };
+const main = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] }, part = () => ({ addEventListener() {}, insertAdjacentHTML() {} });
+main.querySelector = part;
+"""
+
+
+def opened(says: dict, js: str):
+    return node(f"globalThis.SAYS = {json.dumps(says)};" + PAGE + js.replace("WEB", WEB.as_uri()))
+
+
+@needs_node
+def test_guess_the_song_says_what_it_needs_and_plays_a_friends_songs():
+    js = """const g = await import("WEB/guess.js"); await g.page(main, () => true, () => {}); console.log(JSON.stringify(main.innerHTML)); process.exit();"""
+    empty = opened({"/api/likes": {"tracks": []}, "/api/friends": {"on": False, "friends": []}}, js)
+    assert "at least 4 liked songs" in empty and "#/import" in empty and "<form" not in empty
+    bo = {"id": "b0", "name": "Bo", "state": "friend"}
+    page = opened({"/api/likes": {"tracks": [{}] * 9}, "/api/friends": {"on": True, "friends": [bo, {**bo, "id": "c0", "name": "Cy"}], "blends": {"b0": "on", "c0": "asked"}}}, js)
+    assert '<option value="likes">Liked Songs' in page and '<option value="blends/b0/songs">Bo' in page and "Cy" not in page
+
+
+@needs_node
+def test_swaps_and_battles_open_without_saying_whose():
+    js = """const c = await import("WEB/circles.js"), g = await import("WEB/gifts.js");
+    const has = { friends: () => SAYS.has, avatar: () => "", reload: async () => {} }; c.init({}, has); g.init({}, has);
+    const out = []; for (const f of [g.swap, g.battle]) { await f(main, "", () => true, () => {}); out.push(main.innerHTML); } console.log(JSON.stringify(out)); process.exit();"""
+    bo = {"id": "b0", "name": "Bo", "state": "friend"}
+    for has in ({"on": False, "friends": []}, {"on": True, "friends": [], "groups": []}):
+        for page in opened({"has": has}, js):
+            assert 'href="#/friends"' in page and "Nothing here" not in page
+    gifts = {"tapes": [], "swaps": [{"friend": "b0", "title": "Blue"}], "given": [], "battles": {"g1": "votes"}}
+    groups = [{"id": "g2", "name": "Mine", "mine": True, "members": []}, {"id": "g1", "name": "Crew", "mine": False, "members": []}]
+    swap, battle = opened({"has": {"on": True, "friends": [bo], "groups": groups}, "/api/gifts": gifts}, js)
+    assert 'href="#/swap/b0"' in swap and "Gave you Blue" in swap
+    assert battle.index("#/battle/g1") < battle.index("#/battle/g2") and "On now: time to vote" in battle and "Start one" in battle

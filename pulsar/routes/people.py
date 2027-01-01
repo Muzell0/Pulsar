@@ -10,6 +10,7 @@ from ..concerts import ConcertError
 from ..friends import FriendError
 from ..models import Track
 from ..profiles import ProfileError, WrongPin
+from .library import _decorate
 
 router = APIRouter(prefix="/api")
 
@@ -302,6 +303,13 @@ class ShareIn(BaseModel):
 async def blend(fid: str, request: Request):
     """Ask a friend for a Blend, or say yes to theirs."""
     return _friends(request).together.blend(fid)
+
+
+@router.get("/blends/{fid}/songs")
+@_said_no
+async def blend_songs(fid: str, request: Request):
+    """What they play most, for Guess the song."""
+    return {"tracks": _decorate(request, _friends(request).together.theirs(fid))}
 
 
 @router.delete("/blends/{fid}")

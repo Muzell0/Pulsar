@@ -4,6 +4,7 @@
 import { api, post } from "./api.js";
 import * as store from "./store.js";
 import { subHead } from "./you.js";
+import { groupPic, newGroup } from "./circles.js";
 import { $, $$, art, artists, attempt, confirmBox, copyText, coverHTML, esc, openDialog, openMenu, plural, toast } from "./ui.js";
 
 let ctx, people;
@@ -95,7 +96,9 @@ export async function tape(main, id, alive) {
   main.innerHTML = `<div class="page tape-page unwrap">${subHead("Mixtape")}<h1 class="page-title">${esc(t.who)} made you something</h1><button data-open class="gift-wrap" data-look="${esc(t.look)}" aria-label="Unwrap it">${icon("i-heart")}</button><p class="lede">Tap to unwrap it.</p></div>`;
 }
 
-export function makeTape(main, arg, alive) {
+export async function makeTape(main, arg, alive) {
+  if (!pals().length) await people.reload();  // opened before the friends were in
+  if (!alive()) return;
   let t = { friend: "", name: "", note: "", look: 0, sides: [[], []] };
   try { t = { ...t, ...JSON.parse(localStorage.getItem(DRAFT)) }; } catch {}
   const from = pals();
@@ -140,7 +143,27 @@ export function makeTape(main, arg, alive) {
 
 // ---------- an album for an album ----------
 const starsHTML = (n) => `<span class="star-row" role="img" aria-label="${n} of 5 stars">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= n ? "on" : ""}">${icon("i-star")}</i>`).join("")}</span>`;
+/** A page for somebody, opened without saying who: why it's empty, or null when there are friends to pick from. */
+async function nobody() {
+  await people.reload();
+  const d = people.friends();
+  return d.off_here ? `<p class="empty">Friends and messages are off on this profile.</p>` : pals().length ? null
+    : `<p class="empty">${d.on ? "It takes a friend with Pulsar." : "It takes a friend with Pulsar, so turn on friends first."}</p><a class="pill" href="#/friends">${d.on ? "Add a friend" : "Open Friends"}</a>`;
+}
+const pickRow = (href, pic, title, sub) => `<a class="friend-row" href="${href}">${pic}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span></a>`;
+/** #/swap on its own: what it is, and your swap with each friend. */
+async function swapStart(main, alive, cleanup) {
+  const load = async () => {
+    const [empty, d] = [await nobody(), await api("/api/gifts").catch(() => null)];
+    if (!alive()) return;
+    const says = (f) => { const got = d?.swaps.find((s) => s.friend === f.id), gave = d?.given?.find((s) => s.friend === f.id); return got ? `Gave you ${got.title}. Listen, then rate it` : gave ? `Is listening to ${gave.title}` : "Start a swap"; };
+    main.innerHTML = `<div class="page swap-page">${subHead("Album swap")}<h1 class="page-title">Album swap</h1><p class="lede">You give a friend an album, they give you one. Every week, one each. Listen, then say what you think.</p>${empty ?? `<h2 class="shelf-title">With</h2>${pals().map((f) => pickRow(`#/swap/${esc(f.id)}`, people.avatar(f.name, { id: f.id }), f.name, says(f))).join("")}`}</div>`;
+  };
+  watch(cleanup, load);
+  await load();
+}
 export async function swap(main, fid, alive, cleanup) {
+  if (!fid) return swapStart(main, alive, cleanup);
   const draw = (d) => {
     const theirs = d.swaps.filter((s) => !s.mine), mine = d.swaps.filter((s) => s.mine), now = theirs[0];
     const open = (s) => (s.album_id ? `href="#/album/${esc(s.album_id)}"` : `href="#/search/${encodeURIComponent(`${s.title} ${s.artist}`)}"`);
@@ -181,7 +204,22 @@ export function giveMenu(anchor, a, id) {
 
 // ---------- battles ----------
 const left = (at) => { const h = Math.max(0, (at * 1000 - Date.now()) / 36e5); return h > 36 ? plural(Math.round(h / 24), "day") : h > 1 ? plural(Math.round(h), "hour") : "less than an hour"; };
+/** #/battle on its own: what it is, and how it stands in each of your groups. */
+async function battleStart(main, alive, cleanup) {
+  const load = async () => {
+    const [empty, d] = [await nobody(), await api("/api/gifts").catch(() => null)];
+    if (!alive()) return;
+    const groups = people.friends().groups ?? [], now = (g) => d?.battles[g.id];
+    const says = (g) => (now(g) === "songs" ? "On now: send your song" : now(g) === "votes" ? "On now: time to vote" : g.mine ? "Start one" : now(g) ? "See how the last one ended" : "Whoever made the group starts it");
+    const on = (g) => now(g) && now(g) !== "done", list = [...groups].sort((a, b) => !!on(b) - !!on(a) || b.mine - a.mine);
+    main.innerHTML = `<div class="page battle-page">${subHead("Playlist battle")}<h1 class="page-title">Playlist battle</h1><p class="lede">A theme, one secret song from everyone in a group, and a vote for the best one.</p>${empty ?? `${list.length ? `<h2 class="shelf-title">Your groups</h2>${list.map((g) => pickRow(`#/battle/${esc(g.id)}`, groupPic(g), g.name, says(g))).join("")}` : `<p class="empty">Battles happen in a group. Make one with at least one friend.</p>`}<p class="lineup-acts"><button class="${list.length ? "ghost" : "pill"}" data-group>Make a group</button></p>`}</div>`;
+    $("[data-group]", main)?.addEventListener("click", newGroup);
+  };
+  watch(cleanup, load);
+  await load();
+}
 export async function battle(main, gid, alive, cleanup) {
+  if (!gid) return battleStart(main, alive, cleanup);
   const base = `/api/battles/${gid}`;
   let d;
   const draw = () => {
@@ -227,7 +265,7 @@ export async function section(box) {
     ${d.swaps.map((s) => row(`#/swap/${s.friend}`, "i-disc", `${name(s.friend)} gave you ${s.title}`, "Listen, then rate it")).join("")}
     ${fights.map((g) => row(`#/battle/${g.id}`, "i-star", `Battle in ${g.name}`, d.battles[g.id] === "songs" ? "Send your song" : "Time to vote")).join("")}
     ${d.tapes.length ? row("#/tapes", "i-library", "Your mixtapes", plural(d.tapes.length, "tape")) : ""}
-    ${news.length + d.swaps.length + fights.length + d.tapes.length ? "" : `<p class="empty">A tape with two sides for one person, or an album for an album each week. Groups can have playlist battles.</p>`}`;
+    ${news.length + d.swaps.length + fights.length + d.tapes.length ? "" : `<p class="empty">A tape with two sides for one person, or <a href="#/swap"><b>an album for an album</b></a> each week. Groups can have <a href="#/battle"><b>playlist battles</b></a>.</p>`}`;
 }
 export const friendRows = (f) => [{ text: "Make them a mixtape", icon: "i-heart", run: () => (location.hash = `#/mixtape/${f.id}`) }, { text: "Album swap", icon: "i-disc", run: () => (location.hash = `#/swap/${f.id}`) }];
 

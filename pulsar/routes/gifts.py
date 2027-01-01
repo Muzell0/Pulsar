@@ -58,7 +58,7 @@ def _blocks(request: Request, songs: list[dict]) -> None:
 @_said_no
 async def gifts(request: Request):
     f = _friends(request)
-    return f.gifts.status() if f.me else {"tapes": [], "swaps": [], "battles": {}}
+    return f.gifts.status() if f.me else {"tapes": [], "swaps": [], "given": [], "battles": {}}
 
 
 @router.post("/tapes")

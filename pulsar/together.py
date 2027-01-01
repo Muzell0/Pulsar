@@ -274,6 +274,13 @@ class Together:
                 "tracks": self.db.radio_filter(tracks), "blend": {"friend": fid, "name": name, "score": score["score"], "both": score["both"][:5],
                                             "who": {t["id"]: who for t, who in rows}}}
 
+    def theirs(self, fid: str) -> list:
+        """The songs a friend sent for your Blend (Guess the song plays them)."""
+        from .models import Track
+        if self.blend_state(fid)["blend"] != "on":
+            raise self._error("You need a Blend with them first")
+        return [Track(**t) for t in json.loads(self._blend(fid)["theirs"])["songs"]]
+
     def mixes(self) -> list[dict]:
         if not self.f.me or not self.f.allowed():
             return []
