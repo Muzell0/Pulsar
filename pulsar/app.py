@@ -57,7 +57,7 @@ from .spelling import Spelling
 from .watch import Watch
 from .words import Words
 from .past import Past
-from . import pc, webfetch
+from . import lore, pc, webfetch
 from .places import Places
 from .scrobble import Scrobbler
 from .disc import Rip
@@ -269,7 +269,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
             app.state.people.start()
             jobs = [("Updates", lambda: app.state.updater.background(ahead=lambda: settings.auto_update))]
-            jobs += [(type(x).__name__, x.background) for x in (app.state.syncer, app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts)]
+            jobs += [(type(x).__name__, x.background) for x in (app.state.syncer, app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts, app.state.completionist)]
             background += [asyncio.create_task(_keep(name, work, trace)) for name, work in jobs]
             if settings.shared:
                 asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
@@ -302,6 +302,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.musicbrainz = MusicBrainz(lambda: app.state.http)
     app.state.rest, app.state.capsules = Rest(app.state.past), Capsules(app.state.past)
     app.state.facts = Facts(app.state.past, app.state.musicbrainz)
+    app.state.completionist = lore.Completionist(app.state)
     player.resting = lambda t: app.state.rest.has(t)
     app.state.calls = Calls(player._broadcast)
     app.state.watch = Watch(app.state)

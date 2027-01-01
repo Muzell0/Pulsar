@@ -81,6 +81,39 @@ def test_a_full_album_counts(client, fake_yt):
     assert next(t for t in client.get("/api/trophies").json()["trophies"] if t["id"] == "discography")["at"]
 
 
+def test_a_whole_discography_counts_without_opening_the_checklist(client, fake_yt):
+    import asyncio
+    st, asked = client.app.state, []
+    songs = [yt_track(f"w{i}", f"Whole {i}") for i in range(12)]
+    for t in songs:
+        t.artist_id = "UCw"
+
+    async def album(bid):
+        if fake_yt.down:
+            raise RuntimeError("offline")
+        n = "abc".index(bid[-1])
+        return {"id": bid, "name": bid, "tracks": songs[n * 4:n * 4 + 4]}
+
+    async def artist(cid):
+        asked.append(cid)
+        return {"id": cid, "name": "Artist", "cover": None, "albums": [{"type": "album", "id": f"MPRE{x}", "title": x, "cover": None} for x in "abc"]}
+    fake_yt.album, fake_yt.artist, fake_yt.down = album, artist, True
+    now, look = time.time(), lambda: asyncio.run(st.completionist.look(0))
+    got = lambda: next(t for t in client.get("/api/trophies").json()["trophies"] if t["id"] == "discography")["at"]  # noqa: E731
+    for i, t in enumerate(songs[:11]):
+        _play(st.db, t, now - 60 * (i + 1))
+    look()
+    assert asked == []  # not enough songs yet to be worth asking
+    _play(st.db, songs[11], now)
+    look(), look()
+    assert asked == ["UCw"] and not got()  # offline: again tomorrow, not every hour
+    fake_yt.down = False
+    kept = st.past.get("discographies_looked", {})
+    st.past.put("discographies_looked", {"UCw": {**kept["UCw"], "at": now - 2 * 86400}})
+    look(), look()
+    assert asked == ["UCw"] * 2 and got()
+
+
 def test_the_map(client):
     st = client.app.state
     _play(st.db, yt_track("a", "A", "Björk"), time.time())
