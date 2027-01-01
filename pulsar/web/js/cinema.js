@@ -222,7 +222,7 @@ export function show(box, id, hear, { seek, calm = false, small = (u) => u } = {
     c.fill(p);
     style.frame?.(c, p, dt);
   };
-  frames(step, 60, { away: 30, game: 10 });
+  const end = frames(step, 60, { away: 30, game: 10 });
   return {
     /** lines: timed ones, or nothing for a song without them. */
     song(t, lines, covers = []) {
@@ -233,6 +233,6 @@ export function show(box, id, hear, { seek, calm = false, small = (u) => u } = {
       box.classList.toggle("untimed", none);
       style.start(c);
     },
-    stop() { on = false; box.replaceChildren(); box.className = "cine"; },
+    stop() { on = false; end(); box.replaceChildren(); box.className = "cine"; },
   };
 }

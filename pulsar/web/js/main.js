@@ -912,6 +912,8 @@ function currentPosition() {
 
 setInterval(() => {
   if (!state || seeking) return;
+  if (state.sleep) sleepFade();
+  if (document.hidden) return;  // nobody's looking: the rest is only drawing
   const pos = Math.min(currentPosition(), Number(seek.max));
   const dur = state.current?.duration ?? 0;
   for (const [input, label] of seekers) { input.value = pos; setFill(input); label.textContent = clock(pos); }
@@ -923,7 +925,7 @@ setInterval(() => {
   nowpage.tick(pos, dur);
   views.tick(pos, dur);
   stage.tick(pos, dur);
-  if (state.sleep) { drawSleep(); sleepFade(); }
+  if (state.sleep) drawSleep();
 }, 250);
 
 // ---------- media keys / lock screen ----------

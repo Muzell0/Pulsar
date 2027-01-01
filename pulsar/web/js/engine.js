@@ -32,6 +32,7 @@ const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 const SNAP = 0;       // right away: nothing is playing yet
 const QUIET = 10 ** (-45 / 20), QUIET_MS = 500;  // softer than -45 dB for this long is a pause in the talking
 const HURRY = 2.5, LOOK_MS = 50;                 // how much faster a pause goes, and how often we listen for its end
+const REST_MS = 10000;  // this long after the music stops, Web Audio sleeps too
 
 export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
@@ -115,6 +116,7 @@ export class Engine {
       this.report(true);
       this.onPlaying?.();
     });
+    el.addEventListener("pause", () => this.restSoon());
     el.addEventListener("pause", () => {
       // The browser paused on its own (headphones unplugged, OS media key): tell the server.
       if (el !== this.audio) return;
@@ -440,10 +442,22 @@ export class Engine {
     this.preamp.gain.setTargetAtTime(dbToGain(preampDb(this.eq)), now, SMOOTH);
   }
 
+  // With nothing playing, Web Audio goes on working out silence, which costs as much as music.
+  restSoon() {
+    clearTimeout(this.resting);
+    this.resting = setTimeout(() => {
+      if (!this.ctx || this.players().some((el) => !el.paused)) return;
+      this.asleep = true;
+      this.ctx.suspend();
+    }, REST_MS);
+  }
+
   async play() {
     if (this.held) return;
     try {
-      if (this.ctx?.state === "suspended") await this.ctx.resume();
+      clearTimeout(this.resting);
+      // awake before the song starts, so none of it is lost (asleep: it may still say "running")
+      if (this.ctx && (this.asleep || this.ctx.state === "suspended")) { this.asleep = false; await this.ctx.resume(); }
       await this.audio.play();
     } catch (e) {
       if (e.name === "NotAllowedError") this.onBlocked?.();

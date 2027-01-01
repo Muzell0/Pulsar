@@ -1,9 +1,11 @@
 // Music videos in Now playing, like Spotify's video switch: if the song has a video on
 // YouTube, it plays muted over the cover and follows the song (play, pause, seek).
-// Only runs while Now playing is on screen. The Video button turns it off per device.
+// Only runs while Now playing is on screen and you're in this window, and never while a game is on:
+// a video is the most work Pulsar ever asks of a computer. The Video button turns it off per device.
 
 import { api } from "./api.js";
 import { $ } from "./ui.js";
+import { gaming, inFront } from "./pace.js";
 
 const KEY = "pulsar.video";
 let wanted = (() => { try { return localStorage.getItem(KEY) !== "off"; } catch { return true; } })();
@@ -12,14 +14,22 @@ let videoId = null;
 let player = null;
 let apiReady = null;
 let playing = false;
+let left = 0;       // when you went to another window (0: you're here)
+const STAY = 5000;  // a quick look at another window doesn't stop it
 let clock = () => 0;
 
 export const setClock = (fn) => { clock = fn; };
 
 const box = () => $("#np-video");
+/** You've been in another window for a while: the cover will do. */
+function away() {
+  if (inFront()) left = 0;
+  else left ||= performance.now();
+  return !!left && performance.now() - left > STAY;
+}
 const visible = () => {
   const np = $(".np");
-  if (!np || document.hidden) return false;
+  if (!np || document.hidden || gaming()) return false;
   const cs = getComputedStyle(np);
   return cs.display !== "none" && cs.visibility !== "hidden";  // on phones it's parked off screen, not removed
 };
@@ -56,7 +66,7 @@ function drawButton() {
 }
 
 async function show() {
-  if (!videoId || !wanted || !visible() || player) return;
+  if (!videoId || !wanted || !visible() || away() || player) return;
   const vid = videoId;
   try { await loadApi(); } catch { return; } // offline, or YouTube blocked: keep the cover
   if (vid !== videoId || player || !visible()) return;
@@ -75,6 +85,7 @@ async function show() {
 
 function sync() {
   if (!player?.getCurrentTime) return;
+  if (away()) { player.pauseVideo(); box().hidden = true; return; }
   const want = clock();
   const len = player.getDuration?.() || 0;
   if (len && want > len - 0.5) { box().hidden = true; return; } // the video is shorter than the song
@@ -116,3 +127,5 @@ setInterval(() => {
   if (!visible()) return teardown();
   sync();
 }, 2000);
+addEventListener("focus", () => { left = 0; if (player) sync(); else show(); });
+addEventListener("pulsar:gaming", (e) => { if (e.detail) teardown(); });

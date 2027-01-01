@@ -4,6 +4,7 @@
 import { post, preview } from "./api.js";
 import { $, $$, esc, toast } from "./ui.js";
 import * as store from "./store.js";
+import { frames } from "./pace.js";
 import { THEMES, autoRules, look, motion, savedThemes, setAuto, setLook, themeOf } from "./theme.js";
 
 const read = (k, or = "") => { try { return localStorage.getItem(k) ?? or; } catch { return or; } };
@@ -23,18 +24,19 @@ export function seasonOf(d = new Date()) {
   return "";
 }
 const DRAW = { snow: null, hearts: "❤", petals: "🌸", leaves: "🍂", halloween: ["🦇", "🎃", "👻"] };
-let canvas = null, bits = [], frame = 0, season = "", last = 0;
+let canvas = null, bits = [], endFall = null, season = "", last = 0;
 export function dressUp() {
   const pick = read("pulsar.season");
   season = preview || motion() === "none" || !pick ? "" : pick === "auto" ? seasonOf() : pick;
-  cancelAnimationFrame(frame);
+  endFall?.();
+  endFall = null;
   if (!season) { canvas?.remove(); canvas = null; bits = []; return; }
   if (!canvas) { canvas = Object.assign(document.createElement("canvas"), { className: "season", ariaHidden: "true" }); document.body.append(canvas); }
   size();
   const many = Math.min(70, Math.round((innerWidth * innerHeight) / 18000));
   bits = season === "fireworks" ? [] : Array.from({ length: season === "snow" ? many : Math.ceil(many / 4) }, () => bit(true));
   last = 0;
-  frame = requestAnimationFrame(step);
+  endFall = frames(step, 30, { away: 5 });
 }
 const size = () => { if (canvas) { canvas.width = innerWidth; canvas.height = innerHeight; } };
 addEventListener("resize", size);
@@ -48,9 +50,6 @@ function burst() {
   for (let i = 0; i < 54; i++) { const t = (i / 54) * Math.PI * 2, v = any(60, 190); bits.push({ x, y, vx: Math.cos(t) * v, vy: Math.sin(t) * v, life: 1, hue: hue + any(-20, 20) }); }
 }
 function step(now) {
-  if (!canvas) return;
-  frame = requestAnimationFrame(step);
-  if (now - last < 32) return;  // 30 a second is plenty for snow, and half the work
   const dt = Math.min(0.1, last ? (now - last) / 1000 : 0.03), g = canvas.getContext("2d"), light = document.documentElement.dataset.light !== undefined;
   last = now;
   g.clearRect(0, 0, canvas.width, canvas.height);
@@ -72,14 +71,16 @@ function step(now) {
 }
 
 // ---------- little sounds ----------
-let audio = null;
+let audio = null, rest = 0;
 const soundsOn = () => read("pulsar.sounds") === "1";
 /** Short and quiet, made on the spot. */
 export function blip(kind) {
   if (!soundsOn() || preview) return;
   try {
     audio ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === "suspended") audio.resume();
+    audio.resume();
+    clearTimeout(rest);
+    rest = setTimeout(() => audio.suspend(), 5000);  // silence costs something too while it runs
     const at = audio.currentTime, notes = { tap: [[520, 0, .03, .035]], play: [[392, 0, .07, .05], [587, .05, .1, .05]], pause: [[587, 0, .07, .05], [392, .05, .1, .05]], like: [[659, 0, .08, .05], [880, .07, .09, .05], [1175, .14, .16, .045]], on: [[660, 0, .05, .04]], off: [[440, 0, .05, .04]] }[kind];
     for (const [hz, when, long, loud] of notes) {
       const o = audio.createOscillator(), g = audio.createGain();
@@ -199,4 +200,5 @@ export async function wireSettings(main, alive, picked) {
 
 window.addEventListener("pulsar:look", () => { wearIcon(); });
 window.addEventListener("pulsar:theme", () => dressUp());
+window.addEventListener("pulsar:gaming", () => dressUp());  // gone for a game, and back after it
 if (!preview) { dressUp(); wearIcon(); setInterval(() => { if (read("pulsar.season") === "auto" && season !== seasonOf()) dressUp(); }, 600000); }

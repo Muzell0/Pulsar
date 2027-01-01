@@ -135,18 +135,21 @@ export function newSong(first) {
 
 // ---------- the light of the album art ----------
 let tint = null, tintTimer = 0;
+const TINTED = ".np, .bar, .lyrics-page, .g-label";  // what shows it: blending it on the whole page works out every style 14 times a song
 /** The player's color follows the cover, blending over from the last one. */
 export function songColor(app, color, cover) {
   const from = tint;
   tint = color;
   clearInterval(tintTimer);
-  const set = (v) => (v ? app.style.setProperty("--song-tint", v) : app.style.removeProperty("--song-tint"));
-  if (!from || !color || !some()) set(color);
-  else {
+  const set = (el, v) => (v ? el.style.setProperty("--song-tint", v) : el.style.removeProperty("--song-tint"));
+  const blend = (v) => $$(TINTED).forEach((el) => set(el, v));
+  if (from && color && some()) {
     let n = 0;
-    const steps = 14, tick = () => { n += 1; n >= steps ? (clearInterval(tintTimer), set(color)) : set(`color-mix(in oklab, ${color} ${Math.round((n / steps) * 100)}%, ${from})`); };
+    const steps = 14, tick = () => { n += 1; n >= steps ? (clearInterval(tintTimer), blend(null)) : blend(`color-mix(in oklab, ${color} ${Math.round((n / steps) * 100)}%, ${from})`); };
+    blend(from);
     tintTimer = setInterval(tick, 40);
-  }
+  } else blend(null);
+  set(app, color);
   songAccent();
   backdrop(cover);
 }

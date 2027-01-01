@@ -899,4 +899,5 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 }
 
 /* you're in another window (pace.js): what only drifts waits for you */
-:root[data-away] :is(.orb-art, .stage-art, .beam) { animation-play-state: paused !important; }
+:root[data-away] :is(.orb-art, .stage-art, .beam, .eq b, .dj-orb i, .g-record, .g-reel i, .g-spool i, .g-cog, .g-juke-spin, .g-marquee span, .g-vfd-line span,
+  .cm-back, .cv-art, .cz-sky, .cw-grid img, .cine .rest i, .bubble.typing i, .cw-row > div, .gift-wrap) { animation-play-state: paused !important; }

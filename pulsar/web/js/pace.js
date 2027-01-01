@@ -13,14 +13,16 @@ export function rate(most, { away = 15, game = 2, front = inFront(), playing = g
   return playing ? Math.min(most, game) : front ? most : Math.min(most, away);
 }
 
-/** Calls draw(now) up to `most` times a second until the function it returns is called.
- *  most: a number, or a function that says it each time. how: { away, game }, the most in those cases. */
+/** Calls draw(now) up to `most` times a second until the function it returns is called: keep it and call it.
+ *  most: a number, or a function that says it each time. how: { away, game }, the most in those cases (0: wait). */
 export function frames(draw, most = 60, how = {}) {
   let on = true;
   const next = (began) => {
     if (!on) return;
+    const often = rate(typeof most === "function" ? most() : most, how);
+    if (!often) return setTimeout(next, 1000, began);  // nothing to draw for now: look again in a second
     // a little early, so it lands on the screen's next turn instead of just missing it
-    const wait = 1000 / rate(typeof most === "function" ? most() : most, how) - (performance.now() - began) - 5;
+    const wait = 1000 / often - (performance.now() - began) - 5;
     if (wait > 3) setTimeout(() => { if (on) requestAnimationFrame(go); }, wait);
     else requestAnimationFrame(go);
   };

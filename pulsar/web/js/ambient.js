@@ -117,7 +117,7 @@ export async function start(id, { minutes = 0 } = {}) {
     on.el.play().catch(() => {});
   } else {
     ctx ??= new AudioContext();
-    if (ctx.state === "suspended") ctx.resume();
+    ctx.resume();
     const b = ctx.createBuffer(2, sides[0].length, RATE);
     sides.forEach((s, c) => b.copyToChannel(s, c));
     on.src = Object.assign(ctx.createBufferSource(), { buffer: b, loop: true });
@@ -140,7 +140,7 @@ export function stop() {
   if (!on) return;
   const was = on;
   on = null;
-  if (was.gain) { was.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.25); setTimeout(() => was.src.stop(), 1500); }
+  if (was.gain) { was.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.25); setTimeout(() => { was.src.stop(); if (!on) ctx.suspend(); }, 1500); }
   if (was.el) { was.el.pause(); URL.revokeObjectURL(was.el.src); }
 }
 /** main.js: the music started or stopped. */

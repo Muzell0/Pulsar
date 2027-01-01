@@ -6,6 +6,7 @@ import * as store from "./store.js";
 import * as wave from "./wave.js";
 import { $, $$, art, artists, attempt, clock, coverHTML, esc, openDialog, toast } from "./ui.js";
 import { confetti } from "./motion.js";
+import { gaming, inFront } from "./pace.js";
 
 let ctx;
 export const init = (k) => { ctx = k; watchIdle(); api("/api/countdown").then((r) => onCountdown({ countdown: r.countdown })).catch(() => {}); };
@@ -145,6 +146,7 @@ function watchIdle() {
   for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, () => { last = Date.now(); }, { passive: true, capture: true });
   setInterval(() => {
     const m = idleMinutes();
+    if (!inFront() || gaming()) { last = Date.now(); return; }  // you're busy in another window, not gone
     if (!m || over || document.hidden || document.fullscreenElement || document.querySelector("dialog[open], .car:not([hidden])") || Date.now() - last < m * 60000) return;
     last = Date.now();
     wall();

@@ -224,7 +224,8 @@ class FakeCtx {
   createChannelSplitter() { return this.make("split"); }
   createChannelMerger() { return this.make("merge"); }
   createMediaElementSource(el) { return this.make("source", { el }); }
-  resume() { return Promise.resolve(); }
+  resume() { this.state = "running"; return Promise.resolve(); }
+  suspend() { this.state = "suspended"; return Promise.resolve(); }
 }
 globalThis.window.AudioContext = FakeCtx;
 globalThis.EVEN = "normal";  // test_crossfade.py has it off
@@ -320,3 +321,30 @@ def test_the_volume_you_had_sounds_the_same_after_the_slider_changed(tmp_path):
         rescale_volumes(tmp_path)
         assert volume_pref(load_prefs(tmp_path)) == 0.5 and load_prefs(tmp_path)["shuffle"] is True
         assert json.loads((tmp_path / "alarm.json").read_text("utf-8")) == {"on": True, "volume": 0.8}
+
+
+@needs_node
+def test_the_sound_graph_sleeps_when_nothing_plays(tmp_path):
+    """Silence costs as much to work out as music. It's awake again before the next note."""
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA) + FAKE_WEB_AUDIO + """
+      const real = setTimeout;
+      globalThis.setTimeout = (f, ms, ...a) => real(f, ms === 10000 ? 40 : ms, ...a);  // ten seconds, sooner
+      const e = new Engine(main, {});
+      e.sync(st(1, A), true);
+      e.setupAnalyser();
+      main.pause();
+      assert.equal(e.ctx.state, "running", "not the moment you pause");
+      await e.play();
+      await wait(80);
+      assert.equal(e.ctx.state, "running", "you kept playing");
+      main.pause();
+      await wait(80);
+      assert.equal(e.ctx.state, "suspended");
+      let order = [];
+      const resume = e.ctx.resume.bind(e.ctx), play = main.play.bind(main);
+      e.ctx.resume = () => { order.push("awake"); return resume(); };
+      main.play = () => { order.push("play"); return play(); };
+      await e.play();
+      assert.deepEqual(order, ["awake", "play"]);
+      console.log("ok");
+    """)
