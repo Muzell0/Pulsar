@@ -237,7 +237,7 @@ function friendMenu(anchor, f) {
     ...(f.song?.id ? [{ text: `Play ${f.song.title}`, icon: "i-play", run: () => ctx.play([f.song], 0, { source: null }) }, { text: "Add their song to the queue", icon: "i-plus", run: () => ctx.enqueue(f.song) }] : []),
     { sep: true },
     { text: "Remove friend", icon: "i-trash", run: async () => {
-      if (!await confirmBox(`Remove ${f.name}?`, "You won't see each other anymore, and your messages with them are deleted from this PC.", "Remove")) return;
+      if (!await confirmBox(`Remove ${f.name}?`, "You won't see each other anymore, and your messages with them are deleted from this PC. They're out of your groups, and you're out of theirs.", "Remove")) return;
       if (await attempt(() => api(`/api/friends/${f.id}`, { method: "DELETE" }))) { toast(`Removed ${f.name}`); location.hash = "#/friends"; await loadFriends(); if (onScreen("friends")) open.draw(); }
     } },
   ]);
@@ -272,7 +272,7 @@ const stamp = (at) => {
   const d = new Date(at * 1000), today = new Date().toDateString() === d.toDateString();
   return d.toLocaleString(undefined, today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
-const STATE = { sending: "Sending", sent: "Sent", delivered: "Delivered", failed: "Not delivered. They haven't opened Pulsar in two weeks." };
+const STATE = { sending: "Sending", sent: "Sent", delivered: "Delivered", failed: "Not delivered. They haven't opened Pulsar in two weeks.", long: "Not sent, it was too long. Try it in two parts." };
 
 export async function messagesPage(main, id, alive) {
   later("gifts").catch(() => {});  // voice notes, ready before you tap one: a phone only plays what a tap started
@@ -313,7 +313,7 @@ export async function messagesPage(main, id, alive) {
         ${gid && !m.mine && p?.who !== m.who ? `<small>${esc(m.name)}</small>` : ""}
         ${m.voice ? `<button class="msg-voice" data-voice><svg aria-hidden="true"><use href="#i-play"/></svg><i aria-hidden="true"></i><span>Voice note, ${circles.clock(Math.round(m.voice))}</span></button>` : ""}
         ${t ? `<button class="msg-song" data-song${t.id ? "" : " disabled"}>${coverHTML(t.cover)}<span><b>${esc(t.title)}</b><small>${m.start ? `From ${circles.clock(m.start)} • ` : ""}${esc(artists(t))}</small></span>${t.id ? `<svg aria-hidden="true"><use href="#i-play"/></svg>` : ""}</button>` : ""}
-        ${m.text && !(m.voice && m.text === "Sent a voice note") ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}${m.mine && m.heard ? `<small class="heard">${m.liked ? `<svg aria-hidden="true"><use href="#i-heart"/></svg>` : ""}${esc(f.name)} ${m.liked ? "liked it" : "played it"} ${esc(ago(m.heard))}</small>` : ""}</div>`;
+        ${m.text && !(m.voice && m.text === "Sent a voice note") ? `<p>${esc(m.text)}</p>` : ""}${m.mine && (!n?.mine || m.state === "failed" || m.state === "long") ? `<small>${STATE[m.state] ?? ""}</small>` : ""}${m.mine && m.heard ? `<small class="heard">${m.liked ? `<svg aria-hidden="true"><use href="#i-heart"/></svg>` : ""}${esc(f.name)} ${m.liked ? "liked it" : "played it"} ${esc(ago(m.heard))}</small>` : ""}</div>`;
     }).join("") || `<p class="empty">Say hi to ${esc(f.name)}. You can send songs too: use the note button here, or a song's menu.</p>`);
     if (html === drawn) return;
     const atEnd = !drawn || log.scrollHeight - log.scrollTop - log.clientHeight < 80;

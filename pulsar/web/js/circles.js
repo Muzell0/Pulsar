@@ -125,8 +125,8 @@ export async function onTaste(id) {
 // ---------- the five songs that sum you up ----------
 let fives = {};
 export function fivesHTML(d, friends) {
-  fives = { me: d.five ?? [], ...Object.fromEntries(friends.map((f) => [f.id, (f.five ?? []).filter((t) => t.id)])) };
-  const row = (id, name, songs) => `<li><button data-five="${esc(id)}"${songs.length ? "" : " disabled"}><span class="five-covers">${songs.map((t) => coverHTML(t.cover)).join("")}</span><b>${esc(name)}</b><small>${esc(songs.map((t) => t.title).join(", ") || "Not picked yet")}</small></button></li>`;
+  fives = { me: (d.five ?? []).filter((t) => t.id), ...Object.fromEntries(friends.map((f) => [f.id, (f.five ?? []).filter((t) => t.id)])) };
+  const row = (id, name, songs) => `<li><button data-five="${esc(id)}"${fives[id]?.length ? "" : " disabled"}><span class="five-covers">${songs.map((t) => coverHTML(t.cover)).join("")}</span><b>${esc(name)}</b><small>${esc(songs.map((t) => t.title).join(", ") || "Not picked yet")}</small></button></li>`;
   return `<section><div class="shelf-head"><h2 class="shelf-title">Top five</h2><button class="ghost small" id="pick-five">${d.five?.length ? "Change yours" : "Pick yours"}</button></div>
     <p class="page-sub">The songs that sum each of you up.</p><ul class="fives">${row("me", "You", d.five ?? [])}${friends.filter((f) => f.five?.length).map((f) => row(f.id, f.name, f.five)).join("")}</ul></section>`;
 }
