@@ -21,6 +21,9 @@ export function art(url) {
   return t ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(t)}` : url;
 }
 
+/** A picture's address inside a style: url("..."). Nothing in the address can end it early. */
+export const cssUrl = (url) => `url("${String(art(url)).replace(/["\\\n\r]/g, encodeURIComponent)}")`;
+
 // Covers come in several sizes, and the browser takes the one that fits: a 544 pixel picture in a 40 pixel
 // row costs over a megabyte of memory each time.
 const SIZES = [
@@ -307,7 +310,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
     const isSaved = saved?.has(t.id) || t.downloaded;
     const src = isSaved
       ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`
-      : `<svg class="src" aria-label="${t.source}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`;
+      : `<svg class="src" aria-label="${esc(t.source)}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`;
     const artistLine = t.artist_id ? `<a href="#/artist/${esc(t.artist_id)}" data-stop>${esc(artists(t))}</a>` : esc(artists(t));
     const album = t.album ? (t.album_id ? `<a href="#/album/${esc(t.album_id)}" data-stop>${esc(t.album)}</a>` : esc(t.album)) : "";
     return `<div class="row${t.id === currentId ? " is-current" : ""}${t.blocked ? " is-blocked" : ""}"${t.blocked ? ` title="${esc(t.blocked)}"` : ""} data-i="${i}" tabindex="0"${draggable ? ' draggable="true"' : ""} aria-label="${esc(t.title)} by ${esc(artists(t))}">

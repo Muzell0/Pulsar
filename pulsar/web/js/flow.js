@@ -73,8 +73,8 @@ export async function scenes() {
     const r = await attempt(() => api("/api/scenes"));
     if (!r) return;
     d.innerHTML = `<form method="dialog"><h2>Scenes</h2><p class="page-sub">A scene keeps the queue, the spot, the speaker, the volume and speed, and this device's sound and design.</p>
-      ${r.scenes.length ? `<ul class="scene-list">${r.scenes.map((s) => `<li><button type="button" data-go="${s.id}">${coverHTML(s.track?.cover)}<span><b>${esc(s.name)}</b><small>${esc(s.track?.title ?? "")}, ${clock(s.position)}${s.speaker ? ` • ${esc(s.speaker)}` : ""}</small></span></button>
-        <button type="button" class="icon-btn" data-drop="${s.id}" aria-label="Remove ${esc(s.name)}">${icon("i-trash")}</button></li>`).join("")}</ul>` : ""}
+      ${r.scenes.length ? `<ul class="scene-list">${r.scenes.map((s) => `<li><button type="button" data-go="${esc(s.id)}">${coverHTML(s.track?.cover)}<span><b>${esc(s.name)}</b><small>${esc(s.track?.title ?? "")}, ${clock(s.position)}${s.speaker ? ` • ${esc(s.speaker)}` : ""}</small></span></button>
+        <button type="button" class="icon-btn" data-drop="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">${icon("i-trash")}</button></li>`).join("")}</ul>` : ""}
       <label class="field">Save this moment as<input name="name" maxlength="60" placeholder="Rainy Sunday" autocomplete="off"></label>
       <div class="dialog-actions"><button type="button" class="ghost" data-close>Close</button><button class="pill">Save</button></div></form>`;
     $("form", d).onsubmit = async (e) => {

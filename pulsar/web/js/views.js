@@ -537,7 +537,7 @@ const PAGES = {
         <a class="round-btn bell-btn only-phone" href="#/new" aria-label="What's new" title="What's new"><svg><use href="#i-bell"/></svg><i class="new-dot" hidden></i></a>
         ${hasTab("settings") || shell().account ? "" : `<a class="round-btn only-phone" href="#/settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></a>`}</div>
       ${shell().flow ? `<section class="flow" aria-label="Flow"><button class="flow-main"><span class="flow-art"><svg aria-hidden="true"><use href="#i-play"/></svg></span><b>Flow</b><span>Your music, nonstop</span></button><div class="flow-moods"></div></section>` : ""}
-      <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${t.href}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
+      <div class="tiles">${tiles.map((t) => t.mood ? `<a class="tile" href="#/mood" title="Point at how you feel and play your own songs that sound like it">${t.cover}<span>${t.name}</span></a>` : t.surprise ? `<button class="tile" data-surprise title="Plays something you have and haven't heard in a year">${t.cover}<span>${t.name}</span></button>` : `<a class="tile" href="${esc(t.href)}">${t.cover}<span>${esc(t.name)}</span></a>`).join("")}</div>
       ${recentCards.length ? assist.cardHTML() : ""}
       <section id="goals"></section>
       <section id="line"></section>
@@ -2260,7 +2260,7 @@ async function pollJobs(alive) {
       : j.direct ? `Done. ${plural(j.playlist_ids.length, "playlist")}${liked}`
       : `Done. Found ${j.matched} of ${j.total}${liked}`;
     const links = j.playlist_ids.length > 3 ? `<a class="ghost small" href="#/library">Open Your Library</a>`
-      : j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${id}">Open playlist</a>`).join(" ");
+      : j.playlist_ids.map((id) => `<a class="ghost small" href="#/playlist/${esc(id)}">Open playlist</a>`).join(" ");
     const missed = j.missed_count ? `<details><summary>${plural(j.missed_count, "song")} not found on YouTube Music</summary><ul>${j.missed.map((m) => `<li>${esc(m)}</li>`).join("")}</ul></details>` : "";
     return `<div class="job"><div class="job-top">${esc(j.label)}<span>${status}</span></div>
       <div class="progress"><i style="width:${pct}%"></i></div>${links ? `<p style="margin:6px 0">${links}</p>` : ""}${missed}</div>`;

@@ -1,10 +1,13 @@
 """Who may talk to Pulsar (guard.py): every way in that has to keep working, and every website that doesn't get one."""
 import json
+import re
+import shutil
 import socket
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 import uvicorn
@@ -202,3 +205,33 @@ def test_a_cover_is_only_ever_a_picture(monkeypatch, tmp_path):
     for claims, is_now in (("image/png", "image/png"), ("text/html", "image/jpeg"), ("image/svg+xml", "image/jpeg"), ("", "image/jpeg")):
         monkeypatch.setattr(local, "_embedded_cover", lambda p: (b"x", claims))
         assert local.find_cover(tmp_path / "a.mp3") == (b"x", is_now)
+
+
+# ---- words from outside stay words ----
+JS = Path(__file__).resolve().parent.parent / "pulsar" / "web" / "js"
+
+
+def test_ids_and_addresses_go_into_a_page_escaped():
+    ours = {"customize.js", "shell.js", "tour.js"}  # lists written in the file itself
+    raw = [f"{f.name}: {m[0]}" for f in JS.glob("*.js") if f.name not in ours
+           for m in re.finditer(r"""[\w-]+="[^"$`]*\$\{[\w.?]+\.(?:href|id|url|cover|name|title|artist|album|note|text|look|source)\}""", f.read_text("utf-8"))]
+    assert [r for r in raw if "l.href" not in r] == []  # l.href: the design's own menu (shell.js)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="Node is not installed")
+def test_a_covers_address_cant_end_the_style_its_in():
+    from .test_out import node
+    got = node(f"""const {{cssUrl}} = await import({json.dumps((JS / "ui.js").as_uri())});
+      console.log(JSON.stringify([cssUrl("https://a/b(1)'.jpg"), cssUrl('https://a/"),url(x)\\\\'), cssUrl("a\\nb")]));""")
+    assert got == ['url("https://a/b(1)\'.jpg")', 'url("https://a/%22),url(x)%5C")', 'url("a%0Ab")']
+
+
+def test_every_page_only_runs_what_its_policy_lets_in():
+    """No handlers written into the HTML: the policy would stop them, and they'd do nothing."""
+    from pulsar.shell import INLINE
+    for f in [*JS.parent.glob("*.html"), *JS.glob("*.js")]:
+        assert not re.search(r"""<[a-z][^<>`]*\son[a-z]+=["'$]""", f.read_text("utf-8")), f.name
+    for f in JS.parent.glob("*.html"):
+        html = f.read_text("utf-8")
+        assert len(re.findall(r"<script(?![^>]*\bsrc=)", html)) == len(INLINE.findall(html)), f.name
+        assert not re.search(r'<script[^>]*src="(?:https?:)?//', html), f.name

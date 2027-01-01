@@ -48,14 +48,14 @@ export function pickSongs(title, { one = false, has = [] } = {}) {
 
 // ---------- mixtapes ----------
 const LOOKS = ["Cream", "Midnight", "Peach", "Mint", "Violet", "Chrome"], DRAFT = "pulsar.tape";
-const tapeHTML = (t, side = "A") => `<div class="mixtape" data-look="${t.look}"><div class="mt-label"><i>${side}</i><b>${esc(t.name || "Name your tape")}</b><small>${esc(t.who ?? "")}</small><span class="mt-window"><u></u><u></u></span></div><span class="mt-foot"></span></div>`;
+const tapeHTML = (t, side = "A") => `<div class="mixtape" data-look="${esc(t.look)}"><div class="mt-label"><i>${side}</i><b>${esc(t.name || "Name your tape")}</b><small>${esc(t.who ?? "")}</small><span class="mt-window"><u></u><u></u></span></div><span class="mt-foot"></span></div>`;
 
 export async function tapes(main, alive, cleanup) {
   const load = async () => {
     const d = await api("/api/gifts");
     if (!alive()) return;
     const got = d.tapes.filter((t) => t.from), sent = d.tapes.filter((t) => !t.from);
-    const row = (t) => `<a class="tape-card" href="#/tape/${t.id}">${t.from && !t.opened ? `<span class="gift-wrap" data-look="${t.look}">${icon("i-heart")}</span><b>A tape from ${esc(t.who)}</b><small>Unwrap it</small>` : `${tapeHTML(t)}<b>${esc(t.name)}</b><small>${t.from ? `From ${esc(t.who)}` : `To ${esc(t.who)}, ${t.opened ? "unwrapped" : "not unwrapped yet"}`} • ${plural(t.songs, "song")}</small>`}</a>`;
+    const row = (t) => `<a class="tape-card" href="#/tape/${esc(t.id)}">${t.from && !t.opened ? `<span class="gift-wrap" data-look="${esc(t.look)}">${icon("i-heart")}</span><b>A tape from ${esc(t.who)}</b><small>Unwrap it</small>` : `${tapeHTML(t)}<b>${esc(t.name)}</b><small>${t.from ? `From ${esc(t.who)}` : `To ${esc(t.who)}, ${t.opened ? "unwrapped" : "not unwrapped yet"}`} • ${plural(t.songs, "song")}</small>`}</a>`;
     main.innerHTML = `<div class="page">${subHead("Mixtapes")}<h1 class="page-title">Mixtapes</h1><p class="lede">Two sides, a cover, and notes in the margins. Made for one person.</p><a class="pill" href="#/mixtape">Make one</a>
       ${got.length ? `<h2 class="shelf-title">Made for you</h2><div class="tape-grid">${got.map(row).join("")}</div>` : ""}${sent.length ? `<h2 class="shelf-title">Made by you</h2><div class="tape-grid">${sent.map(row).join("")}</div>` : ""}</div>`;
   };
@@ -92,7 +92,7 @@ export async function tape(main, id, alive) {
       { text: "Delete it here", icon: "i-trash", run: async () => { if (await confirmBox(`Delete ${t.name}?`, `${t.who} keeps their copy.`, "Delete") && await attempt(() => api(`/api/tapes/${id}`, { method: "DELETE" }))) location.hash = "#/tapes"; } }]);
   };
   if (!gift) return draw();
-  main.innerHTML = `<div class="page tape-page unwrap">${subHead("Mixtape")}<h1 class="page-title">${esc(t.who)} made you something</h1><button data-open class="gift-wrap" data-look="${t.look}" aria-label="Unwrap it">${icon("i-heart")}</button><p class="lede">Tap to unwrap it.</p></div>`;
+  main.innerHTML = `<div class="page tape-page unwrap">${subHead("Mixtape")}<h1 class="page-title">${esc(t.who)} made you something</h1><button data-open class="gift-wrap" data-look="${esc(t.look)}" aria-label="Unwrap it">${icon("i-heart")}</button><p class="lede">Tap to unwrap it.</p></div>`;
 }
 
 export function makeTape(main, arg, alive) {
@@ -105,7 +105,7 @@ export function makeTape(main, arg, alive) {
   const keep = () => { localStorage.setItem(DRAFT, JSON.stringify(t)); $(".mixtape", main)?.replaceWith(document.createRange().createContextualFragment(tapeHTML({ ...t, who: `for ${from.find((f) => f.id === t.friend)?.name ?? ""}` }))); };
   const time = (s) => { const m = Math.round(s.reduce((a, x) => a + (x.track.duration || 0), 0) / 60); return s.length ? `${plural(s.length, "song")}, ${m} min` : "Empty"; };
   const sides = () => { $(".tape-sides", main).innerHTML = t.sides.map((s, k) => `<section><div class="shelf-head"><h2 class="shelf-title">Side ${"AB"[k]}</h2><small>${time(s)}</small></div><ol class="tape-songs">${s.map((x, i) => `<li data-k="${k}" data-i="${i}"><div class="tape-row">${coverHTML(x.track.cover)}<span><b>${esc(x.track.title)}</b><small>${esc(artists(x.track))}</small></span><button class="icon-btn up" data-up aria-label="Move ${esc(x.track.title)} up"${i ? "" : " disabled"}>${icon("i-chev-down")}</button><button class="icon-btn" data-swap aria-label="Move ${esc(x.track.title)} to the other side">${icon("i-repeat")}</button><button class="icon-btn" data-out aria-label="Take ${esc(x.track.title)} out">${icon("i-x")}</button></div><input class="hand" maxlength="140" placeholder="Write next to it" aria-label="Note for ${esc(x.track.title)}" value="${esc(x.words)}"></li>`).join("")}</ol><button class="ghost" data-add="${k}">Add songs</button></section>`).join(""); };
-  main.innerHTML = `<div class="page tape-maker">${subHead("Make a mixtape")}<h1 class="page-title">Make a mixtape</h1><div class="tape-top">${tapeHTML(t)}<form><label class="field">For<select name="friend">${from.map((f) => `<option value="${f.id}"${f.id === t.friend ? " selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label><label class="field">Name<input name="name" maxlength="60" value="${esc(t.name)}" placeholder="For the drive home"></label><label class="field">A note<textarea name="note" rows="3" maxlength="600" placeholder="Why these songs">${esc(t.note)}</textarea></label>
+  main.innerHTML = `<div class="page tape-maker">${subHead("Make a mixtape")}<h1 class="page-title">Make a mixtape</h1><div class="tape-top">${tapeHTML(t)}<form><label class="field">For<select name="friend">${from.map((f) => `<option value="${esc(f.id)}"${f.id === t.friend ? " selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label><label class="field">Name<input name="name" maxlength="60" value="${esc(t.name)}" placeholder="For the drive home"></label><label class="field">A note<textarea name="note" rows="3" maxlength="600" placeholder="Why these songs">${esc(t.note)}</textarea></label>
     <div class="tape-looks" role="group" aria-label="How it looks">${LOOKS.map((l, i) => `<button type="button" data-look="${i}" aria-pressed="${i === t.look}" aria-label="${l}" title="${l}"></button>`).join("")}</div></form></div><div class="tape-sides"></div><p class="lineup-acts"><button class="pill" data-send>${icon("i-send")}Wrap it and send it</button></p><p class="fine">It goes from your PC to theirs, locked like your messages. Your own files show up by name only.</p></div>`;
   sides(); keep();
   $("form", main).oninput = (e) => { if (e.target.name) { t[e.target.name] = e.target.value; keep(); } };
@@ -144,9 +144,9 @@ export async function swap(main, fid, alive, cleanup) {
   const draw = (d) => {
     const theirs = d.swaps.filter((s) => !s.mine), mine = d.swaps.filter((s) => s.mine), now = theirs[0];
     const open = (s) => (s.album_id ? `href="#/album/${esc(s.album_id)}"` : `href="#/search/${encodeURIComponent(`${s.title} ${s.artist}`)}"`);
-    const row = (s) => `<li><a ${open(s)}>${coverHTML(s.cover)}<span><b>${esc(s.title)}</b><small>${esc(s.artist)}, ${date(s.at)}</small>${s.why ? `<q>${esc(s.why)}</q>` : ""}</span></a>${s.stars ? `<div>${starsHTML(s.stars)}${s.said ? `<q>${esc(s.said)}</q>` : ""}</div>` : `<small>${s.mine ? "Not rated yet" : `<button class="ghost small" data-rate="${s.id}">Rate it</button>`}</small>`}</li>`;
+    const row = (s) => `<li><a ${open(s)}>${coverHTML(s.cover)}<span><b>${esc(s.title)}</b><small>${esc(s.artist)}, ${date(s.at)}</small>${s.why ? `<q>${esc(s.why)}</q>` : ""}</span></a>${s.stars ? `<div>${starsHTML(s.stars)}${s.said ? `<q>${esc(s.said)}</q>` : ""}</div>` : `<small>${s.mine ? "Not rated yet" : `<button class="ghost small" data-rate="${esc(s.id)}">Rate it</button>`}</small>`}</li>`;
     main.innerHTML = `<div class="page swap-page">${subHead("Album swap")}<h1 class="page-title">You and ${esc(d.name)}</h1><p class="lede">One album each, every week. Listen, then say what you think.</p>
-      ${now && !now.stars ? `<div class="swap-now"><a ${open(now)}>${coverHTML(now.cover)}</a><div><small>${esc(d.name)} gave you</small><h2>${esc(now.title)}</h2><p>${esc(now.artist)}</p>${now.why ? `<p class="hand">${esc(now.why)}</p>` : ""}<p class="lineup-acts"><a class="pill" ${open(now)}>Listen</a><button class="ghost" data-rate="${now.id}">Rate it</button></p></div></div>` : ""}
+      ${now && !now.stars ? `<div class="swap-now"><a ${open(now)}>${coverHTML(now.cover)}</a><div><small>${esc(d.name)} gave you</small><h2>${esc(now.title)}</h2><p>${esc(now.artist)}</p>${now.why ? `<p class="hand">${esc(now.why)}</p>` : ""}<p class="lineup-acts"><a class="pill" ${open(now)}>Listen</a><button class="ghost" data-rate="${esc(now.id)}">Rate it</button></p></div></div>` : ""}
       <section class="block"><h2>${mine[0] && !mine[0].stars && Date.now() / 1000 - mine[0].at < 6 * 86400 ? `${esc(d.name)} is on ${esc(mine[0].title)}` : `Your turn to give one`}</h2><p>Open any album and pick <b>Give to a friend</b>. <a href="#/search"><b>Find an album</b></a></p></section>
       ${mine.length ? `<h2 class="shelf-title">You gave</h2><ul class="swap-list">${mine.map(row).join("")}</ul>` : ""}${theirs.length ? `<h2 class="shelf-title">You got</h2><ul class="swap-list">${theirs.map(row).join("")}</ul>` : ""}</div>`;
   };

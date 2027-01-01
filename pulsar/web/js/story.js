@@ -3,7 +3,7 @@
 
 import { api } from "./api.js";
 import * as store from "./store.js";
-import { $, $$, art, artists, attempt, coverHTML, esc, plural, toast } from "./ui.js";
+import { $, $$, art, artists, attempt, coverHTML, cssUrl, esc, plural, toast } from "./ui.js";
 import { picture, rowsHTML, save, showPicture, wire } from "./past.js";
 import { readable } from "./tint.js";
 
@@ -123,7 +123,7 @@ export function tell(w, closed) {
   document.body.append(box);
   const stage = $(".w-page", box), bars = $$(".w-bars b", box);
   const cover = w.top_songs.find((t) => t.cover)?.cover;
-  if (cover) $(".w-back", box).style.backgroundImage = `url("${CSS.escape ? String(art(cover)).replace(/["\\\n]/g, encodeURIComponent) : ""}")`;
+  if (cover) $(".w-back", box).style.backgroundImage = cssUrl(cover);
   const run = (ms) => {
     clearTimeout(timer);
     left = ms; started = performance.now();

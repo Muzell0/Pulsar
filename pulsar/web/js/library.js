@@ -560,7 +560,7 @@ export class LibraryView {
       const indent = it.depth ? ` style="--depth:${it.depth}"` : "";
       const chev = it.inTree ? `<svg class="li-chev${it.open ? " open" : ""}" aria-hidden="true"><use href="#i-chev-right"/></svg>` : "";
       const subAttr = it.inTree ? ` data-sub="1" aria-expanded="${it.open}"` : "";
-      return `<li${indent}><a class="lib-item${it.kind === "folder" ? " is-folder" : ""}${it.depth ? " nested" : ""}" href="${it.href}" data-key="${esc(it.key)}"${drop}${subAttr}${it.pinned && !this.folder ? " data-pinned" : ""}${drag ? ' draggable="true"' : ""}${it.href === here ? ' aria-current="page"' : ""} title="${esc(it.name)}">
+      return `<li${indent}><a class="lib-item${it.kind === "folder" ? " is-folder" : ""}${it.depth ? " nested" : ""}" href="${esc(it.href)}" data-key="${esc(it.key)}"${drop}${subAttr}${it.pinned && !this.folder ? " data-pinned" : ""}${drag ? ' draggable="true"' : ""}${it.href === here ? ' aria-current="page"' : ""} title="${esc(it.name)}">
         ${it.cover}<div class="li-text"><div class="li-name">${chev}<span class="li-label">${esc(it.name)}</span></div><div class="li-sub">${pin}<span>${esc(sub)}</span></div></div></a></li>`;
     }).join("") || `<li class="empty" style="padding:8px">${this.folder ? "This folder is empty. Drag playlists here, or right-click one and pick Move to folder." : "No matches"}</li>`;
   }

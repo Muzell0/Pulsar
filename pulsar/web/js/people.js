@@ -474,7 +474,7 @@ export async function profilesPage(main, arg, alive) {
     if (r) toast("PIN saved");
     return !!r;
   };
-  const edit = (p) => `<section class="block profile-edit" data-id="${p.id}"><h2>${avatar(p.name, { color: p.color })} ${esc(profileName(p))}</h2>
+  const edit = (p) => `<section class="block profile-edit" data-id="${esc(p.id)}"><h2>${avatar(p.name, { color: p.color })} ${esc(profileName(p))}</h2>
     <div class="settings-row"><button class="ghost small" data-name>Change name</button>${p.id === "me" || p.id === profiles.active ? "" : `<button class="ghost small" data-delete>Delete profile</button>`}</div>
     <div class="colors" role="group" aria-label="Color">${profiles.colors.map((c) => `<button data-color="${c}" style="--av:${c}" aria-pressed="${c === p.color}" aria-label="Color ${c}"></button>`).join("")}</div>
     ${p.id === "me" ? "" : `<label class="switch"><input type="checkbox" data-kid${p.kid ? " checked" : ""}> Kid profile</label>
@@ -485,7 +485,7 @@ export async function profilesPage(main, arg, alive) {
     <h3>Blocked artists</h3><div class="chips" style="padding:0">${p.limits.artists.map((a, i) => `<button class="chip" data-unblock="${i}" aria-label="Unblock ${esc(a)}">${esc(a)} <svg width="12" height="12" aria-hidden="true"><use href="#i-x"/></svg></button>`).join("")}<button class="chip" data-block><svg width="12" height="12" aria-hidden="true"><use href="#i-plus"/></svg> Block an artist</button></div></section>`;
   const draw = () => {
     main.innerHTML = `<div class="page profiles-page">${subHead("Profiles", "", "#/settings")}<h1 class="page-title">Who's listening?</h1>
-      <div class="who-grid">${profiles.profiles.map((p) => `<button data-switch="${p.id}"${p.id === profiles.active ? ' aria-current="true"' : ""}>${avatar(p.name, { color: p.color })}<b>${esc(profileName(p))}</b><small>${p.id === profiles.active ? "Listening now" : p.kid ? "Kid" : ""}</small></button>`).join("")}
+      <div class="who-grid">${profiles.profiles.map((p) => `<button data-switch="${esc(p.id)}"${p.id === profiles.active ? ' aria-current="true"' : ""}>${avatar(p.name, { color: p.color })}<b>${esc(profileName(p))}</b><small>${p.id === profiles.active ? "Listening now" : p.kid ? "Kid" : ""}</small></button>`).join("")}
         ${kid() ? "" : `<button data-new><span class="avatar add"><svg aria-hidden="true"><use href="#i-plus"/></svg></span><b>Add profile</b></button>`}</div>
       <p class="page-sub">Everyone gets their own likes, playlists, Recents, stats, friends and Spotify. Switching changes it on every device, because they all control one player. Downloads and local files are shared.</p>
       ${kid() ? "" : `<h2 class="shelf-title" id="parental">Parental controls</h2>
