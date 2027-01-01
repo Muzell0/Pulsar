@@ -284,3 +284,27 @@ def test_wrapped_route(client):
             c.execute("INSERT INTO history (id, track, played_at) VALUES (?, ?, ?)", (t.id, t.model_dump_json(), datetime(2023, 3, 1 + i, 23).timestamp()))
     w = client.get("/api/past/wrapped/2023").json()
     assert w["plays"] == 25 and w["top_songs"][0]["plays"] == 5 and w["find"]["title"].startswith("Song")
+
+
+def test_another_copy_plays_when_the_sound_never_arrives(client, fake_yt):
+    """YouTube gives an address, but nothing comes from there."""
+    import httpx
+    app, asked = client.app.state, []
+    t = yt_track("slow", "First Light", "Artist A", 2)
+    new(client, [t])
+    client.post("/api/player/play", json={"tracks": [t.model_dump()], "start": 0})
+
+    def nothing(req):
+        asked.append(req.url)
+        raise httpx.ConnectTimeout("no answer") if len(asked) == 1 else httpx.ConnectError("refused")
+    app.http = httpx.AsyncClient(transport=httpx.MockTransport(nothing))
+    client.put("/api/tidy/stand-in", json={"on": False})
+    r = client.get(f"/api/stream/{t.id}")
+    assert r.status_code == 502 and "didn't arrive" in r.json()["detail"] and len(asked) == 1
+    client.put("/api/tidy/stand-in", json={"on": True})
+    assert client.get(f"/api/stream/{t.id}", headers={"Range": "bytes=4194304-"}).status_code == 502  # halfway: not from another file
+    r = client.get(f"/api/stream/{t.id}")
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
+    app.tidy.files = lambda t: []
+    app.tidy.standing[t.id] = yt_track("gone", "First Light", "Artist A", 2)
+    assert client.get(f"/api/stream/{t.id}").status_code == 502 and t.id not in app.tidy.standing  # a copy that stops working isn't kept

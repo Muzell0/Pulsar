@@ -448,6 +448,7 @@ async function songFailed() {
       const res = await fetch(streamUrl(t.id), { headers: { Range: "bytes=0-1" } });
       if (!res.ok) reason = (await res.json().catch(() => ({}))).detail || `error ${res.status}`;
     } catch { reason = "Pulsar didn't answer"; }
+    if (state?.external || state?.current?.id !== t.id) return;  // Spotify plays it now, or you went on yourself
   }
   failuresInARow += 1;
   if (/not a bot/.test(reason)) { // every song would fail the same way, so stop instead of skipping
@@ -463,7 +464,7 @@ async function songFailed() {
     return;
   }
   notice(`Skipped ${t?.title ?? "a song"}`, reason ? `It wouldn't play: ${reason}.` : "It wouldn't play.", t ? [["Find another copy", () => tidy.copies(t)]] : []);
-  setTimeout(() => post("/api/player/next").catch(() => {}), 1500);
+  setTimeout(() => { if (state?.current?.id === t?.id) post("/api/player/next").catch(() => {}); }, 1500);
 }
 
 // ---------- player bar ----------
@@ -1048,7 +1049,7 @@ function onEvent(msg) {
   } else if (msg.type === "finished") {
     sift.finished(msg, isOutput());
   } else if (msg.type === "stand-in") {
-    toast(`YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
+    toast(msg.where === "Spotify" ? `Nothing else would play ${msg.title}, so it plays in the Spotify app` : `YouTube wouldn't play ${msg.title}, so this copy is from ${msg.where}`);
   } else if (msg.type === "milestone") {
     toast(`${msg.title}: your ${msg.plays.toLocaleString()}th play`, { action: "Look back", run: () => (location.hash = "#/look") });
   } else if (msg.type === "signin") { // the Sign in here window finished

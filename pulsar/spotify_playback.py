@@ -16,6 +16,7 @@ import asyncio
 import logging
 import time
 
+from .importers import Wanted, _norm, acceptable, score
 from .models import Track
 from .spotify import SpotifyError
 
@@ -34,6 +35,7 @@ class SpotifyPlayback:
         self._ids: dict[str, str] | None = None   # Pulsar song id -> Spotify track id
         self._ids_at = 0.0
         self.failed: set[str] = set()             # songs Spotify couldn't play this session
+        self.lent: dict[str, str] = {}            # songs nothing else could play this session -> the Spotify track
         self.note = ""                            # last problem, shown in Settings
         self._device: tuple[str, str] | None = None
         self._device_at = 0.0
@@ -55,6 +57,7 @@ class SpotifyPlayback:
         self.sp, self.db = spotify, db
         self._ids, self._device, self._started = None, None, None
         self.failed.clear()
+        self.lent.clear()
         spotify.on_synced = self.forget_ids
 
     # ---- which songs go to Spotify -------------------------------------------------
@@ -65,7 +68,29 @@ class SpotifyPlayback:
     def spotify_id(self, track: Track) -> str | None:
         if self._ids is None or time.time() - self._ids_at > 300:  # refreshed after syncs
             self._ids, self._ids_at = self.db.spotify_track_ids(), time.time()
-        return self._ids.get(track.id)
+        return self._ids.get(track.id) or self.lent.get(track.id)
+
+    async def take_over(self, track: Track) -> bool:
+        """Nothing else can play this song. When Spotify has it, the Spotify app plays it instead."""
+        if not self.enabled or track.id in self.failed or track.title == track.id:
+            return False
+        if not self.spotify_id(track):
+            try:
+                found = await self.sp.get("/search", {"q": f"{track.title} {' '.join(track.artists[:1])}", "type": "track", "limit": 5})
+                await self._pick_device()  # no Spotify app open: then it can't help
+            except Exception as e:
+                log.info("Spotify can't help with %s: %s", track.title, e)
+                return False
+            want, same = Wanted(track.title, list(track.artists), track.album, track.duration), []
+            for x in (found.get("tracks") or {}).get("items") or []:
+                t = Track.model_construct(title=x["name"], artists=[a["name"] for a in x["artists"]], duration=x["duration_ms"] / 1000)
+                if _norm(t.title) == _norm(track.title) and acceptable(want, t):
+                    same.append((score(want, t), x["id"]))
+            if not same:
+                return False
+            self.lent[track.id] = max(same)[1]
+        self.player._changed()  # devices hear that it plays in the Spotify app now
+        return True
 
     def forget_ids(self) -> None:
         self._ids = None

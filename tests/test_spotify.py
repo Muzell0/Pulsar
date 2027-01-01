@@ -394,3 +394,33 @@ def test_upgrade_forgets_remix_matches(tmp_path):
     c = sqlite3.connect(path)
     assert [r[0] for r in c.execute("SELECT spotify_key FROM spotify_matches")] == ["k2"]
     assert c.execute("SELECT snapshot_id FROM spotify_playlists").fetchone()[0] is None
+
+
+def test_spotify_plays_what_nothing_else_can(client, spotify, monkeypatch):
+    from pulsar.sources.youtube import SourceError
+    from tests.conftest import yt_track
+    login(client, monkeypatch)
+    client.put("/api/spotify/playback", json={"enabled": True})
+    app = client.app.state
+    app.player.connect("pc", "PC")
+    t = yt_track("lost", "Lost Song", "Artist", 200)
+    client.post("/api/player/play", json={"tracks": [t.model_dump()]}, headers={"X-Pulsar-Client": "pc"})
+
+    async def no(*a, **k):
+        raise SourceError("Video unavailable")
+
+    async def nobody(*a, **k):
+        return None
+    app.youtube.resolve, app.tidy.stand_in = no, nobody
+    found, real = [trk("z9" + "x" * 20, "Another One")], app.spotify.get
+
+    async def get(path, params=None):
+        return {"tracks": {"items": found}} if path == "/search" else await real(path, params)
+    monkeypatch.setattr(app.spotify, "get", get)
+    told = []
+    app.tidy.changed = told.append
+    assert client.get(f"/api/stream/{t.id}").status_code == 502 and app.player.external() is None and not told  # another song is no help
+    found.append(trk("s9" + "x" * 20, "Lost Song"))
+    assert client.get(f"/api/stream/{t.id}").status_code == 502
+    assert app.player.external() == "spotify" and told[0]["where"] == "Spotify"
+    assert _wait_for(lambda: any(c[3] and c[3].get("uris") == ["spotify:track:s9" + "x" * 20] for c in spotify.commands))
