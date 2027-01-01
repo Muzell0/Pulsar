@@ -1605,7 +1605,7 @@ async function renderAlarm(alive) {
     <label class="switch"><input type="checkbox" id="alarm-show" ${a.show ? "checked" : ""}>Morning show</label>
     <p class="setting-sub">Between the first songs, the DJ's voice tells you the weather, what's in your calendar and what came out. Set up both on <a href="#/day"><b>Your day</b></a>.</p>
     <p class="setting-sub">While it's going off, every device shows Snooze and I'm up.</p>
-    <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}</p>
+    <p class="alarm-next" style="margin:12px 0 0;font-size:13px">${a.on ? (next ? `Next alarm: <b style="color:var(--star)">${esc(next)}</b>` : "Pick at least one day.") : "The alarm is off."}${a.missed ? ` The last one couldn't go off, because this PC was asleep.` : ""}</p>
     <div class="settings-row"><button class="ghost small" id="alarm-try">Try it now</button><button class="ghost small" id="alarm-stand">Nightstand clock</button></div>`;
   const save = async (changes, msg) => {
     const r = await attempt(() => api("/api/alarm", { method: "PUT", body: changes }));

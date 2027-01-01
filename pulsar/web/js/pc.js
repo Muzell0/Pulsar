@@ -190,6 +190,7 @@ export function onAlarm(m) {
   const el = $("#notice");
   if (!m.ringing) {
     if (el?.dataset.alarm) { el.hidden = true; delete el.dataset.alarm; }
+    if (m.missed) notice("Your alarm didn't go off", `This PC was asleep at ${new Date(m.missed).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Pulsar can't wake it, so turn off sleep in Windows for the next one.`, [["See your alarm", () => (location.hash = "#/settings/playback")]]);
     if (m.again_at) toast(`Snoozing until ${new Date(m.again_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
     return;
   }

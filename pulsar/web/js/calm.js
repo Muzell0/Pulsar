@@ -205,6 +205,7 @@ export function onCountdown(msg) {
   clearInterval(counting);
   if (msg.now) { $(".count")?.remove(); return confetti(140); }
   const c = msg.countdown;
+  if (msg.missed) toast("The countdown's moment passed while this PC was asleep", { seen: true });
   if (!c) return $(".count")?.remove();
   const off = Date.now() / 1000 - c.now;  // this device's clock can be a little off from the PC's
   counting = setInterval(() => {
