@@ -99,6 +99,15 @@ def starts(each: str, now: float) -> float:
     return (d.replace(day=1) if each == "month" else d - timedelta(days=d.weekday())).timestamp()
 
 
+def new_artists(plays: list, since: float) -> set[str]:
+    """Everyone you played for the first time since then."""
+    first: dict[str, float] = {}
+    for p in plays:
+        first.setdefault(p.artist, p.at)
+    before = {_fold(a) for a, at in first.items() if at < since}
+    return {_fold(a) for a, at in first.items() if at >= since} - before - {""}
+
+
 async def goals(st, now: float | None = None) -> list[dict]:
     now, wanted = now or time.time(), st.past.get("goals", {})
     plays, out = st.past.plays(), []
@@ -109,10 +118,7 @@ async def goals(st, now: float | None = None) -> list[dict]:
         since = starts(each, now)
         cur = [p for p in plays if p.at >= since]
         if kind == "artists":
-            first: dict[str, float] = {}
-            for p in plays:
-                first.setdefault(_fold(p.artist), p.at)
-            n = sum(1 for a in first.values() if a >= since)
+            n = len(new_artists(plays, since))
         elif kind == "albums":
             n = len(await whole_albums(st, since))
         elif kind == "days":

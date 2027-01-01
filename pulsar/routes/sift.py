@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import shape, sift, smart
+from .. import lore, past, shape, sift, smart
 from ..db import song_key
 from ..importers import Wanted
 from ..models import Track
@@ -337,19 +337,30 @@ async def _album_of_the_day(st) -> dict | None:
     for k, t in (await asyncio.to_thread(st.past.songs)).items():
         if str(t.get("album_id") or "").startswith("MPRE"):
             mine[t["album_id"]].append((k, t))
-    old = set(st.past.get("day_albums_before", []))
-    ids = [a for a, songs in mine.items() if len(songs) <= 3 and a not in old]
+    before, kept_keys = st.past.get("day_albums_before", []), st.past.get("album_keys", {})
+    ids = sorted(a for a, songs in mine.items() if len(songs) <= 3)
     random.Random(today).shuffle(ids)
-    album = None
-    for aid in ids[:5]:
+    ids = [a for a in ids if a not in before] + [a for a in before[:-14] if a in ids]  # then the ones from longest ago
+    album, asked, failed = None, 0, 0
+
+    def fits(keys: set[str]) -> bool:
+        return len(keys) >= 6 and sum(k in plays for k in keys) <= len(keys) / 2
+
+    for aid in ids:
+        if aid in kept_keys and not fits(set(kept_keys[aid])):
+            continue  # seen before: too small, or you know it by now
+        if asked == 8 or failed == 2:
+            return None  # the next visit goes on from here
         try:
+            asked += 1
+            keys = set(await lore.album_keys(st, aid))  # remembered, so each one is only looked at once
+            if not fits(keys):
+                continue
             d = await st.youtube.album(aid)
         except Exception:
-            return None  # offline: try again on the next visit
-        keys = {song_key(t) for t in d["tracks"]}
-        heard = [k for k in keys if k in plays]
-        if len(keys) < 6 or len(heard) > len(keys) / 2:
+            failed += 1  # this one is gone, or YouTube doesn't answer
             continue
+        heard = [k for k in keys if k in plays]
         k, t = max(mine[aid], key=lambda x: len(plays[x[0]]))
         n, last = len(plays[k]), max(plays[k], default=0)
         ago = (time.time() - last) / 86400
@@ -358,9 +369,11 @@ async def _album_of_the_day(st) -> dict | None:
                else f"You have {t['title']} from it. The other {len(keys) - len(heard)} songs are still waiting.")
         album = {"id": aid, "name": d["name"], "artists": d["artists"], "cover": d["cover"], "why": why, "songs": len(d["tracks"])}
         break
+    if not album and failed:
+        return None
     st.past.put("day_album", {"day": today, "album": album})
     if album:
-        st.past.put("day_albums_before", [*old, album["id"]][-60:])
+        st.past.put("day_albums_before", [*(x for x in before if x != album["id"]), album["id"]][-60:])
     return album
 
 
@@ -368,5 +381,14 @@ async def _album_of_the_day(st) -> dict | None:
 async def today(request: Request):
     st = _st(request)
     opened = st.capsules.open_due()
-    births = await asyncio.to_thread(st.facts.birthdays) if st.past.get("facts_albums") else []
-    return {"album": await _album_of_the_day(st), "birthdays": births[:6], "opened": opened}
+    births = await asyncio.to_thread(st.facts.birthdays) if st.facts.dates() else []
+    return {"album": await _album_of_the_day(st), "birthdays": births[:6], "opened": opened, "then": await asyncio.to_thread(_on_this_day, request)}
+
+
+def _on_this_day(request: Request) -> dict | None:
+    """What you played on this date in the earlier year with the most music."""
+    p = _st(request).past
+    then = max((d for d in past.on_this_day(p.plays()) if d["plays"] >= 3), key=lambda d: d["plays"], default=None)
+    if not then:
+        return None
+    return {"year": then["year"], "plays": then["plays"], "times": then["top"][0][1], "tracks": _decorate(request, [p.song(x) for x, _ in then["top"]])}

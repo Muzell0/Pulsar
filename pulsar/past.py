@@ -14,6 +14,7 @@ import logging
 import re
 import time
 import zipfile
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -28,6 +29,7 @@ log = logging.getLogger("pulsar.past")
 APPS = {**NAMES, "lastfm": "Last.fm"}
 SAME = 600            # the same song this close together in two apps is one play told twice
 MILESTONES = (50, 100, 250, 500, 1000, 2500, 5000)
+STORY = 20            # plays: a year with fewer has no Wrapped yet
 LATE = 14 * 86400     # seconds: how long a phone that was offline can take to tell Last.fm
 LASTFM = "https://ws.audioscrobbler.com/2.0/"
 
@@ -416,13 +418,16 @@ def between(plays: list[Play], a: float, b: float) -> list[Play]:
 
 def on_this_day(plays: list[Play], today: date | None = None) -> list[dict]:
     """The same date in earlier years, newest year first: [{"year", "plays", "top": [(Play, n)]}]."""
-    today = today or date.today()
-    years: dict[int, list[Play]] = defaultdict(list)
-    for p in plays:
-        d = _day(p.at)
-        if (d.month, d.day) == (today.month, today.day) and d.year < today.year:
-            years[d.year].append(p)
-    return [{"year": y, "plays": len(ps), "top": top(ps, 5)[0]} for y, ps in sorted(years.items(), reverse=True)]
+    today, out = today or date.today(), []
+    for y in range(today.year - 1, _day(plays[0].at).year - 1 if plays else today.year, -1):
+        try:
+            a = datetime(y, today.month, today.day)
+        except ValueError:  # February 29
+            continue
+        i, j = (bisect_left(plays, x.timestamp(), key=lambda p: p.at) for x in (a, a + timedelta(days=1)))
+        if i < j:
+            out.append({"year": y, "plays": j - i, "top": top(plays[i:j], 5)[0]})
+    return out
 
 
 def milestones(plays: list[Play], limit: int = 60) -> list[dict]:
@@ -442,6 +447,20 @@ def firsts(plays: list[Play], n: int = 25) -> list[dict]:
         first.setdefault(p.key, p.at)
         last[p.key] = p.at
     return [{"play": p, "plays": c, "first": first[p.key], "last": last[p.key]} for p, c in top(plays, n)[0]]
+
+
+def dropped(plays: list[Play], n: int = 10, now: float | None = None) -> list[dict]:
+    """Songs you played ten times or more and then not once in the last twelve months, most played first."""
+    count, last, ago = Counter(p.key for p in plays), {p.key: p for p in plays}, (now or time.time()) - 365 * 86400
+    gone = [k for k, c in count.most_common() if c >= 10 and last[k].at < ago][:n]
+    have = {p.key: p for p in plays if p.track and p.key in gone}  # the newest play that can play right away
+    return [{"play": have.get(k, last[k]), "plays": count[k], "last": last[k].at} for k in gone]
+
+
+def stories(plays: list[Play]) -> list[int]:
+    """The years with enough music for a story, newest first."""
+    years = Counter(_day(p.at).year for p in plays)
+    return sorted((y for y, c in years.items() if c >= STORY), reverse=True)
 
 
 def by_app(plays: list[Play], costs: dict[str, float], now: float | None = None) -> list[dict]:
@@ -536,7 +555,7 @@ def eras(plays: list[Play]) -> list[dict]:
 def wrapped(plays: list[Play], year: int) -> dict | None:
     """Everything the story of one year needs."""
     here = between(plays, datetime(year, 1, 1).timestamp(), datetime(year + 1, 1, 1).timestamp())
-    if len(here) < 20:
+    if len(here) < STORY:
         return None
     first = {}
     for p in plays:

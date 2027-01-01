@@ -1,7 +1,8 @@
 """Things about your music that MusicBrainz knows: the day an album came out, and the country an artist is from.
 
-Nothing is asked until you open something that needs it (Where your artists are from, album birthdays,
-Split by decade). After that it fills in quietly, most played first, one question every few seconds.
+Most of it is asked once you open something that needs it (Where your artists are from, Split by decade):
+it fills in quietly, most played first, one question every few seconds. Album birthdays look after
+themselves: the albums you know best get their date in the background, a few at a time.
 """
 from __future__ import annotations
 
@@ -17,11 +18,17 @@ from .musicbrainz import MusicBrainzError, plain, quoted
 log = logging.getLogger("pulsar.facts")
 MOST = 400       # of each, in one go
 PAUSE = 2.0
+FEW, EVERY = 10, 6 * 3600  # album dates in the background: this many, this often
 
 
 def _alike(a: str, b: str) -> bool:
     a, b = _fold(plain(a)), _fold(plain(b))
     return a == b or (min(len(a), len(b)) > 4 and (a.startswith(b) or b.startswith(a)))
+
+
+def _yours(a: dict) -> bool:
+    """An album you know well enough to wish it a happy birthday."""
+    return a["songs"] >= 2 or a["plays"] >= 5
 
 
 class Facts:
@@ -137,12 +144,38 @@ class Facts:
             if self.on == what:
                 self.on, self.left = None, 0
 
+    async def few(self) -> int:
+        """The next few album dates for birthdays. How many it asked for."""
+        if self._task and not self._task.done():
+            return 0  # a page is having something looked up
+        albums, known = await asyncio.to_thread(self.albums), self.dates()
+        todo = sorted((k for k, a in albums.items() if k not in known and _yours(a)), key=lambda k: (-albums[k]["plays"], k))[:FEW]
+        found: dict[str, str | None] = {}
+        try:
+            for k in todo:
+                found[k] = await self._album(albums[k])
+                await asyncio.sleep(PAUSE)
+        except MusicBrainzError as e:
+            log.info("No album dates now: %s", e)
+        if found:
+            self.past.put("album_dates", {**self.dates(), **found})
+        return len(found)
+
+    async def background(self) -> None:
+        await asyncio.sleep(300)  # not while the app is starting
+        while True:
+            try:
+                await self.few()
+            except Exception as e:
+                log.warning("Album dates: %s", e)
+            await asyncio.sleep(EVERY)
+
     # ---- birthdays ----
     def birthdays(self, today: date | None = None, about: int = 0) -> list[dict]:
         """Albums you have at least two songs from that came out on this day in another year."""
         today, dates, out = today or date.today(), self.dates(), []
         for k, a in self.albums().items():
             d = dates.get(k)
-            if d and len(d) == 10 and d[5:] == today.strftime("%m-%d") and int(d[:4]) < today.year and (a["songs"] >= 2 or a["plays"] >= 5):
+            if d and len(d) == 10 and d[5:] == today.strftime("%m-%d") and int(d[:4]) < today.year and _yours(a):
                 out.append({**a, "years": today.year - int(d[:4]), "date": d})
         return sorted(out, key=lambda a: -a["plays"])

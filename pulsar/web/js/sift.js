@@ -298,12 +298,16 @@ export async function today(box, alive) {
   const cards = [
     ...(d.album ? [{ id: d.album.id, cover: d.album.cover, over: "Album of the day", title: d.album.name, by: d.album.artists.join(", "), says: d.album.why }] : []),
     ...d.birthdays.map((b) => ({ id: b.id, cover: b.cover, over: "Happy birthday", title: b.name, by: b.artist, says: `Came out ${plural(b.years, "year")} ago today.` })),
+    ...(d.then ? [{ tracks: d.then.tracks, href: "#/look", cover: d.then.tracks[0].cover, over: `On this day in ${d.then.year}`, title: d.then.tracks[0].title, by: artists(d.then.tracks[0]),
+      says: `You played it ${d.then.times > 1 ? `${d.then.times} times` : "that day"}${d.then.plays > d.then.times ? `, with ${plural(d.then.plays - d.then.times, "other play")}` : ""}.` }] : []),
   ];
   if (!cards.length) return;
-  box.innerHTML = `<div class="today">${cards.map((c, i) => `<article class="today-card"><a href="${c.id ? `#/album/${esc(c.id)}` : `#/search/${encodeURIComponent(`${c.title} ${c.by}`)}`}">${coverHTML(c.cover)}<span><small>${c.over}</small><b>${esc(c.title)}</b><span>${esc(c.by)}</span><em>${esc(c.says)}</em></span></a>
-    ${c.id ? `<button class="big-play" data-today="${i}" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : ""}</article>`).join("")}</div>`;
+  box.innerHTML = `<div class="today">${cards.map((c, i) => `<article class="today-card"><a href="${c.href ?? (c.id ? `#/album/${esc(c.id)}` : `#/search/${encodeURIComponent(`${c.title} ${c.by}`)}`)}">${coverHTML(c.cover)}<span><small>${c.over}</small><b>${esc(c.title)}</b><span>${esc(c.by)}</span><em>${esc(c.says)}</em></span></a>
+    ${c.id || c.tracks ? `<button class="big-play" data-today="${i}" aria-label="Play ${esc(c.title)}"><svg><use href="#i-play"/></svg></button>` : ""}</article>`).join("")}</div>`;
   $$("[data-today]", box).forEach((b) => b.addEventListener("click", async () => {
-    const a = await attempt(() => api(`/api/album/${encodeURIComponent(cards[b.dataset.today].id)}`));
+    const c = cards[b.dataset.today];
+    if (c.tracks) return ctx.play(store.absorb(c.tracks), 0, { shuffle: false, source: { href: c.href, title: c.over, kind: "Your listening" } });
+    const a = await attempt(() => api(`/api/album/${encodeURIComponent(c.id)}`));
     if (a) ctx.play(store.absorb(a.tracks), 0, { shuffle: false, source: { href: `#/album/${a.id}`, title: a.name, kind: "Album" } });
   }));
 }

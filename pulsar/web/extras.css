@@ -884,7 +884,7 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
   .feed-item { grid-template-columns: 96px minmax(0, 1fr); gap: 14px; } .feed-art .cover { width: 96px; }
   .feed-acts { flex-wrap: wrap; gap: 6px; } .feed-acts .ghost { padding: 5px 10px; white-space: nowrap; }
   .look-doors { grid-template-columns: 1fr 1fr; }
-  .look-top .stat-card:nth-child(3):last-child { grid-column: 1 / -1; }
+  .look-top .stat-card:nth-child(odd):last-child { grid-column: 1 / -1; }
   .w-years { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .w-years a { padding: 28px 8px; font-size: 30px; text-align: center; }
   .who-grid { gap: 16px 10px; } .who-grid button { width: 78px; } .who-grid .avatar { width: 72px; height: 72px; font-size: 30px; }
 }

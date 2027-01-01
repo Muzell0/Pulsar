@@ -85,6 +85,8 @@ async def versus(request: Request, a: int = 0, b: int = 0):
     st = _st(request)
     plays = st.past.plays()
     years = sorted({date.fromtimestamp(p.at).year for p in plays}, reverse=True)
+    if not a and not b:  # the newest two that can be compared: on January 1 that isn't this year yet
+        a, b = await asyncio.to_thread(charts.newest_pair, plays, years)
     b = b or (years[0] if years else 0)
     a = a or next((y for y in years if y < b), 0)
     heard = st.ear.all()

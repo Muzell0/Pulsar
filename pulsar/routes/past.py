@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from datetime import date, datetime
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from .. import past
+from .. import lore, past
 from ..models import Track
 from ..platforms import NAMES, platform_of
 from .library import _decorate, _source_errors, _st
@@ -77,11 +78,27 @@ def look(request: Request, year: int = Query(0, ge=0, le=9999)):
     year = year or (years[0] if years else date.today().year)
     pick = lambda rows: _songs(request, [(r["play"], {k: v for k, v in r.items() if k != "play"}) for r in rows])  # noqa: E731
     return {
-        "plays": len(plays), "since": plays[0].at if plays else None, "years": years, "year": year,
+        "plays": len(plays), "since": plays[0].at if plays else None, "years": years, "stories": past.stories(plays), "year": year,
         "streak": past.streaks(plays), "calendar": past.calendar(plays, year),
         "day": [{"year": d["year"], "plays": d["plays"], "tracks": _songs(request, [(x, {"plays": n}) for x, n in d["top"]])} for d in past.on_this_day(plays)],
         "milestones": pick(past.milestones(plays, 40)), "firsts": pick(past.firsts(plays)),
+        "liked": _first_liked(request), "dropped": pick(past.dropped(plays)),
     }
+
+
+def _first_liked(request: Request) -> list[dict]:
+    """The first song you ever liked, when Pulsar knows when that was."""
+    with _st(request).db.conn() as c:
+        r = c.execute("SELECT track, liked_at FROM likes WHERE liked_at > 86400 ORDER BY liked_at LIMIT 1").fetchone()
+    return _decorate(request, [{**json.loads(r["track"]), "at": r["liked_at"]}]) if r else []
+
+
+@router.get("/month")
+async def this_month(request: Request):
+    """What's new since the first of the month: artists you'd never played, and albums you heard all of."""
+    st = _st(request)
+    since = lore.starts("month", time.time())
+    return {"artists": len(lore.new_artists(await asyncio.to_thread(st.past.plays), since)), "albums": len(await lore.whole_albums(st, since))}
 
 
 @router.get("/time/{when}")

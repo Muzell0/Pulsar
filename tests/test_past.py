@@ -275,3 +275,47 @@ def test_other_apps_count_for_years_festivals_and_cards(client, fake_yt):
     fid = client.post("/api/festivals", json={"name": "Summer", "text": "Novak\nNobody Yet"}).json()["id"]
     acts = client.get(f"/api/festivals/{fid}").json()["days"][0]["acts"]
     assert {a["name"]: (a["plays"], a["songs"]) for a in acts} == {"Novak": (1, 0), "Nobody Yet": (0, 0)}
+
+
+def test_what_look_back_says_on_january_1():
+    """A new year has no story and nothing to compare with yet: the ones that do come first."""
+    from pulsar import charts
+    day = lambda y, m, d: datetime(y, m, d, 12).timestamp()  # noqa: E731
+    plays = [Play(day(y, 1 + i // 20, 1 + i % 20), f"s{i}", f"S{i}", "Ann", 200, "pulsar") for y in (2024, 2025) for i in range(40)]
+    plays.append(Play(day(2026, 1, 1), "s1", "S1", "Ann", 200, "pulsar"))
+    assert past.stories(plays) == [2025, 2024] and past.wrapped(plays, 2026) is None
+    assert charts.newest_pair(plays, [2026, 2025, 2024], date(2026, 1, 1)) == (2024, 2025)
+    assert charts.newest_pair(plays[-1:], [2026], date(2026, 1, 1)) == (0, 0)
+
+
+def test_songs_you_dropped_and_the_first_you_liked(client):
+    now, st = time.time(), client.app.state
+    plays = [Play(now - 900 * 86400 + i, k, k, "Ann", 200, "spotify") for k, n in (("gone", 12), ("few", 9), ("kept", 15)) for i in range(n)]
+    plays.append(Play(now - 86400, "kept", "kept", "Ann", 200, "pulsar"))
+    assert [(x["play"].key, x["plays"]) for x in past.dropped(plays)] == [("gone", 12)]
+    for i, t in enumerate((yt_track("l1", "First love"), yt_track("l2", "Later"))):
+        st.db.like(t)
+        with st.db.conn() as c:
+            c.execute("UPDATE likes SET liked_at = ? WHERE id = ?", (now - (9 - i) * 86400, t.id))
+    d = client.get("/api/past/look").json()
+    assert [t["title"] for t in d["liked"]] == ["First love"] and d["dropped"] == [] and d["stories"] == []
+
+
+def test_new_artists_this_month(client):
+    st, now = client.app.state, time.time()
+    st.past.add([("spotify", int(now - 90 * 86400), "old|ann|", "Old", "Ann", None, 200, None)])
+    st.db.add_history(yt_track("a", "More", "Ann"), at=now - 300)
+    st.db.add_history(yt_track("b", "Hello", "Bo"), at=now - 1)
+    got = client.get("/api/past/month").json()
+    assert got["albums"] == 0 and got["artists"] == 1
+
+
+def test_on_this_day_is_on_home(client):
+    st, t = client.app.state, datetime.now()
+    assert client.get("/api/today").json()["then"] is None
+    if (t.month, t.day) == (2, 29):
+        return
+    then = t.replace(year=t.year - 2, hour=12)
+    st.past.add([("spotify", int(then.timestamp()) + i * 700, "then|ann|", "Then", "Ann", None, 200, None) for i in range(3)])
+    d = client.get("/api/today").json()["then"]
+    assert (d["year"], d["plays"], d["times"], d["tracks"][0]["title"]) == (t.year - 2, 3, 3, "Then")

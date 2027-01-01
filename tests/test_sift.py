@@ -360,3 +360,39 @@ def test_when_it_ends_knows_about_the_sleep_timer_and_trims():
       console.log(JSON.stringify([left(s(), 50), left(s({ trim: { start: 0, end: 150 }, auto_next: { id: 'b', trim: { start: 10, end: 90 } } }), 50), left(s({ sleep: { end_of_song: true }, repeat: 'all' }), 50),
         left(s({ sleep: {} }), 50, 60), left(s({ sleep: {}, repeat: 'all' }), 50, 60), left(s({ sleep: {} }), 50, 9000), left(s({ repeat: 'all' }), 50), left(s({ once: true, trim: { start: 20, end: null } }), 50)]))""")
     assert got == [250, 180, 150, 60, 60, 250, None, 430]
+
+
+def test_album_of_the_day_keeps_looking(client, fake_yt):
+    """Small albums and ones that are gone don't leave the card empty for the day."""
+    st, asked = client.app.state, []
+
+    async def album(bid):
+        asked.append(bid)
+        if bid == "MPRE0":
+            raise RuntimeError("gone")
+        n = 9 if bid == "MPRE19" else 2
+        return {"id": bid, "name": bid, "artists": ["A"], "cover": None, "tracks": [yt_track(f"{bid}_{i}", f"{bid} {i}").model_dump() for i in range(n)]}
+    fake_yt.album = album
+    for i in range(20):
+        st.db.like(yt_track(f"MPRE{i}_0", f"MPRE{i} 0").model_copy(update={"album": f"MPRE{i}", "album_id": f"MPRE{i}"}))
+    for _ in range(4):
+        if a := client.get("/api/today").json()["album"]:
+            break
+    assert a["id"] == "MPRE19" and len([x for x in asked if x not in ("MPRE0", "MPRE19")]) == len({x for x in asked if x not in ("MPRE0", "MPRE19")})
+
+
+def test_album_dates_come_in_by_themselves(client, monkeypatch):
+    import asyncio
+
+    from pulsar import facts
+    monkeypatch.setattr(facts, "PAUSE", 0)
+    st, asked = client.app.state, []
+    for n in range(12):
+        for i in "12":
+            st.db.like(yt_track(f"{n}x{i}", f"T{n}{i}", "Artist").model_copy(update={"album": f"Album {n}"}))
+
+    async def get(kind, **q):
+        asked.append(q["query"])
+        return {"release-groups": []}
+    st.facts.mb.get = get
+    assert [asyncio.run(st.facts.few()) for _ in range(3)] == [10, 2, 0] and len(asked) == 12 and len(st.facts.dates()) == 12

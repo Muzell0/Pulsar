@@ -82,19 +82,36 @@ def lines(rows: list[dict], names: dict[str, tuple[str, str]], when: str) -> dic
 
 
 # ---- two years side by side ----
+PAIR = 10  # plays: a year with fewer says nothing about the other
+
+
+def _of(plays: list[Play], y: int, until: date | None) -> list[Play]:
+    """A year's plays, up to this day of it."""
+    try:
+        stop = date(y, until.month, until.day) + timedelta(days=1) if until else date(y + 1, 1, 1)
+    except ValueError:  # February 29
+        stop = date(y, 3, 1)
+    return past.between(plays, datetime(y, 1, 1).timestamp(), datetime.combine(stop, datetime.min.time()).timestamp())
+
+
+def newest_pair(plays: list[Play], years: list[int], today: date | None = None) -> tuple[int, int]:
+    """(the year before, the newest year) that versus() can say something about, or (0, 0)."""
+    today = today or date.today()
+    for i, b in enumerate(years):
+        until = today if b == today.year else None
+        if len(_of(plays, b, until)) >= PAIR:
+            for a in years[i + 1:]:
+                if len(_of(plays, a, until)) >= PAIR:
+                    return a, b
+    return 0, 0
+
+
 def versus(plays: list[Play], a: int, b: int, sounds: dict[str, dict], today: date | None = None) -> dict | None:
     """Year b against year a. When b isn't over, both stop at the same day."""
     today = today or date.today()
     part = b == today.year
-
-    def of(y: int) -> list[Play]:
-        try:
-            stop = date(y, today.month, today.day) + timedelta(days=1) if part else date(y + 1, 1, 1)
-        except ValueError:  # February 29
-            stop = date(y, 3, 1)
-        return past.between(plays, datetime(y, 1, 1).timestamp(), datetime.combine(stop, datetime.min.time()).timestamp())
-    pa, pb = of(a), of(b)
-    if len(pa) < 10 or len(pb) < 10:
+    pa, pb = (_of(plays, y, today if part else None) for y in (a, b))
+    if len(pa) < PAIR or len(pb) < PAIR:
         return None
     ca, cb = Counter(p.artist for p in pa), Counter(p.artist for p in pb)
     ra, rb = ({n: i for i, (n, _) in enumerate(c.most_common(), 1)} for c in (ca, cb))

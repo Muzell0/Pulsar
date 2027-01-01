@@ -100,10 +100,10 @@ function pages(w) {
 
 /** The page behind #/wrapped: pick a year, and the story opens on top. */
 export async function wrapped(main, arg, alive) {
-  const { years, plays } = await api("/api/past/look");
+  const { stories: years, plays } = await api("/api/past/look");
   if (!alive()) return;
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/look">Look back</a><h1 class="page-title">Pulsar Wrapped</h1>
-    <p class="lede">${plays ? "Your year as a story, any day you want it. This year's keeps growing." : "Play some music first, or bring your history from another app. Then every year has its own story."}</p>
+    <p class="lede">${years.length ? "Your year as a story, any day you want it. This year's keeps growing." : plays ? "There isn't enough music in any year for a story yet. Keep playing, or bring your history from another app." : "Play some music first, or bring your history from another app. Then every year has its own story."}</p>
     <div class="w-years">${years.map((y) => `<a href="#/wrapped/${y}">${y}</a>`).join("")}</div></div>`;
   if (!/^\d{4}$/.test(arg)) return;
   const w = await attempt(() => api(`/api/past/wrapped/${arg}`));
