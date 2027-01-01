@@ -179,7 +179,7 @@ export async function apps(main, _, alive) {
       <p class="setting-sub">This only knows the history Pulsar has. <a href="#/import">Import each app's history</a> for a fair count.</p></section>
     <h2 class="shelf-title">Only in one app</h2>
     ${d.only.length ? `<p class="lede">Songs in one app's playlists and in none of the others. Save them as a Pulsar playlist before you cancel anything.</p>${d.only.map((o, i) => `<section class="block only-app"><div class="settings-row"><h2>${esc(o.name)}<small>${n(o.count)} of ${plural(o.total, "song")}</small></h2><button class="ghost" data-keep="${i}">Save as a playlist</button><button class="ghost" data-show="${i}" aria-expanded="false">Show them</button></div><div class="only-list" hidden></div></section>`).join("")}`
-      : `<p class="lede">Nothing: everything from your other apps is in more than one place.</p>`}</div>`;
+      : `<p class="lede">${d.apps.length > 1 ? "Nothing: everything from your other apps is in more than one place." : "Once <a href=\"#/import\"><b>your other apps are in Pulsar too</b></a>, this shows what only one of them has."}</p>`}</div>`;
   const setCost = async (app, name, now) => {
     const v = await ask({ title: `What does ${name} cost?`, text: "For one month. 0 if you stopped paying.", value: String(now ?? "") });
     if (v === null) return;

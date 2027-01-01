@@ -17,13 +17,13 @@ The app is laid out like Spotify: Your Library on the left, the page in the midd
 the right, the player bar at the bottom. On a phone it's tabs with a mini player. The **paint button**
 at the top right (on Home on a phone) makes it look like another music app instead.
 
-- **Home:** your pins, Recently played, YouTube Music's shelves, **New from artists you follow**, and
+- **Home:** your pins, Recently played, YouTube Music's shelves, **New from artists** (and labels) **you follow**, what you played on this day in earlier years, and
   your listening stats. Shelves have arrows that scroll a screenful at a time.
 - **Player page** (the ••• menu, or `#/player`; F fills the screen): 31 player looks, from a dark star and a
   fish tank to a boombox, and 15 lyric styles that fill in word by word. V goes to the next one.
 - **Nebula** (Settings > Customize): the whole app takes on the colors of the cover that's playing, with the
   song big on Home inside a ring that moves with the sound. Both parts have their own switch too.
-- **Listening stats:** each week's minutes, top song, top artist and songs that were new to you, next to
+- **Listening stats** (songs you skip don't count): each week's minutes, top song, top artist and songs that were new to you, next to
   the weeks before it, plus 4 weeks, 6 months and all time. Share a week as text.
 - **Recents:** what you played, by day and by the playlist or album you played it from.
 - **Private session** (Settings > Playback): what you play isn't added to Recents or your stats.
@@ -111,7 +111,7 @@ at the top right (on Home on a phone) makes it look like another music app inste
   - **Speed and looping:** the sliders button in the player has 0.5x to 2x (the pitch stays, and long
     mixes and podcasts remember theirs), **Loop a section**, and **Stop after this song**.
   - **Where a song starts and ends:** cut a long intro once and it's gone everywhere you play it.
-  - **Skip silence**, **night listening** (loud parts down, quiet parts up), **mono** and **balance**,
+  - **Skip silence** (the gaps between songs, and the pauses in podcasts on a PC or Android), **night listening** (loud parts down, quiet parts up), **mono** and **balance**,
     and a playlist can have its own equalizer.
   - **Curve and headphones:** drag points on a curve in place of the sliders, or type your headphones and get
     the settings that even them out (from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) project).
@@ -123,7 +123,8 @@ at the top right (on Home on a phone) makes it look like another music app inste
     "Mix it like a DJ" on a playlist also lines the beats up when two tempos are close.
   - **Lyrics:** karaoke that lights up each word (and turns the singing down), a translation under each line,
     and your own timing: move them earlier or later, tap along to the song, or type the words in yourself.
-  - **Two queues:** put a queue aside, start another one, and swap between them. Each keeps its spot.
+  - **Two queues:** put a queue aside, start another one, and swap between them. Each keeps its spot, and both are
+    still there after a restart or an update.
   - **Knows how songs sound:** Pulsar works out the tempo, key, energy and mood of your songs on your PC. Sort a
     list from calm to loud, by tempo or by key, point at a mood to play your songs that fit, and tune the
     radio (familiar or new, hits or deep cuts, calm or loud).
@@ -138,7 +139,7 @@ at the top right (on Home on a phone) makes it look like another music app inste
     for OBS in your design's colors.
   - **Moving covers:** Customize has a switch that makes the big cover drift slowly.
   - **On a phone:** swipe the cover sideways to change songs, or double-tap a side to jump 10 seconds.
-    Swipe a song to queue or like it, or hold it to hear a bit. You pick what each one does.
+    Swipe a song to queue or like it, or hold it (or an album or playlist) to hear a bit. You pick what each one does.
   - **What played before:** at the top of the queue, to jump back to it.
   - **Queue:** shuffle that's a real switch, **Save** the queue as a playlist, and **Undo** after
     removing songs, unliking, clearing the queue, or playing something new over a queue you built.
@@ -189,7 +190,7 @@ at the top right (on Home on a phone) makes it look like another music app inste
   open the main PC's Pulsar right in this window (one queue, like your phone), from Settings or the
   tray icon, and go back any time. Downloads, history and settings stay on each PC.
 - **Alarm:** wakes you to Liked Songs or a playlist on the days you pick, starting quiet and getting
-  louder. Needs the PC on with Pulsar open (the tray counts).
+  louder. Needs the PC on with Pulsar open (the tray counts). It can't wake a sleeping PC, but tells you it missed one.
   Each day can have its own music, and every device shows Snooze and I'm up while it's going off.
 - **Focus timer** (the moon button): music without words for 25 minutes, one song you love as a break, then again.
 - **Last.fm and ListenBrainz:** Settings > Apps and devices saves what you play to your profile there, after half
@@ -215,7 +216,7 @@ at the top right (on Home on a phone) makes it look like another music app inste
   nothing else in Pulsar.
 - **Blend** (a friend's ••• menu): one mix of your taste and theirs, new every day, with a match score.
 - **Shared playlists** (a playlist's ••• > Share with friends): everyone adds and takes out songs, and you see who
-  added what. Up to 300 songs and 12 people. Changes arrive while each other's PCs are on.
+  added what, flags in long mixes included. Up to 300 songs and 12 people. Changes arrive while each other's PCs are on.
 - **Podcasts**: search for a show or paste its RSS link, and follow it. No account needed. New episodes come in by themselves, and each one remembers where you stopped. Show notes with times you can tap, chapters, bookmarks, their own speed, downloads, and 15 seconds back or 30 forward where the skip buttons are. Coming from another app? Bring your shows in with its OPML export
 - **Audiobooks** from your own files: every .m4b, and everything in a folder called Audiobooks. Chapters, bookmarks, and Keep listening on any device. The sleep timer goes back 30 seconds when it stops, and can wait for the end of the chapter
 - **TIDAL.** Connect it with a free app of your own from developer.tidal.com: liked tracks and playlists come in with their dates and stay in sync, and playlists can be copied out to it.
@@ -258,17 +259,19 @@ at the top right (on Home on a phone) makes it look like another music app inste
   playlists. It needs your own Claude API key, which is paid per use and separate from a subscription.
 - **More looks:** album worlds, Cover Flow, a design from a photo, a look gallery, a jukebox, a boombox, a Walkman and a
   reel-to-reel.
-- **When something's wrong:** Settings > Debugging writes down errors, slow moments and crashes on your PC and phone, and
-  makes a report with keys and addresses taken out. **What leaves this PC** lists every address Pulsar talks to.
+- **When something's wrong:** Settings > Debugging says what went wrong in plain words, with the minute and a half before
+  it, a day of speed and memory, and a report you can paste with names, keys and addresses taken out. **What leaves this
+  PC** lists every address Pulsar talks to and how much it sent. Nothing is sent anywhere by itself.
 - **Safety net:** go back a version, backups to a cloud folder or a USB stick locked with your password, and one locked
-  file to move to a new PC.
+  file to move to a new PC. Move your music folder and your likes, playlists and stars follow your files.
 - **Command box** (Ctrl + K): type "shuffle gym", "sleep 30", "volume 40" or a page's name and press Enter. Siri
   understands the same words; Settings > Siri has the steps for Apple's Shortcuts app.
 - **Mini player** (the button next to full screen): a small window on top of everything, with a line of the lyrics.
 - **Car mode** (player options on your phone): giant buttons and nothing to read.
 - **On your PC:** shortcuts that work in any game or app, your song on your Discord profile (needs a free
   Application ID, explained in Settings), and your pinned playlists when you right-click Pulsar in the taskbar.
-- **Backups:** a copy of every profile's library each night, put back with one click (Settings > Backups).
+- **Backups:** a copy of every profile's library each night, put back with one click (Settings > Backups). Locked copies
+  somewhere else bring back every profile too.
 - **The YouTube light:** a small amber dot shows up at the top before songs start failing, and says how to fix it.
   Pulsar gets new YouTube helpers on its own, checked against PyPI's fingerprint, and uses them from the next start.
 - **Settings:** updates and version history, playback (crossfade, even out volume), equalizer, alarm,
@@ -360,7 +363,7 @@ build** release (tag `latest`). Installed copies offer the update once `__versio
 
 A phone can be a remote (music plays on the PC) or the speaker: tap the speaker button in the player
 bar. **Sign out other devices** makes a new code if a phone gets lost. Settings can only be changed on
-the PC itself. On iPhone and iPad, crossfade, even out volume and the equalizer don't work (Safari
+the PC itself. Reaching Pulsar through your own domain? Add it to `allowed_hosts` in `pulsar.toml`. On iPhone and iPad, crossfade, even out volume and the equalizer don't work (Safari
 can't change the volume of music in a web app).
 
 ## Spotify
@@ -435,6 +438,10 @@ Stella can say out loud.
 - `install.bat` is the old way in: a git clone that updates with `git pull`. It still works and is
   handy for testing a branch.
 - Tests: `pip install -r requirements-test.txt`, then `python -m pytest` (no internet needed).
+- **Every page in a browser:** `tests/test_walk.py` opens about 120 pages at PC and phone size, and the main ones in every
+  design with a song playing. `python -m tests.demo` runs Pulsar with a made-up library, and `python -m tests.measure`
+  reads what it costs in processor and memory. GitHub runs them on every branch (`browser.yml`).
+- **A design from the gallery's issues:** `python tools/add_look.py issue.txt --name "Its name" --by someone` adds it.
 - **Screenshot tests:** `tests/test_visual.py` compares Home, Local files, Search and Settings with the
   pictures in `tests/visual_baselines/` (needs `python -m playwright install chromium` once). The first
   run on a new PC saves that PC's pictures and fails once. After a look change you meant, run with

@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 
 from . import keep
-from .db import Database
+from .db import Database, _fold
 from .models import Track
 from .themes import ThemeStore
 
@@ -211,8 +211,16 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
 
         # liked songs
         liked_here = {r["id"]: r["liked_at"] for r in c.execute("SELECT id, liked_at FROM likes")}
+        # A file you moved there has another id there now (relink.py). Here it's still where it was: keep this one.
+        files = {r[0] for r in c.execute("SELECT id FROM local_tracks")}
+        named = lambda t: (_fold(t.get("title") or ""), _fold((t.get("artists") or [""])[0]))  # noqa: E731
+        moved = {named(lk["track"]) for lk in snap["likes"] if lk["id"].startswith("local:") and lk["id"] not in files}
+        stays = {r["id"]: named(json.loads(r["track"])) for r in c.execute("SELECT id, track FROM likes WHERE id LIKE 'local:%'") if r["id"] in files}
+        stays = {i: n for i, n in stays.items() if ("like", i) in gone_remote and n in moved}
         for lk in snap["likes"]:
             tid = lk["id"]
+            if tid.startswith("local:") and tid not in files and named(lk["track"]) in stays.values():
+                continue
             if tid in liked_here or gone_here.get(("like", tid), 0) >= lk["liked_at"]:
                 continue
             c.execute("INSERT INTO likes (id, track, liked_at) VALUES (?, ?, ?)",
@@ -253,6 +261,8 @@ def merge(db: Database, data_dir: Path, snap: dict) -> Changes:
 
         # what the other Pulsar deleted
         for (kind, iid), at in gone_remote.items():
+            if kind == "like" and iid in stays:
+                continue
             if kind == "like" and iid in liked_here and liked_here[iid] <= at:
                 c.execute("DELETE FROM likes WHERE id = ?", (iid,))
                 ch.unlikes += 1

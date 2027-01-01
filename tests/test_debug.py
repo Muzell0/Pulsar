@@ -703,3 +703,17 @@ def test_marking_from_the_clock_icon(monkeypatch):
     assert desktop._start_tray(None, "http://127.0.0.1:1", None, lambda: None) is icon
     menus[0]["Something's wrong: mark this moment"](icon)
     assert got[0] == ("POST", "http://127.0.0.1:1/api/debug/mark", "Marked from the icon by the clock") and got[1].startswith("Marked.")
+
+
+def test_what_leaves_this_pc_opens_for_a_day_a_week_and_a_month(client):
+    for n in (1, 7, 30):
+        assert client.get(f"/api/debug/calls?days={n}").json()["days"] == n
+    assert client.get("/api/debug/calls?days=0").status_code == 422
+
+
+def test_a_page_that_did_not_open_is_named():
+    from pulsar import plain
+    gone, broke = plain.explain("page", "The battle page didn't open: Not Found"), plain.explain("page", "The battle page didn't open: x is undefined")
+    assert gone["plain"] == broke["plain"] == "The battle page didn't open" and gone["fix"] != broke["fix"]
+    assert plain.explain("page", "The liked page didn't open: disk is full")["plain"] == "This PC's disk is full"
+    assert plain.explain("page", "x is undefined")["plain"] == "Something on the page broke"

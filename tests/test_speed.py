@@ -269,3 +269,13 @@ def test_the_pcs_settings_are_only_read_again_when_they_changed(tmp_path, monkey
     assert pc.load(tmp_path) == {"by": "hand"}
     (tmp_path / "pc.json").unlink()
     assert pc.load(tmp_path) == {}
+
+
+def test_pages_let_go_of_what_they_listened_to():
+    """Each of these kept the whole page it was made for, every time you opened it."""
+    js = {f: (WEB / "js" / f"{f}.js").read_text("utf-8") for f in ("flow", "charts", "desk", "offline", "library", "views", "scout", "you")}
+    assert 'removeEventListener("keydown", keys, true)' in js["flow"]
+    assert "wire(main" not in js["charts"] and "main.addEventListener" not in js["charts"] and "main.addEventListener" not in js["views"]
+    assert js["desk"].count('addEventListener("pulsar:onair"') == js["offline"].count("store.onChange(") == 1
+    assert 'removeEventListener("pulsar:panels", this.onPanels)' in js["library"] and 'leave(() => document.removeEventListener("paste"' in js["scout"]
+    assert 'closest("a[data-back]")' in js["you"]  # "Put back" in the trash isn't the way back

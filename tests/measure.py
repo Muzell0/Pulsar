@@ -111,6 +111,21 @@ def main() -> None:
             m = {x["name"]: x["value"] for x in cdp.send("Performance.enable") or cdp.send("Performance.getMetrics")["metrics"]}
             size.append({"heap MB": round(m["JSHeapUsedSize"] / 1e6, 1), "nodes": m["Nodes"], "listeners": m["JSEventListeners"]})
         out["after one, two and three walks around"] = size
+
+        def nodes() -> int:
+            pg.evaluate("location.hash = '#/home'")
+            pg.wait_for_timeout(300)
+            cdp.send("HeapProfiler.collectGarbage")
+            return next(x["value"] for x in cdp.send("Performance.getMetrics")["metrics"] if x["name"] == "Nodes")
+        left, before = {}, nodes()
+        for h in ("liked", "stats", "player", "look", "library", "settings", "local", "history", "search", "explore", "playlist/%s" % app.state.demo["playlist"], "friends", "trophies", "debug"):
+            for _ in range(4):
+                pg.evaluate("h => { location.hash = '#/' + h; }", h)
+                pg.wait_for_timeout(250)
+                after = nodes()
+            left[h] = round((after - before) / 4)
+            before = after
+        out["nodes one visit leaves behind"] = left
         pg.goto("about:blank")
         t = []
         for _ in range(4):

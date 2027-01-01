@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from .. import lore, past
 from ..db import song_key
 from ..models import Track
-from ..platforms import NAMES, platform_of
+from ..platforms import NAMES
 from .library import _decorate, _source_errors, _st
 
 router = APIRouter(prefix="/api/past")

@@ -40,8 +40,9 @@ export function watch() {
   }, 2500);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && status().left) watch(); });
+let showSettings = null;  // the downloads part of Settings, while it's open
 store.onChange((what) => {
-  if (what === "library" || what === "offline") { paint(); if (status().left) watch(); }
+  if (what === "library" || what === "offline") { showSettings?.(); paint(); if (status().left) watch(); }
 });
 
 // ---------- the button ----------
@@ -136,5 +137,5 @@ export function wireSettings(main) {
     toast(`Removed ${plural(r.removed, "song")} and freed ${sizeWords(r.freed)}`);
   });
   show();
-  const off = store.onChange((what) => { if (!box.isConnected) return off(); if (what === "offline" || what === "library") show(); });
+  showSettings = () => { if (box.isConnected) show(); else showSettings = null; };
 }

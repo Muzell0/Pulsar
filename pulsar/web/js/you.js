@@ -2,7 +2,7 @@
 // Settings list. Laid out like Spotify's phone app; computers get the same pages, wider.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML, openMenu } from "./ui.js";
+import { $, $$, esc, artists, plural, toast, attempt, copyText, coverHTML, openMenu, zoom } from "./ui.js";
 import * as store from "./store.js";
 import { use } from "./later.js";
 
@@ -44,16 +44,16 @@ export function showChosen(main) {
 let steps = 0;  // pages opened since Pulsar started: with none, Back has nowhere to go but the link
 window.addEventListener("hashchange", () => { steps += 1; });
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-back]");
+  const b = e.target.closest("a[data-back]");  // the way back is always a link; other buttons put things back
   if (b && steps) { e.preventDefault(); steps -= 2; history.back(); }
 });
 
 // ---------- listening stats ----------
 const day = (at, opts) => new Date(at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", ...opts });
-/** "Dec 21 – 27", or "Dec 28 – Jan 3" */
+/** "Dec 21 to 27", or "Dec 28 to Jan 3" */
 export function weekName(start, end) {
   const a = new Date(start * 1000), b = new Date((end - 43200) * 1000);  // the Sunday, whatever the clocks did
-  return `${day(start)} – ${a.getMonth() === b.getMonth() ? b.getDate() : day(end - 43200)}`;
+  return `${day(start)} to ${a.getMonth() === b.getMonth() ? b.getDate() : day(end - 43200)}`;
 }
 const whenWords = (back) => (back === 0 ? "this week" : back === 1 ? "last week" : "that week");
 const RANGES = [["", "By week"], ["month", "Last 4 weeks"], ["half", "Last 6 months"], ["all", "All time"]];
@@ -247,7 +247,10 @@ export function settingsList(main, arg) {
       <input class="settings-find only-phone" type="search" placeholder="Search settings" aria-label="Search settings" hidden>
       <div class="settings-tiles only-phone"><button data-tile="sleep" aria-haspopup="menu"><svg aria-hidden="true"><use href="#i-moon"/></svg><b>Sleep timer</b><span></span></button>
         <button data-tile="private"><svg aria-hidden="true"><use href="#i-hide"/></svg><b>Private session</b><span></span></button></div>`);
-  if (part) return;
+  if (part) {  // on a PC it's all one page: go to where that part starts
+    if (innerWidth > 720 && !main.scrollTop) requestAnimationFrame(() => { const at = $(".in-part", page); if (at?.isConnected) main.scrollTop += (at.getBoundingClientRect().top - main.getBoundingClientRect().top) / zoom() - 16; });
+    return;
+  }
   page.insertAdjacentHTML("beforeend", `<nav class="settings-list only-phone" aria-label="Settings">${PARTS.map(([id, icon, name, what]) =>
     `<a href="#/settings/${id}"><svg aria-hidden="true"><use href="#${icon}"/></svg><span><b>${name}</b><small>${what}</small></span><svg class="go" aria-hidden="true"><use href="#i-chev-right"/></svg></a>`).join("")}
     <a href="#/settings/history"><svg aria-hidden="true"><use href="#i-clock"/></svg><span><b>Version history</b><small>What each update changed</small></span><svg class="go" aria-hidden="true"><use href="#i-chev-right"/></svg></a></nav>`);

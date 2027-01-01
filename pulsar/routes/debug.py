@@ -11,7 +11,7 @@ import time
 import zipfile
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -213,5 +213,5 @@ def pulse(request: Request):
 
 
 @router.get("/calls")
-def calls(days: Literal[1, 7, 30] = 1):
+def calls(days: int = Query(1, ge=1, le=30)):
     return {"days": days, "calls": CALLS.list(days)}

@@ -35,13 +35,9 @@ jobs:
         run: python -m pytest -q tests/test_walk.py
         env:
           PULSAR_WALK_OUT: ${{ runner.temp }}/walk
-      - name: What it costs, before and after
+      - name: The main pages against their saved pictures
         if: always()
-        run: |
-          git fetch -q --depth 1 origin bcdc597d4c5f34794917637d2c64f2a1aa4a049d && git worktree add -q ../old bcdc597d4c5f34794917637d2c64f2a1aa4a049d
-          cp tests/demo.py tests/test_walk.py tests/measure.py ../old/tests/
-          (cd ../old && echo OLD && python -m tests.measure) || true
-          echo NEW && python -m tests.measure
-      - name: Pictures
+        run: python -m pytest -q tests/test_visual.py
+      - name: What it costs in processor time and memory
         if: always()
-        run: python tests/sheets.py "$RUNNER_TEMP/walk"
+        run: python -m tests.measure

@@ -103,12 +103,12 @@ class Alone:
                     return False
             except (httpx.HTTPError, ValueError, AttributeError):
                 since = None  # still starting, or closing
-            if time.monotonic() > end:
-                return None
             try:
                 self._wanted.touch()
             except OSError:
                 pass
+            if time.monotonic() > end:
+                return None
             time.sleep(.25)
         return False
 

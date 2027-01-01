@@ -261,3 +261,27 @@ def test_a_time_capsule_isnt_in_the_other_pcs_trash(two):
     merge(a, ad, snapshot(b, bd))
     merge(b, bd, snapshot(a, ad))
     assert [p["id"] for p in a.playlists()] == [p["id"] for p in b.playlists()] == [pid]
+
+
+def test_a_file_moved_on_one_pc_keeps_its_like_on_the_other(two):
+    """Both have the same file. Moved on a, it gets another id there; b's own copy is still where it was."""
+    (a, ad), (b, bd) = two
+    was, now = (Track(id=f"local:{x * 16}", source="local", title="Mine", artists=["Me"]) for x in "ab")
+    row = "INSERT INTO local_tracks (id, path, mtime, title, artists, track_key) VALUES (?, ?, 1, 'Mine', '[\"Me\"]', 'mine|me')"
+    for db, t in ((a, now), (b, was)):
+        with db.conn() as c:
+            cols = {r[1] for r in c.execute("PRAGMA table_info(local_tracks)")}
+            c.execute(row if "track_key" in cols else "INSERT INTO local_tracks (id, path, mtime, title, artists) VALUES (?, ?, 1, 'Mine', '[\"Me\"]')", (t.id, f"/{t.id}.mp3"))
+    b.like(was, 100.0)
+    a.like(now, 100.0)
+    with a.conn() as c:
+        c.execute("INSERT INTO sync_gone (kind, id, at) VALUES ('like', ?, 200)", (was.id,))
+    merge(b, bd, snapshot(a, ad))
+    assert b.liked_ids() == {was.id}
+    a.unlike(now.id)
+    b2 = Track(id="local:" + "c" * 16, source="local", title="Other", artists=["Me"])
+    b.like(b2, 100.0)
+    with a.conn() as c:
+        c.execute("INSERT INTO sync_gone (kind, id, at) VALUES ('like', ?, 200)", (b2.id,))
+    merge(b, bd, snapshot(a, ad))
+    assert b2.id not in b.liked_ids()  # unliking still goes across

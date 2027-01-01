@@ -53,6 +53,7 @@ LOOK = r"""(phone) => {
   out.odd = (text.match(/\b(undefined|NaN|null|\[object \w+\])\b/g) ?? []).slice(0, 3);
   out.empty = !main.innerText.trim() && !main.querySelector("canvas,img,svg");
   out.waiting = !!main.querySelector(".skeleton,.skel");
+  out.cut = [...document.querySelectorAll(".cover img")].filter((e) => { const c = e.closest(".cover").getBoundingClientRect(), r = e.getBoundingClientRect(); return seen(e) && (r.height > c.height * 1.1 || r.width > c.width * 1.1); }).slice(0, 3).map((e) => say(e.parentElement));
   out.title = (main.querySelector("h1,h2")?.textContent ?? "").trim().slice(0, 60);
   out.lost = !!main.querySelector(".lost") && main.querySelector(".lost").innerText.slice(0, 160);
   out.small = phone ? [...document.querySelectorAll("#main button,#main a[href],#main input,#main select")].filter((e) => seen(e) && !e.closest("p,li>span,small")).map((e) => [say(e), e.getBoundingClientRect(), name(e)]).filter(([, r]) => r.height < 30 || r.width < 24).map(([s, r, n]) => `${s} "${n.slice(0, 24)}" ${Math.round(r.width)}x${Math.round(r.height)}`).slice(0, 8) : [];
@@ -97,13 +98,17 @@ class Visit:
             pg.wait_for_load_state("networkidle", timeout=6000)
         except sync_api.TimeoutError:
             pass  # a page that keeps asking (the live event list) never goes quiet
+        try:
+            pg.wait_for_function("() => !document.querySelector('#main .skeleton, #main .skel')", timeout=8000)
+        except sync_api.TimeoutError:
+            pass  # written down below as "waiting"
         pg.wait_for_timeout(250)
         got = self.notes[page] = pg.evaluate(LOOK, self.size == "phone") | {"said": list(self.said)}
         if OUT:
             Path(OUT, self.name).mkdir(parents=True, exist_ok=True)
             pg.screenshot(path=str(Path(OUT, self.name, page.replace("/", "_").replace("{", "").replace("}", "") + ".jpg")), type="jpeg", quality=70, scale="css")
-        self.wrong += [f"{page}: {s}" for s in self.said if s.startswith(("error", "console", "5"))]
-        self.wrong += [f"{page}: {k} {got[k]}" for k in ("past", "nameless", "odd", "empty") if got[k]]
+        self.wrong += [f"{page}: {s}" for s in self.said if s.startswith(("error", "console", "5")) and "/artist-facts" not in s]  # MusicBrainz is out of reach here
+        self.wrong += [f"{page}: {k} {got[k]}" for k in ("past", "nameless", "odd", "empty", "waiting", "cut") if got[k]]
         if got["wide"] > 1:
             self.wrong.append(f"{page}: {got['wide']} px too wide")
         if got["nudged"]:

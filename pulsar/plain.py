@@ -47,7 +47,10 @@ def explain(kind: str, what: str, data: dict | None = None) -> dict | None:
     """-> {"plain", "fix"}, or None when the line speaks for itself."""
     stack = ((data or {}).get("stack") or "").strip()
     said = f"{what}\n{stack.splitlines()[-1] if stack else ''}"
+    page = re.match(r"The [\w-]+ page didn't open(?=: )", what) if kind == "page" else None
+    if page and re.search(r"Not Found|doesn't exist", what):
+        return {"plain": page[0], "fix": "What it was going to show isn't there anymore, or the link was wrong."}
     for kinds, looks, plain, fix in KNOWN:
         if (not kinds or kind in kinds.split()) and re.search(looks, said, re.I | re.S):
-            return {"plain": plain, "fix": fix}
+            return {"plain": page[0] if page and fix == RELOAD else plain, "fix": fix}
     return None

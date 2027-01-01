@@ -56,7 +56,7 @@ export async function shop(main, _, alive) {
 export async function page(main, id, alive) {
   await (loaded ?? load());
   const p = list.find((x) => x.id === id);
-  if (!p?.page) { main.innerHTML = `<p class="empty">That plugin is off, or has no page.</p>`; return; }
+  if (!p?.page) { main.innerHTML = `<div class="page"><h1 class="page-title">Plugin</h1><p class="empty">That plugin is off, or has no page. <a href="#/shop"><b>See what there is</b></a></p></div>`; return; }
   main.innerHTML = `<div class="page"><h1 class="page-title">${esc(p.name)}</h1><div class="plugin-page"></div></div>`;
   const box = $(".plugin-page", main);
   try {

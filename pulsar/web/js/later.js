@@ -19,10 +19,11 @@ export const later = (name) => got[name] ??= load(name).catch((e) => { delete go
 async function load(name) {
   await Promise.all((NEEDS[name] ?? []).map(later));
   let m;
-  // a browser may remember that an address failed: each new try has its own
-  try { m = await import(`./${name}.js${missed[name] ? `?try=${missed[name]}` : ""}`); } catch (e) {
+  // A browser may remember that an address failed. Another address would be a second copy of the script, next to the
+  // one its neighbors use, so after two tries only opening Pulsar again helps.
+  try { m = await import(`./${name}.js`); } catch (e) {
     missed[name] = (missed[name] ?? 0) + 1;
-    throw new Error("This part of Pulsar didn't load. Check the connection to your PC and try again.", { cause: e });
+    throw new Error(missed[name] < 3 ? "This part of Pulsar didn't load. Check the connection to your PC and try again." : "This part of Pulsar still didn't load. Close Pulsar and open it again.", { cause: e });
   }
   for (const fn of setups[name] ?? []) fn(m);
   return here[name] = m;

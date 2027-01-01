@@ -168,9 +168,9 @@ export async function discography(main, id, alive) {
   const d = await api(`/api/discography/${encodeURIComponent(id)}`);
   if (!alive()) return;
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/artist/${esc(id)}">${esc(d.name)}</a><h1 class="page-title">${esc(d.name)}, every album</h1>
-    <div class="disco-sum"><strong>${d.percent}%</strong><i class="bar" style="--p:${d.percent / 100}"></i><span>${d.done} of ${plural(d.albums.length, "album")} finished</span></div>
+    ${d.albums.length ? `<div class="disco-sum"><strong>${d.percent}%</strong><i class="bar" style="--p:${d.percent / 100}"></i><span>${d.done} of ${plural(d.albums.length, "album")} finished</span></div>` : ""}
     <ul class="disco">${d.albums.map((a, i) => `<li class="${a.done ? "done" : ""}"><button class="tick" data-tick="${i}" aria-pressed="${a.done}" aria-label="${esc(a.title)}: ${a.done ? "finished" : "mark as finished"}"><svg><use href="#i-check"/></svg></button><a href="#/album/${esc(a.id)}">${coverHTML(a.cover)}<span><b>${esc(a.title)}</b><small>${esc([a.year ?? a.subtitle, a.ticked && a.heard < a.total ? "ticked by you" : a.total ? `${a.heard} of ${a.total} heard` : ""].filter(Boolean).join(", "))}</small><i class="bar" style="--p:${a.done ? 1 : a.total ? a.heard / a.total : 0}"></i></span></a></li>`).join("")}</ul>
-    ${d.albums.length ? `<p class="fine">Albums tick themselves off when you've heard every song. Heard one somewhere else? Tick it yourself.</p>` : `<p class="empty">No albums on their page.</p>`}</div>`;
+    ${d.albums.length ? `<p class="fine">Albums tick themselves off when you've heard every song. Heard one somewhere else? Tick it yourself.</p>` : `<p class="empty">Only singles on their page so far, no albums.</p>`}</div>`;
   $$("[data-tick]", main).forEach((b) => { b.onclick = async () => {
     const a = d.albums[b.dataset.tick];
     if (a.done && !a.ticked) return toast("You've heard every song on this one");

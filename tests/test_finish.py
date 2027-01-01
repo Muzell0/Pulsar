@@ -11,7 +11,7 @@ JS = WEB / "js"
 
 def test_a_jump_to_something_on_the_page_cant_move_the_window():
     css = (WEB / "styles.css").read_text("utf-8")
-    assert re.search(r"^body \{ overflow: clip; \}", css, re.M)
+    assert re.search(r"^body \{ position: relative; overflow: clip; \}", css, re.M)
     assert "overflow: clip;" in re.search(r"^\.app \{.*?\}", css, re.S | re.M)[0]
 
 

@@ -79,18 +79,19 @@ export function wireSettings(main, alive) {
   sendSettings($("#send-body", main));
 }
 
+let redrawAir = null;  // the switch on the page that's open
+addEventListener("pulsar:onair", () => redrawAir?.());
 const listPicker = (value = "") => `<option value="liked">Liked Songs</option>${(store.summary.playlists ?? []).filter((p) => p.count).map((p) => `<option value="${esc(p.id)}"${p.id === value ? " selected" : ""}>${esc(p.name)}</option>`).join("")}`;
 function airSettings(el) {
   if (!el) return;
   const draw = () => {
-    if (!el.isConnected && el.dataset.on) return removeEventListener("pulsar:onair", draw);
-    el.dataset.on = "1";
+    if (!el.isConnected) { redrawAir = null; return; }
     el.innerHTML = `<label class="switch"><input type="checkbox" data-air${air.on ? " checked" : ""}>Only play songs I marked as safe</label>
       <p class="setting-sub">For Twitch and YouTube streams. Pulsar can't know what gets muted, so it goes by your own list and asks before anything else. ${air.count ? `${plural(air.count, "song")} on it.` : "It's empty so far."}</p>
       <div class="settings-row"><select data-list aria-label="Playlist">${listPicker()}</select><button class="ghost" data-mark>Mark all its songs as safe</button></div>`;
   };
+  redrawAir = draw;
   draw();
-  addEventListener("pulsar:onair", draw);
   el.onchange = (e) => { if (e.target.matches("[data-air]")) setAir(e.target.checked); };
   el.onclick = async (e) => {
     if (!e.target.closest("[data-mark]")) return;

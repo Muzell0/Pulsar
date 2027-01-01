@@ -51,7 +51,7 @@ export function wire(main, t) {
     if (!lines[i].trim()) return;
     if (mode === "words") { const w = tapped(e, row); w ? learn(w, lines[i], t, at) : toast("Tap right on a word"); } else explain(t, lines, i);
   }, true);
-  main.addEventListener("click", (e) => { if (e.target.closest("[data-tap-done]")) { mode = ""; bar(); } });
+  box.parentElement.addEventListener("click", (e) => { if (e.target.closest("[data-tap-done]")) { mode = ""; bar(); } });
   bar();
   wire.bar = bar;
 }

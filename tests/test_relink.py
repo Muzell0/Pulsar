@@ -50,3 +50,16 @@ def test_another_song_with_the_same_file_name_isnt_it(client, music_dir):
     make_tone(music_dir / "Somewhere" / "one.mp3", "Other Song", "Artist Z", "Else")
     assert local.scan(db, [music_dir])["moved"] == 0
     assert db.liked_ids() == {one.id} and isinstance(db.likes()[0], Track)
+
+
+def test_track_one_of_another_album_isnt_it(client, music_dir):
+    """01.mp3 in a folder CD1, about as long, is somebody else's song."""
+    from tests.conftest import make_tone
+    db = client.app.state.db
+    for album, title, who in (("Kid", "Creeping", "Band A"), ("Nineteen", "Hi There", "Band B")):
+        make_tone(music_dir / album / "CD1" / "01.mp3", title, who, album)
+    local.scan(db, [music_dir])
+    one = next(t for t in db.local_tracks() if t.title == "Creeping")
+    db.like(one)
+    shutil.rmtree(music_dir / "Kid")
+    assert local.scan(db, [music_dir])["moved"] == 0 and db.liked_ids() == {one.id}

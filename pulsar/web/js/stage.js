@@ -84,7 +84,7 @@ export async function choose() {
   const d = openDialog("stage-all", "stage-all"), now = scene();
   const tile = ([id, name], cls = "") => `<button type="button" class="view-tile ${cls}" data-view="${id}"${id === now ? ' aria-current="true"' : ""}>`;
   const wordTile = ([id, name]) => `${tile([id, name], "for-words")}<span class="view-pic cine-${id.slice(5)}"><b>${esc(styles.STYLES[id.slice(5)].sample ?? "la la")}</b></span><small>${esc(name)}</small></button>`;
-  const lookTile = ([id, name]) => `${tile([id, name])}<span class="view-pic">${SCENES[id] || looks.LOOKS[id] ? `<canvas width="240" height="150" data-paint="${id}"></canvas>` : `<img alt="" src="${esc(last?.current?.cover ? art(small(last.current.cover)) : "")}"${last?.current?.cover ? "" : " hidden"}>${GADGETS[id] ? '<i></i>' : ""}`}</span><small>${esc(name)}</small></button>`;
+  const lookTile = ([id, name]) => `${tile([id, name])}<span class="view-pic">${SCENES[id] || looks.LOOKS[id] ? `<canvas width="240" height="150" data-paint="${id}"></canvas>` : `<img alt="" src="${esc(last?.current?.cover ? art(small(last.current.cover)) : "")}"${last?.current?.cover ? "" : " hidden"}>${gadgets.GADGETS[id] ? '<i></i>' : ""}`}</span><small>${esc(name)}</small></button>`;
   const players = list("players"), old = players.filter(([id]) => gadgets.GADGETS[id]);
   d.innerHTML = `<div class="view-head"><h2>What fills the player</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
     <h3>Lyrics</h3><div class="view-grid">${list("words").map(wordTile).join("")}</div>

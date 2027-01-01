@@ -69,7 +69,8 @@ let card = null, stop = null, level = new Float32Array(32);
 export const wanted = () => lookSwitch("banner");
 /** Puts it at the top of Home. */
 export function home(page, hello) {
-  card = null;
+  stop?.();
+  card = stop = null;
   if (!page) return;
   const el = document.createElement("section");
   el.className = "aura-card";
@@ -110,7 +111,7 @@ export function drawCard() {
 }
 /** Draws the lights and the ring while the card can be seen, 30 times a second at most. */
 function run(el) {
-  let on = true, inView = true, last = 0, still = 0, tools = null;
+  let on = true, inView = true, last = 0, still = 0, tools = null, owed = 0, turn = 0;
   const watch = new IntersectionObserver(([e]) => { inView = e.isIntersecting; });
   watch.observe(el);
   import("./players.js").then((m) => { tools = { ring: m.ring(), lights: m.curtains() }; });
@@ -124,7 +125,12 @@ function run(el) {
     bands(move ? heard.bins : null, move ? heard : { playing: false }, level);
     const x = { cover: now.cover, colors: now.colors, pos: heard.pos, dur: heard.dur, next: [] };
     const paintOn = (c, k, f) => { const w = Math.round(c.clientWidth * k), h = Math.round(c.clientHeight * k); if (!w || !h) return; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } const g = c.getContext("2d"); g.clearRect(0, 0, w, h); f(g, w, h); };
-    paintOn($(".aura-lights", el), 0.5, (g, w, h) => tools.lights(g, 0, -h * 0.05, w, h * 1.15, level, heard.playing && move ? dt : move ? dt * 0.3 : 0, now.colors, 0.95));
+    owed += heard.playing && move ? dt : move ? dt * 0.3 : 0;
+    if (turn++ % 2 === 0) {  // soft and slow: half as often looks the same
+      const since = owed;
+      owed = 0;
+      paintOn($(".aura-lights", el), 0.4, (g, w, h) => tools.lights(g, 0, -h * 0.05, w, h * 1.15, level, since, now.colors, 0.95));
+    }
     paintOn($(".aura-ring", el), Math.min(1.5, devicePixelRatio || 1), (g, w, h) => tools.ring(g, w / 2, h / 2, Math.min(w, h) * 0.315, level, dt, x, !move));
   };
   const end = frames(step, 30, { away: 12 });

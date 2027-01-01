@@ -87,6 +87,7 @@ export function playerOpens() {
   return () => {
     const big = $("#np-art");
     if (!from.w || big.hidden) return;
+    if (big.offsetHeight > np.clientHeight * 0.85) return;  // it fills the whole screen (SoundCloud's design): the copy would cover the buttons
     // where it will be once the player has slid in: offsets don't count the slide
     let x = 0, y = 0;
     for (let el = big; el; el = el.offsetParent) { x += el.offsetLeft; y += el.offsetTop; if (el === np) break; if (el !== big && el.scrollTop) y -= el.scrollTop; }

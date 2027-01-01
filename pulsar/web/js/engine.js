@@ -215,7 +215,8 @@ export class Engine {
         // just restarts it). Load the whole file instead and jump once it's there.
         this.switching = true;
         a.src = streamUrl(this.trackId, { whole: true });
-        a.addEventListener("loadedmetadata", () => { a.currentTime = seekTo; }, { once: true });
+        const id = this.trackId;  // you may have skipped on before the file is here
+        a.addEventListener("loadedmetadata", () => { if (a.pulsarTrack === id) a.currentTime = seekTo; }, { once: true });
       }
     }
 
@@ -279,7 +280,7 @@ export class Engine {
       if (at < 3) return;
       if (a === this.audio) this.switching = true;
       a.src = streamUrl(id, { whole: true });
-      a.addEventListener("loadedmetadata", () => { a.currentTime = at; }, { once: true });
+      a.addEventListener("loadedmetadata", () => { if (a.pulsarTrack === id) a.currentTime = at; }, { once: true });
       if (a === this.audio && this.wantPlaying) this.play();
     }, { once: true });
   }
@@ -659,6 +660,7 @@ export class Engine {
       this.applyVolume();  // the levellers take over from the players' own volume
       if (!this.audio.paused) this.ctx.resume();
       this.loop();
+      this.restSoon();  // you may only be clicking around
     } catch (e) {
       this.onNoEffects?.(e);
       this.ctx = null; // the player still works, just without the beam reacting (or the equalizer)

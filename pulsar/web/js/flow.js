@@ -171,7 +171,7 @@ const CLIP = 15;
 export async function swipe(main, _, alive, cleanup) {
   const audio = new Audio();
   let cards = [], kept = 0, playlist = null, loading = null, busy = false, stopAt = null, failed = null;
-  cleanup(() => { audio.pause(); audio.src = ""; removeEventListener("keydown", keys); });
+  cleanup(() => { audio.pause(); audio.src = ""; removeEventListener("keydown", keys, true); });
   const more = () => (loading ??= api("/api/discover/cards").then((r) => { failed = null; const have = new Set(cards.map((c) => c.id)); cards.push(...r.cards.filter((c) => !have.has(c.id))); return true; }, (e) => { failed = e; throw e; }).finally(() => { loading = null; }));
   main.innerHTML = `<div class="page guess"><h1 class="page-title">Swipe to discover</h1><p class="lede">Songs you don't have, 15 seconds each. Right keeps it, left never shows it again.</p><p><button class="pill" data-start>Start</button></p></div>`;
   const clip = () => {

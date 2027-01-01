@@ -113,7 +113,7 @@
    whatever the app's size is set to. */
 :root { --home: calc(max(env(safe-area-inset-bottom, 0px), var(--home-bar, 0px)) / var(--zoom, 1)); }
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { overflow: clip; }  /* hidden still lets a jump to something on the page push the whole window up */
+body { position: relative; overflow: clip; }  /* hidden still lets a jump to something on the page push the whole window up */
 body {
   background: var(--void);
   color: var(--star);
@@ -194,7 +194,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .new-dot[hidden] { display: none; }
 .greeting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .greeting-row .bell-btn { flex: none; width: 38px; height: 38px; }
-.page-sub { margin: -8px 0 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.page-sub { color: var(--haze); margin: -8px 0 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .follow-btn { margin-left: 8px; }
 .follow-btn[aria-pressed="true"] { border-color: var(--star); color: var(--star); }
 .top-center { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -311,7 +311,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 /* covers: one image, a 2x2 mosaic, or an icon tile */
 .cover { width: 48px; aspect-ratio: 1; border-radius: calc(4px * var(--round)); overflow: hidden; background: var(--rise); display: grid; place-items: center; color: var(--haze); }
 .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.cover.mosaic { grid-template-columns: 1fr 1fr; }
+.cover.mosaic { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+/* A picture with sizes="auto" counts as huge until its box has a size of its own. These are all square covers, so the box decides. */
+img[sizes^="auto"] { aspect-ratio: 1; contain-intrinsic-size: 0 0; }
 .cover svg { width: 42%; height: 42%; }
 .cover.liked { background: linear-gradient(135deg, #450af5, #c4efd9); color: #fff; }
 .cover.saved { background: linear-gradient(135deg, #0b6e4f, var(--beam)); color: #fff; }
@@ -368,6 +370,7 @@ h1.page-title, .greeting { font: var(--display-weight) 30px/1.15 var(--display);
 }
 .big-play svg { width: 24px; height: 24px; }
 .big-play:hover { transform: scale(1.04); filter: brightness(1.08); }
+.actions.none-yet :is(.big-play, [data-act="shuffle"], [data-act="download"], .list-tools) { display: none !important; }
 .actions .icon-btn { width: 40px; height: 40px; }
 .actions .icon-btn svg { width: 28px; height: 28px; }
 .list-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; position: relative; min-width: 0; }
@@ -1310,7 +1313,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .page:has(> .sub-head:not(.over)) > .chips:not(.flat) { top: 62px; }
   .main:has(.sub-head:not(.over)) { scroll-padding-top: 66px; }
   .sub-head.only-phone.over { height: 0; padding: 0 14px; margin: 0; background: none; backdrop-filter: none; align-items: start; pointer-events: none; }
-  .sub-head.over .round-btn { margin-top: 10px; pointer-events: auto; background: color-mix(in srgb, var(--night) 55%, transparent); }
+  .sub-head.over .round-btn { margin-top: 10px; pointer-events: auto; background: color-mix(in srgb, color-mix(in srgb, var(--star) 18%, var(--night)) 60%, transparent); }
   .sub-head:not(.over) ~ .look-back, .sub-head:not(.over) ~ :is(.week-head, .map-head) :is(.page-title, .look-back) { display: none !important; }
   .sub-head .round-btn { width: 44px; height: 44px; background: color-mix(in srgb, var(--star) 11%, transparent); color: var(--star); }
   .sub-head:not(.over) ~ .page-title { display: none; }
@@ -1433,7 +1436,7 @@ a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
 @media (max-width: 720px) {
   .top-right .face { display: none; }
   .chat-head { padding: 12px 14px 8px; } .chat-head .round-btn { display: grid !important; flex: none; } .ask-card { gap: 8px; } .ask-card :is(.pill, .ghost) { padding: 9px 14px; } .chat-log { padding: 12px 14px; } .chat-form { padding: 10px 12px; }
-  .who-grid { justify-content: center; } .who-grid button { width: 96px; } .show-go { display: none; }
+  .who-grid { justify-content: center; } .who-grid button { width: 96px; } .who-grid b { white-space: normal; text-align: center; } .show-go { display: none; }
 }
 .top-right .face { align-self: center; margin: 0; }
 
@@ -1487,6 +1490,7 @@ a.show:hover { background: color-mix(in srgb, var(--star) 7%, transparent); }
 
 /* ============ every app in one library (js/platforms.js) ============ */
 .chip-from { display: inline-flex; align-items: center; gap: 4px; } .chip-from svg { width: 14px; height: 14px; }
+.page-sub :is(a, b) { color: var(--star); }
 .lede { color: var(--haze); max-width: 68ch; } .lede b { color: var(--star); font-weight: 600; }
 .hero-dates { display: block; margin-top: 4px; opacity: .8; }
 .timeline section { margin-top: 40px; scroll-margin-top: 16px; }

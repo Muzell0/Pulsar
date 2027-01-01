@@ -359,11 +359,12 @@ export class LibraryView {
     this.compactOk = compactOk;
     views.add(this);
     this.wire();
-    window.addEventListener("pulsar:panels", () => { if (this.folder && !this.canDrill()) { this.folder = null; } this.render(); });
+    this.onPanels = () => { if (this.folder && !this.canDrill()) { this.folder = null; } this.render(); };
+    window.addEventListener("pulsar:panels", this.onPanels);
     this.render();
   }
 
-  destroy() { views.delete(this); }
+  destroy() { views.delete(this); window.removeEventListener("pulsar:panels", this.onPanels); }
 
   get list() { return $("[data-list]", this.root); }
 

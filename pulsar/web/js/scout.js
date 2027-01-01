@@ -71,7 +71,7 @@ export async function festival(main, id, alive) {
 // ---------- a picture ----------
 const handed = {};
 const take = (k) => { const v = handed[k]; delete handed[k]; return v; };
-export function picture(main) {
+export function picture(main, leave) {
   main.innerHTML = `<div class="page"><h1 class="page-title">Read a picture</h1><p class="lede">A screenshot of someone's playlist, or a festival poster. Your PC reads the words itself, so the picture goes nowhere else.</p>
     <label class="drop-pic" tabindex="0">${icon("i-image")}<b>Drop a picture here</b><small>or pick one, or paste it</small><input type="file" accept="image/*" hidden></label><div class="pic-out" aria-live="polite"></div></div>`;
   const zone = $(".drop-pic", main), out = $(".pic-out", main);
@@ -98,8 +98,9 @@ export function picture(main) {
   zone.ondragover = (e) => { e.preventDefault(); zone.classList.add("over"); };
   zone.ondragleave = () => zone.classList.remove("over");
   zone.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); zone.classList.remove("over"); read(e.dataTransfer.files[0]); };
-  const paste = (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/")); if (!main.contains(zone)) return document.removeEventListener("paste", paste); if (f) { e.preventDefault(); read(f); } };
+  const paste = (e) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/")); if (f) { e.preventDefault(); read(f); } };
   document.addEventListener("paste", paste);
+  leave(() => document.removeEventListener("paste", paste));
 }
 
 // ---------- the globe ----------

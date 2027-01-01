@@ -201,18 +201,26 @@ def _say(text: str, ask: bool = False) -> bool:
     return ctypes.windll.user32.MessageBoxW(None, text, "Pulsar", look | 0x10000 | 0x40000) == 6  # in front of everything
 
 
+def _starts(settings, n: int) -> None:
+    """Writes down how many starts in a row didn't get anywhere. Never in the way: the disk may be full."""
+    try:
+        pc.save(settings.data_dir, {"starts": n})
+    except OSError as e:
+        log.warning("Couldn't count this start: %s", e)
+
+
 def _older_instead(settings, ask=_say) -> bool:
     """Counts the starts that never got as far as the page. After two in a row it offers the version from before,
     if that's still on this PC. True when that one is being put back."""
     failed = pc.load(settings.data_dir).get("starts")
     failed = failed if isinstance(failed, int) else 0
-    pc.save(settings.data_dir, {"starts": failed + 1})
+    _starts(settings, failed + 1)
     if failed < 2:
         return False
     up = Updater(keep=settings.data_dir / "versions")
     if up.status.mode != "exe" or not up.status.back:
         return False
-    pc.save(settings.data_dir, {"starts": 1})  # asked: not again at the very next start
+    _starts(settings, 1)  # asked: not again at the very next start
     if not ask(f"Pulsar {__version__} didn't open properly the last {failed} times.\n\nGo back to version {up.status.back}? "
                "Your library, playlists and settings stay as they are.", True):
         return False
@@ -357,7 +365,7 @@ def main() -> None:
 
     def opened():
         if pc.load(settings.data_dir).get("starts"):
-            pc.save(settings.data_dir, {"starts": 0})
+            _starts(settings, 0)
 
     window.events.closing += on_closing
     window.events.loaded += opened
@@ -384,7 +392,7 @@ def main() -> None:
         """The PC is shutting down (or Cmd+Q on a Mac): this program ends any moment. Windows gives it about five seconds."""
         quitting.set()
         _remember_place(window, settings.data_dir)
-        pc.save(settings.data_dir, {"starts": 0})
+        _starts(settings, 0)
         if server:
             _goodbye(app, server, thread, 4)
 

@@ -365,3 +365,12 @@ def test_running_says_which_version(tmp_path):
     assert json.loads(next((tmp_path / "debug").glob("running*.json")).read_text())["version"] == "1.0"
     t.closed()
     assert not list((tmp_path / "debug").glob("running*.json"))
+
+
+def test_a_full_disk_doesnt_keep_pulsar_from_opening(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    def no(*a):
+        raise PermissionError("pc.json is in use")
+    monkeypatch.setattr(desktop.pc, "save", no)
+    assert desktop._older_instead(SimpleNamespace(data_dir=tmp_path)) is False

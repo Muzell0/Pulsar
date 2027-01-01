@@ -328,6 +328,7 @@ function actionsHTML({ save = false, saved = false, download = true, keep = "", 
 
 function wireActions(root, getTracks, handlers = {}) {
   offline.paint(root);
+  root.querySelector(".actions")?.classList.toggle("none-yet", !getTracks().length);  // no songs: nothing to play, sort or download
   root.querySelector(".actions")?.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -469,7 +470,7 @@ export async function render(route) {
   pageCleanup?.();
   pageCleanup = null;
   main.classList.remove("with-side");
-  main.onclick = main.onchange = main.onsubmit = null;  // people.js listens on the page itself
+  main.onclick = main.onchange = main.onsubmit = main.onwheel = main.ontouchmove = null;  // people.js listens on the page itself
   const [name, ...rest] = route;
   worlds.leave(name);
   const arg = decodeURIComponent(rest.join("/"));
@@ -873,7 +874,7 @@ const PAGES = {
       list = new TrackList($("#list"), p.tracks, synced ? {
         ...cols, empty: "Pulsar couldn't find these songs yet, or the playlist is empty on Spotify.",
       } : {
-        ...cols, empty: "This playlist is empty. Use <b>Add to playlist</b> on any song to fill it.",
+        ...cols, empty: "Nothing in here yet. <a href=\"#/search\"><b>Find songs</b></a>, then pick <b>Add to playlist</b> from their ••• menu.",
         onRemove: async (i) => {
           const from = p.tracks[i].from ?? { list: id, index: i };  // a song from a playlist inside this one
           const r = await attempt(() => post(`/api/playlists/${from.list}/remove`, { index: from.index }));
@@ -1031,7 +1032,7 @@ const PAGES = {
     const following = a.following || lib.isFollowing(id);
     main.innerHTML = heroHTML({ kind: "Artist", title: a.name, coverHtml: coverHTML(a.cover, { round: true }), desc: a.description })
       + actionsHTML({ download: false }).replace('data-act="shuffle"', 'data-act="radio" title="Start artist radio"').replace("#i-shuffle", "#i-radio").replace(">Shuffle<", ">Radio<")
-        .replace(/<\/div>\s*$/, `<span class="act-more">${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/band/${encodeURIComponent(a.name)}">Band family</a><a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button></span></div>`)
+        .replace(/<\/div>\s*$/, `<span class="act-more"><button class="ghost follow-btn" data-act="follow" aria-pressed="${following}">${following ? "Following" : "Follow"}</button>${a.related.length ? `<a class="ghost" href="#/map/${esc(id)}">Family tree</a>` : ""}<a class="ghost" href="#/band/${encodeURIComponent(a.name)}">Band family</a><a class="ghost" href="#/deep/${esc(id)}">Deep cuts</a><a class="ghost" href="#/discography/${esc(id)}">Checklist</a><a class="ghost" href="#/artist-words/${esc(id)}/${encodeURIComponent(a.name)}">Words</a>${a.albums.length > 1 ? `<button class="ghost" data-act="albums">Shuffle albums</button>` : ""}<button class="ghost" data-act="shows">Setlists</button></span></div>`)
       + `<h2 class="shelf-title" data-over-list>Popular</h2><div id="list"></div>
          <div class="page">${shelfHTML("Albums", a.albums)}${shelfHTML("Singles and EPs", a.singles)}${shelfHTML("Fans also like", a.related)}</div>`;
     creditsUI.facts(a.name, $(".hero-meta", main));
@@ -1088,7 +1089,7 @@ const PAGES = {
   records: lazy("records", (m, main, arg, alive, leave) => m.page(main, arg, alive, leave)),
   cd: lazy("records", (m, main, arg, alive, leave) => m.cd(main, arg, alive, leave)),
   festival: lazy("scout", (m, main, arg, alive) => m.festival(main, arg, alive)),
-  picture: lazy("scout", (m, main) => m.picture(main)),
+  picture: lazy("scout", (m, main, arg, alive, leave) => m.picture(main, leave)),
   globe: lazy("scout", (m, main, arg, alive, leave) => m.globe(main, arg, alive, leave)),
   coming: lazy("scout", (m, main, arg, alive) => m.coming(main, arg, alive)),
   mygenres: (main, name, alive) => shape.genres(main, name, alive),
@@ -1662,7 +1663,7 @@ async function renderUpdates(editable, alive, refresh = false, autoUpdate = null
   if (!u || !alive() || !$("#update-body")) return;
   const exe = u.mode === "exe";  // the installed app: updates come as a new Pulsar-Setup.exe from GitHub
   const version = exe ? `You're on version <b>${esc(u.version ?? "")}</b>.`
-    : u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(u.commit_date)}` : ""}.` : "";
+    : u.commit ? `You're on version <b>${esc(u.version ?? "")}</b> <code>${esc(u.commit)}</code>${u.commit_date ? ` from ${esc(new Date(`${u.commit_date.slice(0, 10)}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }))}` : ""}.` : "";
   if (u.mode !== "git" && !exe) {
     body.innerHTML = `<p>Install Pulsar with <b>Pulsar-Setup.exe</b> from GitHub to get one-click updates.</p>`;
     return;
@@ -1925,8 +1926,7 @@ function followAlong(main, lines, alive) {
   let current = -1;
   let userScrolledAt = 0;
   const holdScroll = () => (userScrolledAt = performance.now());
-  main.addEventListener("wheel", holdScroll, { passive: true });
-  main.addEventListener("touchmove", holdScroll, { passive: true });
+  main.onwheel = main.ontouchmove = holdScroll;
   box.addEventListener("click", (e) => {
     const p = e.target.closest(".lyric");
     if (p) { ctx.seek(Number(p.dataset.t)); userScrolledAt = 0; }

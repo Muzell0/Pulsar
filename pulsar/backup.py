@@ -91,6 +91,7 @@ class Backups:
         self.databases = databases
         self.profiles, self.adopt = profiles or (lambda: {}), adopt or (lambda profiles, ids: [])
         self._lock = threading.Lock()
+        self._unwritten = None  # an error that couldn't even be written down
         self.on_made = None  # (path, day): copy it somewhere else (safe.py)
         self.catch_up = None  # (): a copy that couldn't be made then, tried again
         self.on_trouble = lambda: None  # it stopped or started working
@@ -106,7 +107,7 @@ class Backups:
     @property
     def error(self) -> dict | None:
         """{"at", "text"} when the last try didn't work."""
-        return pc.load(self.folder.parent).get("backup_error")
+        return self._unwritten or pc.load(self.folder.parent).get("backup_error")
 
     def _say(self, e: Exception | None) -> None:
         was = self.error
@@ -114,7 +115,12 @@ class Backups:
             return
         text = e and ("The disk is full. Free up some space and Pulsar tries again." if getattr(e, "errno", None) == errno.ENOSPC or "disk is full" in str(e) else
                       "Another program is using the backup folder, or Pulsar isn't allowed to write there." if isinstance(e, PermissionError) else f"It stopped with: {str(e)[:200]}")
-        pc.save(self.folder.parent, {"backup_error": {"at": time.time(), "text": text} if e else None})
+        now = {"at": time.time(), "text": text} if e else None
+        self._unwritten = None
+        try:
+            pc.save(self.folder.parent, {"backup_error": now})
+        except OSError:
+            self._unwritten = now
         if bool(was) != bool(e):
             self.on_trouble()
 

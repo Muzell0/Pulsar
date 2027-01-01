@@ -634,7 +634,7 @@ tune.init({ state: () => state, mine: () => isOutput() && !state?.external, posi
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
 assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.47 : 1)); } });
-touch.init({ duck: (on) => { if (!isOutput()) return; if (canSetVolume) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); else engine.hold(on); } });
+touch.init({ duck: (on) => { if (!canSetVolume) return engine.hold(on && isOutput()); if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); } });
 touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
 
 // ---------- sleep timer ----------

@@ -895,7 +895,7 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 }
 
 /* a message shows up top while the phone player is open, so it isn't lying on the play button */
-@media (max-width: 720px) { body:has(.app.now-open) .toast { bottom: auto; top: calc(54px + env(safe-area-inset-top)); } }
+@media (max-width: 720px) { body:has(.app.now-open) .toast { bottom: auto; top: calc(54px + env(safe-area-inset-top)); z-index: 41; } }
 .toast { text-wrap: balance; }
 .hero + #list > .empty { padding: 28px var(--page-x, 26px); }
 @media (max-width: 720px) {

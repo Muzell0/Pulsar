@@ -50,8 +50,16 @@ def _found(old: list, new: list) -> dict[str, str]:
                 n += 1
             return n, tag(r) == t
         as_long = lambda r: abs((o["duration"] or 0) - (r["duration"] or 0)) <= CLOSE  # noqa: E731, B023
+        by_id = {r["id"]: r for r in names[parts[-1]]}
+
+        def alike(i: str) -> bool:
+            """The tags don't say: fine when they were edited a little, or when neither file has any and they're exactly as long.
+            CD1/01.mp3 is in every second album."""
+            r = by_id[i]
+            bare = lambda x: _fold(x["title"]) == _fold(Path(_parts(x["path"])[-1]).stem)  # noqa: E731
+            return abs((o["duration"] or 0) - (r["duration"] or 0)) < .05 if bare(o) or bare(r) else tag(r)[0] == t[0]
         same = [(fits(r), r["id"]) for r in names[parts[-1]] if as_long(r)]
-        same = [x for x in same if x[0][0] > 1 or x[0][1]] or ([(fits(r), r["id"]) for r in tags[t] if as_long(r)] if t[1] else [])
+        same = [x for x in same if x[0][1] or x[0][0] > 1 and alike(x[1])] or ([(fits(r), r["id"]) for r in tags[t] if as_long(r)] if t[1] else [])
         if same:
             out[o["id"]] = max(same)[1]
     return out

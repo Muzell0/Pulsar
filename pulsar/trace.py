@@ -40,6 +40,7 @@ HERE = "This PC"            # where something happened, when it wasn't a phone o
 QUIET = ("/api/events", "/api/stream/", "/api/debug", "/api/cover/")  # open for hours, or about this page itself
 
 _HIDE = [
+    (re.compile(r"(?i)((?:latitude|longitude|lat|lon|lng)[\"']?\s*[=:]\s*[\"']?)-?\d{1,3}(?:\.\d+)?"), r"\1•••"),
     (re.compile(r"(?i)((?:token|key|secret|code|password|sig|signature|auth|session|sid|pot|authorization|cookie|bearer|verifier)[\"']?\s*[=:]\s*[\"']?)(?:bearer\s+)?[^\s\"'&,;)}]{4,}"), r"\1•••"),
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "•••@•••"),
     (re.compile(r"(?i)((?:[a-z]:[\\/]+|(?<![\w/])/)users[\\/]+)(?:[^\\/\n\"<>|:*?]{1,60}(?=[\\/])|[^\\/\s\"']+)"), r"\1•••"),  # a name can have a space in it

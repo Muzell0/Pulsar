@@ -341,6 +341,13 @@ def unused_covers(data_dir: Path, databases) -> list[Path]:
             r = c.execute("SELECT value FROM keep_kv WHERE key = 'capsules'").fetchone()
             texts += [json.dumps(keep.unpack(base64.b64decode(k["whole"]))) for k in (json.loads(r[0]) if r else {}).values() if k.get("whole")]
     used = {m[1] for t in texts for m in re.finditer(r"/playlist-cover/([0-9a-f]{16}\.\w+)", t)}
+    for z in (data_dir / "backups").glob("*.zip"):  # a backup may still bring their playlist back
+        try:
+            with zipfile.ZipFile(z) as f:
+                for name in f.namelist():
+                    used |= {m[1].decode() for m in re.finditer(rb"/playlist-cover/([0-9a-f]{16}\.\w+)", f.read(name))}
+        except (OSError, zipfile.BadZipFile):
+            continue
     return [p for p in have if p.name not in used]
 
 
