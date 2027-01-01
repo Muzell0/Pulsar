@@ -99,6 +99,30 @@ class WebFiles(StaticFiles):
         return res
 
 
+async def _keep(name: str, work, trace, wait: float = 60) -> None:
+    """One of the jobs that run as long as Pulsar does. When it breaks, that's written down and it starts again: after a
+    minute, and after an hour if it breaks again."""
+    while True:
+        try:
+            return await work()
+        except Exception as e:
+            trace.caught(f"{name} stopped", e)
+            log.warning("%s stopped: %r", name, e)
+        await asyncio.sleep(wait)
+        wait = 60 * 60
+
+
+async def _close(steps: dict, trace, most: float = 4) -> None:
+    """Everything that has to be put back when Pulsar closes, side by side: a light that doesn't answer can't keep the
+    wallpaper from coming back, or keep Pulsar open."""
+    async def one(name, step):
+        try:
+            await asyncio.wait_for(step(), most)
+        except Exception as e:
+            trace.caught(f"Closing: {name}", e)
+    await asyncio.gather(*(one(*s) for s in steps.items()))
+
+
 def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, scan_on_start: bool = True) -> FastAPI:
     settings = settings or load_settings()
     trace = tracing.Trace(settings.data_dir / "debug", __version__)
@@ -233,7 +257,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     async def lifespan(app: FastAPI):
         app.state.loop = asyncio.get_running_loop()
         app.state.http = webfetch.careful(httpx.AsyncClient(
-            follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
+            follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0), mounts={"all://127.0.0.1": None}  # never through a proxy
         ))
         app.state.plugins.start()
         trace.step("Plugins")
@@ -243,25 +267,26 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             trace.opened()
             background.append(asyncio.create_task(trace.heartbeat()))
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
-            background.append(asyncio.create_task(app.state.updater.background()))
-            background.append(asyncio.create_task(app.state.syncer.background()))
             app.state.people.start()
-            background += [asyncio.create_task(x.background()) for x in (app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts)]
+            jobs = [("Updates", lambda: app.state.updater.background(ahead=lambda: settings.auto_update))]
+            jobs += [(type(x).__name__, x.background) for x in (app.state.syncer, app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts)]
+            background += [asyncio.create_task(_keep(name, work, trace)) for name, work in jobs]
             if settings.shared:
                 asyncio.get_running_loop().run_in_executor(None, app.state.secure.status)
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
-        app.state.left_off.flush()
-        await app.state.speakers.close()
-        app.state.people.stop()
-        app.state.focus.stop(tell=False)
-        app.state.countdown.cancel(tell=False)
-        await asyncio.to_thread(app.state.watch.put_back)
-        app.state.discord.set(False, "")
         for task in background:
             task.cancel()
-        await app.state.lights.put_back()
+
+        async def now():
+            app.state.left_off.flush()
+            app.state.people.stop()
+            app.state.focus.stop(tell=False)
+            app.state.countdown.cancel(tell=False)
+            app.state.discord.set(False, "")
+        await _close({"where you were": now}, trace)
+        await _close({"speakers": app.state.speakers.close, "wallpaper": lambda: asyncio.to_thread(app.state.watch.put_back), "lights": app.state.lights.put_back, "keyboard": app.state.keys.stop}, trace)
         await app.state.http.aclose()
         if scan_on_start:
             await asyncio.to_thread(trace.closed)

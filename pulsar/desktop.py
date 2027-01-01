@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import html
 import logging
 import os
 import socket
@@ -18,21 +19,22 @@ import threading
 import time
 from pathlib import Path
 
-import httpx
 import uvicorn
 
-from . import __version__, helpers, jumplist, memory, safe
+from . import __version__, frame, helpers, jumplist, memory, safe, webengine
+from .alone import Alone, call
 from .config import load_settings, move_old_install, save_settings
 from . import pc
 from .diagnostics import setup_logging
 from .hotkeys import Hotkeys
 from .sync import PeerStore
 from .titlebar import WindowApi
-from .updater import relaunch, wait_for_port
+from .updater import Updater, UpdateError, relaunch, wait_for_port
 
 log = logging.getLogger("pulsar.desktop")
 
 BG = "#0e0b20"
+GOODBYE = 8.0  # seconds the server gets to put the lights, the speakers and the wallpaper back
 
 
 def _asset(*parts: str) -> Path:
@@ -43,6 +45,8 @@ def _asset(*parts: str) -> Path:
 
 def _port_free(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if os.name != "nt":  # a port that was just closed rests for a minute, but it's free (on Windows this means something else)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((host if host != "0.0.0.0" else "127.0.0.1", port))
             return True
@@ -53,7 +57,7 @@ def _port_free(host: str, port: int) -> bool:
 def _already_running(url: str, token: str = "") -> bool:
     try:
         headers = {"x-pulsar-token": token} if token else {}
-        return httpx.get(f"{url}/api/info", timeout=1.5, headers=headers).json().get("name") == "Pulsar"
+        return call("GET", f"{url}/api/info", timeout=1.5, headers=headers).json().get("name") == "Pulsar"
     except Exception:
         return False
 
@@ -97,8 +101,12 @@ def own_window() -> bool:
 
 
 def _let_it_play() -> None:
-    """WebKitGTK keeps a page silent until it's clicked, and each click only counts for a moment. Pulsar starts
-    songs by itself all the time, so its window is allowed to."""
+    """Web engines keep a page silent until it's clicked. Pulsar starts songs by itself all the time (an alarm, a
+    playlist from the taskbar, your phone), so its window is allowed to. Before the first window opens."""
+    if os.name == "nt":
+        flags, ours = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", ""), "--autoplay-policy=no-user-gesture-required"
+        if ours not in flags:
+            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"{flags} {ours}".strip()
     if not sys.platform.startswith("linux"):
         return
     try:
@@ -134,8 +142,13 @@ def _browser_window(url: str) -> None:
 def _in_browser(settings, local: str) -> None:
     """Pulsar with its page in the browser: it keeps going when the page is closed, until Quit Pulsar."""
     url = f"{local}/?device=This%20PC#/home"
-    if _already_running(local):
-        return _browser_window(url)
+    alone = Alone(settings.data_dir)
+    for _ in range(100):
+        if _already_running(local):
+            return _browser_window(url)
+        if alone.take():
+            break
+        time.sleep(.25)  # it's just starting, or just closing
     from .app import create_app
     app = create_app(settings)
     server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", timeout_graceful_shutdown=2))  # open pages don't hold it up
@@ -151,7 +164,7 @@ def _in_browser(settings, local: str) -> None:
     server.run()
 
 
-def _mac_manners(window, quitting: threading.Event) -> None:
+def _mac_manners(window, ending) -> None:
     """What a Mac app does: its own name and icon in the Dock, Cmd+Q quits, and clicking the Dock icon brings the window back."""
     if sys.platform != "darwin":
         return
@@ -166,7 +179,7 @@ def _mac_manners(window, quitting: threading.Event) -> None:
             AppKit.NSApplication.sharedApplication().setApplicationIconImage_(icon)
 
         def applicationShouldTerminate_(self, app):
-            quitting.set()
+            ending()
             return 1  # NSTerminateNow
 
         def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
@@ -178,69 +191,147 @@ def _mac_manners(window, quitting: threading.Event) -> None:
         log.warning("Mac window manners: %s", e)
 
 
+def _say(text: str, ask: bool = False) -> bool:
+    """A plain message box, for when there's no window to say it in. True when the answer was yes."""
+    log.warning("%s", text)
+    if os.name != "nt":
+        return False
+    import ctypes
+    look = (0x4 | 0x20) if ask else 0x30  # yes and no with a question mark, or OK with a warning sign
+    return ctypes.windll.user32.MessageBoxW(None, text, "Pulsar", look | 0x10000 | 0x40000) == 6  # in front of everything
+
+
+def _older_instead(settings, ask=_say) -> bool:
+    """Counts the starts that never got as far as the page. After two in a row it offers the version from before,
+    if that's still on this PC. True when that one is being put back."""
+    failed = pc.load(settings.data_dir).get("starts")
+    failed = failed if isinstance(failed, int) else 0
+    pc.save(settings.data_dir, {"starts": failed + 1})
+    if failed < 2:
+        return False
+    up = Updater(keep=settings.data_dir / "versions")
+    if up.status.mode != "exe" or not up.status.back:
+        return False
+    pc.save(settings.data_dir, {"starts": 1})  # asked: not again at the very next start
+    if not ask(f"Pulsar {__version__} didn't open properly the last {failed} times.\n\nGo back to version {up.status.back}? "
+               "Your library, playlists and settings stay as they are.", True):
+        return False
+    try:
+        up.go_back()
+        return up.run_pending_installer(reopen=True)
+    except (UpdateError, OSError) as e:
+        ask(f"That didn't work. {e}\n\nDownload Pulsar-Setup.exe from GitHub and run it: your library stays.", False)
+        return False
+
+
+def _cant_start(webview, settings, what: str, fix: str) -> None:
+    """A window that says what's wrong, instead of one that stays empty."""
+    log.error("Pulsar couldn't start: %s", what)
+    webview.create_window("Pulsar", width=620, height=400, background_color=BG, text_select=True, html=(
+        f"<body style='background:{BG};color:#eeeaff;font:15px/1.5 \"Segoe UI\",system-ui,sans-serif;padding:28px 32px'><h1 style='font-size:22px;margin:0 0 12px'>Pulsar can't start</h1>"
+        f"<p>{html.escape(what, False)}</p><p>{html.escape(fix, False)}</p>"
+        f"<p style='opacity:.7;font-size:13px'>More about what happened: {html.escape(str(settings.data_dir / 'pulsar.log'))}</p></body>"))
+    webview.start()
+
+
+def _serve(app, settings) -> tuple[uvicorn.Server, threading.Thread]:
+    """The server, in its own thread. Up, or its thread has ended, by the time this returns."""
+    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning", timeout_graceful_shutdown=2))  # open pages don't hold it up
+
+    def run():
+        try:
+            server.run()
+        except SystemExit:  # how it says it couldn't start: the log has why
+            pass
+    thread = threading.Thread(target=run, name="pulsar-server", daemon=True)
+    thread.start()
+    end = time.monotonic() + 60
+    while not server.started and thread.is_alive() and time.monotonic() < end:
+        time.sleep(0.01)
+    return server, thread
+
+
+def _goodbye(app, server, thread, wait: float = GOODBYE) -> None:
+    """Stop the server and give it a moment: it puts the wallpaper, the lights and the speakers back and writes down
+    that Pulsar closed the normal way."""
+    server.should_exit = True
+    thread.join(wait)
+    if thread.is_alive():
+        log.warning("Closing took longer than %d seconds", wait)
+        app.state.trace.closed()
+
+
+def _surely_gone(after: float = 10) -> None:
+    """Something that never finishes (a download, a web engine that hangs) can't keep a closed Pulsar in memory."""
+    def end():
+        time.sleep(after)
+        os._exit(0)
+    threading.Thread(target=end, name="pulsar-end", daemon=True).start()
+
+
 def main() -> None:
     _dpi_aware()
 
     moved = move_old_install()  # first run of the installed app after an install.bat copy
     settings = load_settings()
     setup_logging(settings.data_dir)
+    local = f"http://127.0.0.1:{settings.port}"
     if "--quit" in sys.argv:
         try:
-            httpx.post(f"http://127.0.0.1:{settings.port}/api/pc/quit", timeout=5)
-        except httpx.HTTPError:
+            call("POST", f"{local}/api/pc/quit", timeout=5)
+        except Exception:
             pass  # it isn't running
         return
+    windowed = own_window()
+    page, files = jumplist.page_from(sys.argv), jumplist.files_from(sys.argv)
+    wait_for_port(settings.host, settings.port)  # after an update restart, let the old copy exit
+    alone = Alone(settings.data_dir)
+    if windowed:
+        taken = alone.hand_over(local, page, files, quiet="--tray" in sys.argv and not os.environ.get("PULSAR_RELAUNCHED"))
+        if taken is None:
+            _say("Pulsar is already open, but it doesn't answer. Restart your PC, or end Pulsar in Task Manager, and open it again.")
+        if taken is not False:
+            return
+        if _older_instead(settings):
+            return
     if safe.arrive(settings.data_dir, settings.path):  # everything from your old PC, set ready before the restart
         settings = load_settings()
     helpers.activate(settings.data_dir)  # a newer yt-dlp, before anything uses it
-    from .app import create_app
     if moved:
         log.info("Moved your library and settings over from the install.bat copy: %s", moved)  # pythonw has no console, so the log file is the only record
     if settings.path and not settings.path.exists():
         save_settings(settings)  # first run: create a settings file the app can update
-    local = f"http://127.0.0.1:{settings.port}"
-    server = None
-    wait_for_port(settings.host, settings.port)  # after an update restart, let the old copy exit
-    app = None
-    if not own_window():
+    if not windowed:
         return _in_browser(settings, local)
-    import webview  # pywebview
     _let_it_play()
-    page, files = jumplist.page_from(sys.argv), jumplist.files_from(sys.argv)
-    if files and not _port_free(settings.host, settings.port):  # a song was opened from its folder while Pulsar is open
-        try:
-            if httpx.post(f"{local}/api/pc/open", json={"paths": files}, timeout=15).json().get("shown"):
-                return
-        except Exception as e:
-            log.info("Couldn't reach the open Pulsar: %s", e)
-    if page and not _port_free(settings.host, settings.port):  # a playlist picked from the taskbar while Pulsar is open
-        try:
-            if httpx.post(f"{local}/api/pc/show", json={"page": page, "play": True}, timeout=5).json().get("shown"):
-                return
-        except Exception as e:
-            log.info("Couldn't reach the open Pulsar: %s", e)
+    import webview  # pywebview
+    server = app = None
 
-    if os.name != "nt" and app is None and _already_running(local):  # clicked again: bring the open one forward
-        try:
-            if httpx.post(f"{local}/api/pc/show", json={}, timeout=5).json().get("shown"):
-                return
-        except Exception as e:
-            log.info("Couldn't reach the open Pulsar: %s", e)
-
+    def sorry(what: str, fix: str) -> None:
+        alone.drop()  # so opening it again tries again
+        _cant_start(webview, settings, what, fix)
+    change_port = f"open {settings.path or 'pulsar.toml'} in Notepad, change port to another number, like {settings.port + 1}, and open Pulsar again."
     if _port_free(settings.host, settings.port):
-        app = create_app(settings)
-        config = uvicorn.Config(app, host=settings.host, port=settings.port, log_level="warning")
-        server = uvicorn.Server(config)
-        threading.Thread(target=server.run, name="pulsar-server", daemon=True).start()
-        for _ in range(1000):  # wait up to ~10 s for the server
-            if server.started or server.should_exit:
-                break
-            time.sleep(0.01)
+        try:
+            from .app import create_app
+            app = create_app(settings)
+        except Exception as e:
+            log.exception("Starting")
+            return sorry(f"Something went wrong while opening your library ({type(e).__name__}: {e}).",
+                         "Restart your PC and try again. If it stays like this, run Pulsar-Setup.exe from GitHub again: your library stays as it is.")
+        server, thread = _serve(app, settings)
+        if not thread.is_alive():
+            return sorry(f"Its own server couldn't start on port {settings.port}.", f"Restart your PC and try again. If it stays like this, {change_port}")
     elif not _already_running(local):
-        webview.create_window("Pulsar", html=f"<body style='background:{BG};color:#eeeaff;font-family:sans-serif;padding:24px'>"
-                              f"Port {settings.port} is used by another program. Change <b>port</b> in pulsar.toml.</body>")
-        webview.start()
-        return
+        return sorry(f"Another program is using port {settings.port}, which Pulsar needs to talk to its window and your phone.",
+                     f"Close that program, or restart your PC. If it stays like this, {change_port}")
+    else:  # a Pulsar that was started in a terminal: this is a window on it
+        for path, body in (("open", {"paths": files} if files else None), ("show", {"page": page, "play": True} if page else None)):
+            if body:
+                try:
+                    call("POST", f"{local}/api/pc/{path}", json=body, timeout=15)
+                except Exception as e:
+                    log.info("Couldn't reach the open Pulsar: %s", e)
 
     start_url = f"{local}/?device=This%20PC#/home"
     peer = PeerStore(settings.data_dir).load()
@@ -255,48 +346,59 @@ def main() -> None:
 
     quitting = threading.Event()
     quitting_for_restart = threading.Event()
+    tray = None
 
     def on_closing():
-        if quitting.is_set():
+        _remember_place(window, settings.data_dir)
+        if quitting.is_set() or not _has_tray():
             return True
         window.hide()  # keep playing in the tray
         return False
 
-    if _has_tray():
-        window.events.closing += on_closing
-    window.events.shown += lambda: _set_window_icon(window, pc.load(settings.data_dir).get("icon") or "")
-    _own_titlebar(window, controls)
+    def opened():
+        if pc.load(settings.data_dir).get("starts"):
+            pc.save(settings.data_dir, {"starts": 0})
 
+    window.events.closing += on_closing
+    window.events.loaded += opened
+    window.events.shown += lambda: _set_window_icon(window, pc.load(settings.data_dir).get("icon") or "")
+    _where_it_was(window, settings.data_dir)
+
+    def leave(restart: bool = False):
+        """Every way out goes through here: the tray, the apps menu, an update, a restart."""
+        if quitting.is_set():
+            return
+        quitting.set()
+        if tray:
+            tray.stop()
+        if app is not None:
+            if restart:
+                quitting_for_restart.set()
+                if not app.state.updater.pending_installer:  # a waiting setup opens the new version itself
+                    relaunch("pulsar.desktop", [] if _in_sight(window) else ["--tray"])
+            desk, app.state.desktop = app.state.desktop, None  # opening Pulsar now waits for this one to be gone
+            desk.close_all()
+        window.destroy()
+
+    def shutting_down():
+        """The PC is shutting down (or Cmd+Q on a Mac): this program ends any moment. Windows gives it about five seconds."""
+        quitting.set()
+        _remember_place(window, settings.data_dir)
+        pc.save(settings.data_dir, {"starts": 0})
+        if server:
+            _goodbye(app, server, thread, 4)
+
+    _own_titlebar(window, controls, shutting_down)
     if app is not None:
         app.state.desktop = desk = Desk(webview, window, local, settings, app)
         window.events.shown += lambda: desk.ready(page, files)
-    tray = _start_tray(window, local, quitting, settings.data_dir, on_quit=lambda: app and app.state.desktop.close_all())
+        app.state.updater.restart = lambda: threading.Thread(target=leave, args=(True,), name="pulsar-restart").start()  # the server itself asks: it has to keep going until the window is gone
+        app.state.open_signin = _signin_opener(webview, desk.small)
+        app.state.quit = leave
+        _mind_the_engine(window, app.state.trace, settings.data_dir, quitting, controls, restart=lambda: leave(restart=True))
+    tray = _start_tray(window, local, settings.data_dir, leave)
     _start_taskbar(window, local, quitting, settings.data_dir, app)
-
-    if app is not None:
-        def restart():
-            quitting_for_restart.set()
-            if app.state.updater.status.mode != "exe":  # the installer opens the new version itself
-                relaunch("pulsar.desktop")
-            quitting.set()
-            if tray:
-                tray.stop()
-            app.state.desktop.close_all()
-            window.destroy()
-
-        app.state.updater.restart = restart
-        app.state.open_signin = _signin_opener(webview)
-
-        def quit_app():
-            quitting.set()
-            if tray:
-                tray.stop()
-            app.state.desktop.close_all()
-            window.destroy()
-
-        app.state.quit = quit_app
-
-    _mac_manners(window, quitting)
+    _mac_manners(window, shutting_down)
 
     try:
         webview.settings["ALLOW_DOWNLOADS"] = True  # saving a picture, a spreadsheet or the file for a new PC asks where
@@ -304,23 +406,25 @@ def main() -> None:
         pass  # an older pywebview has no such setting
     webview.start(private_mode=False, storage_path=str(settings.data_dir / "webview"))
     # webview.start returns once every window is gone
-    if app is not None:
-        app.state.desktop.hotkeys.stop()
+    quitting.set()
     if tray:
         tray.stop()
-    if server:
-        server.should_exit = True
     if app is None:
         return
-    up = app.state.updater
-    if settings.auto_update and up.status.behind and not up.status.held and not quitting_for_restart.is_set():
-        try:  # like Singularity: a waiting update installs as Pulsar closes
-            up._apply_blocking()
-            log.info("Installed the waiting update on quit.")
+    app.state.desktop = None
+    desk.hotkeys.stop()
+    _goodbye(app, server, thread)
+    up, again = app.state.updater, quitting_for_restart.is_set()
+    if not again and alone.wanted():
+        log.info("Pulsar was opened again, so the update waits for the next time.")
+        return
+    if settings.auto_update and not again:  # like Singularity: a waiting update installs as Pulsar closes
+        try:
+            up.install_waiting()
         except Exception as e:
             log.warning("Couldn't install the update on quit: %s", e)
     # The installed app: the new version's installer runs now that Pulsar has let go of its files.
-    up.run_pending_installer(reopen=quitting_for_restart.is_set())
+    up.run_pending_installer(reopen=again)
 
 
 class Desk:
@@ -341,14 +445,14 @@ class Desk:
         self._started = True
         self.hotkeys.set(pc.load(self.data_dir).get("hotkeys") or {})
         if page:
-            httpx.post(f"{self.local}/api/pc/show", json={"page": page, "play": True}, timeout=10)
+            call("POST", f"{self.local}/api/pc/show", json={"page": page, "play": True}, timeout=10)
         if files:
             def play():
                 for _ in range(40):  # once the page is there to play it
                     if self.app.state.player.clients:
                         break
                     time.sleep(.25)
-                httpx.post(f"{self.local}/api/pc/open", json={"paths": list(files)}, timeout=20)
+                call("POST", f"{self.local}/api/pc/open", json={"paths": list(files)}, timeout=20)
             threading.Thread(target=play, name="pulsar-open", daemon=True).start()
         threading.Thread(target=self._keep_list, name="pulsar-jumplist", daemon=True).start()
 
@@ -366,10 +470,12 @@ class Desk:
             time.sleep(60)
 
     def show(self, page: str = "") -> None:
-        self.window.show()
-        self.window.restore()
+        frame.forward(self.window)
         if page:
-            self.window.evaluate_js(f"location.hash = '#/{page}'")
+            try:
+                frame.within(self.window.evaluate_js, f"location.hash = '#/{page}'")
+            except TimeoutError as e:
+                log.warning("Couldn't open %s: %s", page, e)
 
     def press(self, action: str) -> None:
         """A hotkey."""
@@ -382,7 +488,7 @@ class Desk:
         p = self.app.state.player
         path, body = {"toggle": ("toggle", None), "next": ("next", None), "previous": ("previous", None), "like": ("", {"text": "like"}),
                       "louder": ("volume", {"value": min(1, p.volume + .05)}), "quieter": ("volume", {"value": max(0, p.volume - .05)})}[action]
-        httpx.post(f"{self.local}/api/{f'player/{path}' if path else 'say'}", json=body, timeout=3)
+        call("POST", f"{self.local}/api/{f'player/{path}' if path else 'say'}", json=body, timeout=3)
 
     def mini(self) -> None:
         self.toggle("mini", "Pulsar mini player", "mini.html", width=340, height=132, min_size=(260, 110))
@@ -402,14 +508,21 @@ class Desk:
         w = self.small.get(name)
         if w is None:
             return
-        moved = {}
-        w.events.moved += lambda x, y: moved.update(at=[int(x), int(y)])
-        w.events.closed += lambda: moved and pc.save(self.data_dir, {"windows": {**(pc.load(self.data_dir).get("windows") or {}), name: moved["at"]}})
-        if name == "taskbar":
+        where, moved = "spots" if os.name == "nt" else "windows", {}  # "spots" are in real pixels, which the older "windows" weren't
+        if os.name == "nt":
+            try:
+                frame.put(w, name, (pc.load(self.data_dir).get(where) or {}).get(name))
+            except Exception as e:
+                log.warning("The lyrics stay where Windows put them: %s", e)
+        w.events.moved += lambda x, y: moved.update(at=list(frame.box_of(w)[:2]) if os.name == "nt" else [int(x), int(y)])
+        w.events.closed += lambda: moved and pc.save(self.data_dir, {where: {**(pc.load(self.data_dir).get(where) or {}), name: moved["at"]}})
+        if name == "taskbar" and os.name == "nt":
             threading.Thread(target=self._stay_over, args=(name, w), name="pulsar-taskbar-lyrics", daemon=True).start()
 
     def _place(self, name: str, width: int, height: int) -> dict:
-        """Where it was, if that's still on a screen. Otherwise the bottom of the first one."""
+        """Where it was, if that's still on a screen. Otherwise the bottom of the first one. On Windows frame.py does this."""
+        if os.name == "nt":
+            return {}
         screens = [s for s in getattr(self.webview, "screens", None) or [] if hasattr(s, "width")]
         if not screens:
             return {}
@@ -420,11 +533,10 @@ class Desk:
         return {"x": s.x + (8 if name == "taskbar" else (s.width - width) // 2), "y": s.y + s.height - height - (0 if name == "taskbar" else 90)}
 
     def _stay_over(self, name: str, window) -> None:
-        """The taskbar comes to the front when you click it, so this goes back over it."""
+        """The taskbar comes to the front when you click it, so this goes back over it. A game has the screen to itself."""
         while self.small.get(name) is window:
             try:
-                import ctypes
-                ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(window.native.Handle.ToInt64()), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x13)  # on top, same place and size, no focus
+                frame.stay_on_top(window, hidden=self.app.state.watch.gaming)
             except Exception as e:
                 log.debug("Lyrics on the taskbar: %s", e)
             time.sleep(1.5)
@@ -448,20 +560,20 @@ class Desk:
                 pass
 
 
-def _signin_opener(webview):
+def _signin_opener(webview, small: dict | None = None):
     """Settings > YouTube sign-in > Sign in here: a small window on YouTube's sign-in page.
 
     Once it's back on youtube.com with a signed-in cookie, the YouTube cookies are
     copied out (signin.to_netscape keeps only YouTube's and Google's), handed to
     `done`, and the window closes itself. Closing it early calls done(None).
     The window shares the app's WebView2 profile, so signing in again later is
-    usually just one click.
+    usually just one click. `small` is where the open little windows are kept, so quitting closes this one too.
     """
     from urllib.parse import urlparse
 
     from .signin import SIGNIN_URL, YOUTUBE_HOSTS, signed_in, to_netscape
 
-    current = {"window": None}
+    current, small = {"window": None}, {} if small is None else small
 
     def open_(done):
         if current["window"] is not None:  # already open: bring it forward
@@ -474,7 +586,7 @@ def _signin_opener(webview):
         finished = threading.Event()
         w = webview.create_window("Sign in to YouTube", SIGNIN_URL, width=520, height=720,
                                   min_size=(420, 560), background_color=BG)
-        current["window"] = w
+        current["window"] = small["signin"] = w
 
         lock = threading.Lock()  # the loaded event and the watcher can both check at once
 
@@ -504,6 +616,7 @@ def _signin_opener(webview):
 
         def closed():
             current["window"] = None
+            small.pop("signin", None)
             if not finished.is_set():
                 finished.set()
                 done(None)
@@ -532,8 +645,65 @@ def _set_window_icon(window, name: str = "") -> None:
         log.debug("Couldn't set the window icon: %s", e)
 
 
-def _own_titlebar(window, controls: WindowApi) -> None:
-    """Pulsar's top bar is the title bar (titlebar.py)."""
+def _where_it_was(window, data_dir: Path) -> None:
+    """Open at the size and place the window was closed with."""
+    if os.name != "nt":
+        return
+
+    def put():
+        try:
+            frame.place(window, pc.load(data_dir).get("window"))
+        except Exception as e:
+            log.warning("The window opens in the middle: %s", e)
+    try:
+        window.events.before_show += put
+    except AttributeError:
+        pass  # an older pywebview
+
+
+def _remember_place(window, data_dir: Path) -> None:
+    """On the window's own thread."""
+    if os.name != "nt":
+        return
+    try:
+        if (now := frame.read(window)) and now != pc.load(data_dir).get("window"):
+            pc.save(data_dir, {"window": now})
+    except Exception as e:
+        log.debug("Where the window is: %s", e)
+
+
+def _in_sight(window) -> bool:
+    try:
+        return os.name != "nt" or bool(window.native.Visible)
+    except Exception:
+        return True
+
+
+def _mind_the_engine(window, trace, data_dir: Path, quitting: threading.Event, controls: WindowApi, restart) -> None:
+    """A crash of the web engine is written down, and the window comes back (webengine.py)."""
+    if os.name != "nt":
+        return
+
+    def reload():
+        from System import Action
+        if controls._bar:
+            controls._bar.hide(False)  # no page, no close button of its own
+        window.native.BeginInvoke(Action(lambda: window.native.webview.CoreWebView2.Reload()))
+
+    minded = threading.Event()
+
+    def mind():
+        if not minded.is_set():
+            minded.set()
+            from System import Action
+            window.native.Invoke(Action(lambda: webengine.look_after(window, mender, quitting)))
+
+    mender = webengine.Mender(trace.note, reload, restart, pc.load(data_dir).get("mended"), lambda times: pc.save(data_dir, {"mended": times}))
+    window.events.loaded += mind
+
+
+def _own_titlebar(window, controls: WindowApi, ending=None) -> None:
+    """Pulsar's top bar is the title bar (titlebar.py). `ending` runs when Windows shuts down."""
     if os.name != "nt":
         return
     from . import titlebar
@@ -542,6 +712,7 @@ def _own_titlebar(window, controls: WindowApi) -> None:
         try:
             from System import Action  # pythonnet, which pywebview uses on Windows
             form, bar = window.native, controls._bar or titlebar.TitleBar()
+            bar.ending = ending
 
             def on_its_thread():
                 bar.attach(int(form.Handle.ToInt64()))
@@ -588,16 +759,16 @@ def _start_taskbar(window, local: str, quitting: threading.Event, data_dir: Path
         if base == local and app is not None:
             p = app.state.player
             return {"current": p.current, "playing": p.playing, "repeat": p.repeat}
-        return httpx.get(f"{base}/api/player", timeout=3, headers=headers).json()
+        return call("GET", f"{base}/api/player", timeout=3, headers=headers).json()
 
     def click(button: int) -> None:
         def run():
             base, headers = where()
             try:
                 if button == taskbar.REPEAT:
-                    httpx.post(f"{base}/api/player/repeat", timeout=3, headers=headers, json={"mode": taskbar.NEXT_REPEAT[buttons.state.get("repeat", "off")]})
+                    call("POST", f"{base}/api/player/repeat", timeout=3, headers=headers, json={"mode": taskbar.NEXT_REPEAT[buttons.state.get("repeat", "off")]})
                 else:
-                    httpx.post(f"{base}/api/player/{('previous', 'toggle', 'next')[button]}", timeout=3, headers=headers)
+                    call("POST", f"{base}/api/player/{('previous', 'toggle', 'next')[button]}", timeout=3, headers=headers)
             except Exception as e:
                 log.info("Taskbar button: %s", type(e).__name__)
         threading.Thread(target=run, daemon=True).start()  # never hold up the window
@@ -635,7 +806,7 @@ def _has_tray() -> bool:
         return False
 
 
-def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | None = None, on_quit=None):
+def _start_tray(window, local: str, data_dir: Path | None, leave):
     try:
         import pystray
         from PIL import Image
@@ -656,7 +827,7 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
             # The music plays wherever the window is: the main PC's Pulsar or this one.
             base, headers = (p.url, {"x-pulsar-token": p.token}) if on_main() else (local, {})
             try:
-                httpx.post(f"{base}/api/player/{path}", timeout=3, headers=headers)
+                call("POST", f"{base}/api/player/{path}", timeout=3, headers=headers)
             except Exception:
                 pass
         return run
@@ -673,19 +844,11 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
             p.remote = False
             store.save(p)
             window.load_url(f"{local}/?device=This%20PC#/settings")
-        window.show()
+        frame.forward(window)
         icon.update_menu()
 
     def show(*_):
-        window.show()
-        window.restore()
-
-    def quit_app(icon, *_):
-        quitting.set()
-        if on_quit:
-            on_quit()
-        icon.stop()
-        window.destroy()
+        frame.forward(window)
 
     menu = pystray.Menu(
         pystray.MenuItem("Open Pulsar", show, default=True),
@@ -696,7 +859,7 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
         pystray.MenuItem("Use main PC's Pulsar", toggle_main, checked=lambda _: on_main(),
                          visible=lambda _: bool(peer() and peer().paired)),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit Pulsar", quit_app),
+        pystray.MenuItem("Quit Pulsar", lambda *_: leave()),
     )
     icon = pystray.Icon("Pulsar", Image.open(_asset("icons", "tray.png")), f"Pulsar {__version__}", menu)
     try:
@@ -709,14 +872,16 @@ def _start_tray(window, local: str, quitting: threading.Event, data_dir: Path | 
 
 def run() -> None:
     if os.name == "nt":
-        try:  # crisp text on high-DPI screens and Pulsar's own taskbar icon
+        try:  # Pulsar's own taskbar icon
             import ctypes
 
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Pulsar.Player")
         except Exception:
             pass
-    main()
+    try:
+        main()
+    finally:
+        _surely_gone()
 
 
 if __name__ == "__main__":

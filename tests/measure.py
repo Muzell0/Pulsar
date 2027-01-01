@@ -70,7 +70,7 @@ def main() -> None:
             ctx.add_init_script(f"localStorage.setItem('pulsar.look', {json.dumps(json.dumps(look))})")
             pg = ctx.new_page()
             pg.goto(f"{base}/#/home")
-            pg.locator("#main h1, #main h2").first.wait_for()
+            pg.locator("#main h1:visible, #main h2:visible").first.wait_for()
 
             def cost(what: str, wait: float = 1.5, span: float = 5) -> None:
                 pg.wait_for_timeout(wait * 1000)
@@ -115,11 +115,11 @@ def main() -> None:
         t = []
         for _ in range(4):
             pg.goto(f"{base}/#/home")
-            pg.locator("#main .shelf, #main h2").first.wait_for()
+            pg.locator("#main h2:visible").first.wait_for()
             t.append(pg.evaluate("performance.now()"))
             pg.goto("about:blank")
         pg.goto(f"{base}/#/home")
-        pg.locator("#main h2").first.wait_for()
+        pg.locator("#main h2:visible").first.wait_for()
         out["opening"] = {"ms until Home shows (best of 4)": round(min(t)), "scripts": pg.evaluate("performance.getEntriesByType('resource').filter(r => /\\.js/.test(r.name)).length"),
                           "script KB": round(pg.evaluate("performance.getEntriesByType('resource').filter(r => /\\.js/.test(r.name)).reduce((a, r) => a + r.decodedBodySize, 0)") / 1000)}
         browser.close()

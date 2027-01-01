@@ -94,6 +94,48 @@ def test_quitting_installs_without_reopening(up, monkeypatch, tmp_path):
     assert "/NOLAUNCH" in started[0]
 
 
+def test_install_when_i_quit_only_uses_what_is_already_here(up, monkeypatch, tmp_path):
+    """Closing Pulsar never waits for a download, and an older setup isn't thrown away for one that only waits."""
+    up.keep = tmp_path / "versions"
+    up.build = {"built": 500}
+    for v in ("0.1.0", f"{__version__}-500"):
+        up.keep.mkdir(exist_ok=True)
+        (up.keep / f"Pulsar-Setup-{v}.exe").write_bytes(b"x")
+        (up.keep / f"Pulsar-Setup-{v}.sha256").write_text("x")
+    monkeypatch.setattr(up, "_get_json", lambda url: release("99.0.0"))
+    loads = []
+    monkeypatch.setattr(updater.httpx, "stream", lambda *a, **k: loads.append(1) or FakeStream(SETUP_BYTES))
+    asyncio.run(up.check())
+    assert not up.install_waiting() and not loads  # it didn't come in yet: next time
+    asyncio.run(up.fetch_ahead())
+    asyncio.run(up.fetch_ahead())
+    assert len(loads) == 1 and not up.pending_installer and up.status.back == "0.1.0"
+    monkeypatch.setattr(up, "_get_json", lambda url: pytest.fail("no internet while closing"))
+    assert up.install_waiting() and len(loads) == 1
+    started = []
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda args, **k: started.append(args))
+    assert up.run_pending_installer(reopen=False)
+    assert any(a.startswith("/LOG=") for a in started[0]) and any(a.startswith("/OLDPID=") for a in started[0])
+    up.status.held = True  # you went back from this one
+    assert not up.install_waiting()
+
+
+def test_quitting_a_git_copy_takes_what_was_fetched(up, monkeypatch):
+    ran = []
+    up.status.mode, up.status.behind = "git", 2
+    monkeypatch.setattr(up, "_run", lambda *a, **k: ran.append(a) or ("" if a[0] == "status" else "abc"))
+    up.install_waiting()
+    assert ("merge", "--ff-only", "--quiet", "@{u}") in ran and not any(a[0] in ("pull", "fetch") for a in ran)
+
+
+def test_a_sign_in_page_instead_of_github(up, monkeypatch):
+    """Hotel Wi-Fi answers everything with its own page. That used to end the update checks until a restart."""
+    import httpx
+    for body in ({"text": "<html>Sign in</html>"}, {"json": ["x"]}):
+        monkeypatch.setattr(updater.httpx, "get", lambda url, **k: httpx.Response(200, **body))
+        assert "Check that your internet" in asyncio.run(up.check()).error
+
+
 def _site(monkeypatch, up, builds):
     """GitHub, where each look at latest.json shows the next build. The setup is always the newest one's."""
     left = list(builds)
@@ -180,9 +222,12 @@ def test_installer_and_workflow_fit_together():
     iss = (ROOT / "installer" / "pulsar.iss").read_text()
     for need in ("PrivilegesRequired=lowest", "OutputBaseFilename=Pulsar-Setup", "DefaultDirName={userpf}\\Pulsar",
                  "UsePreviousAppDir=yes", 'Name: "desktopicon"', 'Name: "startup"', "Flags: unchecked", "--tray",
-                 "Open Pulsar now", "/NOLAUNCH", "{userappdata}\\Pulsar", "MB_DEFBUTTON2"):
+                 "Open Pulsar now", "/NOLAUNCH", "{userappdata}\\Pulsar", "MB_DEFBUTTON2",
+                 "{param:OLDPID|}", "_internal\\'", "$env:PULSAR_DIR"):
         assert need in iss, need
     assert "6F3A8C1E-2B7D-4E59-9A1C-5D2E8B4F7A30" in iss  # same AppId: installs over 0.12.0
+    icons = iss.split("[Icons]")[1].split("[Registry]")[0]
+    assert icons.count('Filename: "{app}') == icons.count('AppUserModelID: "Pulsar.Player"') == 3  # one taskbar button for the window and the shortcut
     wf = (ROOT / ".github" / "workflows" / "setup.yml").read_text()
     assert "installer/build.ps1 -Ci" in wf and "dist/Pulsar-Setup.exe dist/latest.json" in wf
     assert "gh release delete latest --yes --cleanup-tag" in wf and "--prerelease" in wf

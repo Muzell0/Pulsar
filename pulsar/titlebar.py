@@ -12,11 +12,15 @@ from __future__ import annotations
 import ctypes
 import logging
 from ctypes import wintypes as w
+from typing import Callable
+
+from .frame import within
 
 log = logging.getLogger("pulsar.titlebar")
 
 WM_NCCALCSIZE, WM_NCDESTROY, WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WM_CLOSE = 0x83, 0x82, 0xA1, 0x112, 0x10
 WM_GRAB, WM_FRAME = 0x8000 + 0x51, 0x8000 + 0x52
+WM_QUERYENDSESSION, WM_ENDSESSION = 0x11, 0x16
 SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
 HTCAPTION, HTTOP = 2, 12
 SM_CYSIZEFRAME, SM_CXPADDEDBORDER = 33, 92
@@ -34,6 +38,7 @@ class TitleBar:
     def __init__(self):
         self.hwnd = None
         self.hidden = False
+        self.ending: Callable[[], None] | None = None  # Windows is shutting down, now: there are about five seconds
         self._user, self._com = ctypes.WinDLL("user32"), ctypes.WinDLL("comctl32")
         proc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, ctypes.c_size_t, ctypes.c_ssize_t, ctypes.c_size_t, ctypes.c_size_t)
         self._proc = proc(self._message)  # kept here: Windows calls it for as long as the window lives
@@ -98,6 +103,12 @@ class TitleBar:
                 self._user.ReleaseCapture()
                 self._user.SendMessageW(hwnd, WM_NCLBUTTONDOWN, wparam, (at.y & 0xFFFF) << 16 | (at.x & 0xFFFF))
                 return 0
+            if msg == WM_QUERYENDSESSION:
+                return 1  # closing the window only hides it, and that must never keep the PC from shutting down
+            if msg == WM_ENDSESSION:
+                if wparam and self.ending:  # 0: another program stopped the shutdown
+                    self.ending()
+                return 0
             if msg == WM_NCDESTROY:
                 self._com.RemoveWindowSubclass(hwnd, self._proc, 2)
                 self.hwnd = None
@@ -137,10 +148,10 @@ class WindowApi:
 def fit(window, bar: TitleBar) -> None:
     """After every page load: hide the title bar only if this page has its own buttons."""
     try:
-        has = window.evaluate_js(HAS_BUTTONS) is True
+        has = within(window.evaluate_js, HAS_BUTTONS) is True
         bar.hide(has)
         if has:
-            window.evaluate_js(SHOW_BUTTONS % "true")
+            within(window.evaluate_js, SHOW_BUTTONS % "true")
     except Exception as e:
         bar.hide(False)
         log.info("Kept the normal title bar: %s", e)
