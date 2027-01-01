@@ -277,6 +277,15 @@ def _surely_gone(after: float = 10) -> None:
     threading.Thread(target=end, name="pulsar-end", daemon=True).start()
 
 
+def _engine() -> bool:
+    """--engine: Mission Control started this one. Only the tray icon at first, and no update as it closes."""
+    return "--engine" in sys.argv
+
+
+def _hidden() -> bool:
+    return "--tray" in sys.argv or _engine()
+
+
 def main() -> None:
     _dpi_aware()
 
@@ -295,7 +304,7 @@ def main() -> None:
     wait_for_port(settings.host, settings.port)  # after an update restart, let the old copy exit
     alone = Alone(settings.data_dir)
     if windowed:
-        taken = alone.hand_over(local, page, files, quiet="--tray" in sys.argv and not os.environ.get("PULSAR_RELAUNCHED"))
+        taken = alone.hand_over(local, page, files, quiet=_hidden() and not os.environ.get("PULSAR_RELAUNCHED"))
         if taken is None:
             _say("Pulsar is already open, but it doesn't answer. Restart your PC, or end Pulsar in Task Manager, and open it again.")
         if taken is not False:
@@ -349,7 +358,7 @@ def main() -> None:
     controls = WindowApi()
     window = webview.create_window(
         "Pulsar", start_url, width=1360, height=860, min_size=(420, 560), background_color=BG, text_select=False,
-        hidden="--tray" in sys.argv and _has_tray(), js_api=controls,
+        hidden=_hidden() and _has_tray(), js_api=controls,
     )
 
     quitting = threading.Event()
@@ -383,7 +392,7 @@ def main() -> None:
             if restart:
                 quitting_for_restart.set()
                 if not app.state.updater.pending_installer:  # a waiting setup opens the new version itself
-                    relaunch("pulsar.desktop", [] if _in_sight(window) else ["--tray"])
+                    relaunch("pulsar.desktop", ["--engine"] if _engine() else [] if _in_sight(window) else ["--tray"])
             desk, app.state.desktop = app.state.desktop, None  # opening Pulsar now waits for this one to be gone
             desk.close_all()
         window.destroy()
@@ -403,6 +412,7 @@ def main() -> None:
         app.state.updater.restart = lambda: threading.Thread(target=leave, args=(True,), name="pulsar-restart").start()  # the server itself asks: it has to keep going until the window is gone
         app.state.open_signin = _signin_opener(webview, desk.small)
         app.state.quit = leave
+        app.state.mode = "engine" if _engine() else "window"
         _mind_the_engine(window, app.state.trace, settings.data_dir, quitting, controls, restart=lambda: leave(restart=True))
     tray = _start_tray(window, local, settings.data_dir, leave)
     if app is not None:
@@ -428,7 +438,8 @@ def main() -> None:
     if not again and alone.wanted():
         log.info("Pulsar was opened again, so the update waits for the next time.")
         return
-    if settings.auto_update and not again:  # like Singularity: a waiting update installs as Pulsar closes
+    # Like Singularity: a waiting update installs as Pulsar closes. Mission Control asks you first, so not there.
+    if settings.auto_update and not again and not _engine():
         try:
             up.install_waiting()
         except Exception as e:
