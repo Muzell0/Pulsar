@@ -8,6 +8,7 @@ import pytest
 from pulsar import sift
 from pulsar.shuffle import spread
 from tests.conftest import yt_track
+from tests.test_out import WEB as PAGES, node
 
 
 def _on(client, fn, *a, **k):
@@ -211,3 +212,107 @@ def test_the_words_for_them(client):
     assert "Not enough songs" in say("kitchen timer 11")
     _on(client, client.app.state.player.play, [yt_track("a", "One")], start=0)
     assert say("play this again") == "One plays once more"
+
+
+def test_play_from_the_library_says_which_list_it_is():
+    got = node("""const sent = [];
+      globalThis.fetch = async (url, o = {}) => { if (o.method === 'POST') sent.push([url, JSON.parse(o.body)]); return { ok: true, status: 200, json: async () => ({ tracks: [{ id: 'yt:a', title: 'A' }], ok: true }) }; };
+      const { itemMenu } = await import('""" + (PAGES / "js" / "library.js").as_uri() + """');
+      const it = { key: 'smart:q', kind: 'smart', id: 'q', href: '#/smart/q', name: 'Late' };
+      await itemMenu(it).find((x) => x.text === 'Play').run();
+      console.log(JSON.stringify(sent.find(([u]) => u.includes('/player/play'))[1]))""")
+    assert got["source"] == {"href": "#/smart/q", "title": "Late", "kind": "Smart playlist"} and got["start"] is None
+
+
+def test_a_list_with_names_in_it_plays_all_of_it():
+    got = node("""document.querySelector = () => ({ classList: { add() {}, remove() {}, toggle() {} }, dataset: {}, setAttribute() {}, append() {} });
+      globalThis.fetch = async (url, o) => { const b = JSON.parse(o.body); return b.title === 'Gone' ? { ok: false, status: 404, json: async () => ({ detail: 'no' }) } : { ok: true, status: 200, json: async () => ({ track: { id: 'yt:' + b.title, title: b.title } }) }; };
+      const { withNames } = await import('""" + (PAGES / "js" / "store.js").as_uri() + """');
+      const name = (title) => ({ id: 'old:' + title, title, artists: ['X'], lookup: true }), song = (title) => ({ id: 'yt:' + title, title });
+      const out = async (...a) => { const r = await withNames(...a); return r && [r.tracks.map((t) => t.title), r.start, r.later.map((l) => [l.title, l.at])]; };
+      console.log(JSON.stringify([await out([song('a'), name('b'), name('c'), song('d')], 2), await out([name('Gone'), name('b'), song('d')], null), await out([name('b'), song('d')], null, true), await out([name('Gone')], 0)]))""")
+    assert got == [[["a", "c", "d"], 1, [["b", 1]]], [["b", "d"], 0, [["Gone", 0]]], [["d"], None, [["b", 0]]], None]
+
+
+def _until(what):
+    end = time.time() + 5
+    while not what() and time.time() < end:
+        time.sleep(0.01)
+    assert what()
+
+
+def test_names_are_looked_up_while_the_first_song_plays(client):
+    st, asked = client.app.state, []
+    st.player.connect("pc", "PC", True)
+
+    async def find(youtube, title, artist):
+        asked.append(title)
+        if title == "Gone":
+            raise RuntimeError("no answer")
+        return yt_track(title, title)
+    st.past.find = find
+    later = [{"title": n, "artist": "X", "at": i} for i, n in ((0, "zero"), (2, "two"), (3, "Gone"), (5, "five"))]
+    body = {"tracks": [yt_track(n, n).model_dump() for n in ("one", "four")], "start": 0, "later": later}
+    for shuffle in (False, True):
+        r = client.post("/api/player/play", json={**body, "shuffle": shuffle})
+        assert r.status_code == 200, r.text
+        _until(lambda: st.player.coming is None)
+        if shuffle:
+            assert st.player.queue[0].title == "one" and len(st.player.queue) == 5
+            _on(client, st.player.set_shuffle, False)
+        assert [t.title for t in st.player.queue] == ["zero", "one", "two", "four", "five"] and st.player.current.title == "one"
+    assert asked[:4] == ["two", "Gone", "five", "zero"]  # what's next comes first
+
+
+def test_undo_still_works_once_more_songs_arrived(client):
+    st = client.app.state
+    p = st.player
+    p.connect("pc", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track(f"o{i}", f"O{i}").model_dump() for i in range(6)]})
+
+    async def find(youtube, title, artist):
+        return yt_track(title, title)
+    st.past.find = find
+    r = client.post("/api/player/play", json={"tracks": [yt_track("n", "N").model_dump()], "later": [{"title": "m", "at": 1}]}).json()
+    _until(lambda: len(p.queue) == 2)
+    assert client.post(f"/api/undo/{r['undo']}").status_code == 200 and p.current.title == "O0"
+
+
+def test_looking_up_stops_when_something_else_plays():
+    from pulsar.player import Player
+    p, mark = Player(), object()
+    p.connect("pc", "PC")
+    asked = []
+    p.on_autoplay = asked.append
+    p.play([yt_track("a", "A")], requester="pc", coming=mark)
+    assert p.coming is mark and not asked  # more is on its way, so nothing similar is added yet
+    p.all_arrived()
+    assert asked
+    p.play([yt_track("a", "A"), yt_track("b", "B")], requester="pc", coming=mark)
+    p.clear()
+    assert p.coming is None
+
+
+def test_your_own_albums_play_in_track_order(client, tmp_path):
+    db = client.app.state.db
+    files = [("10 Last.mp3", "Last"), ("2 Second.mp3", "Second"), ("1 First.mp3", "First")]
+    db.upsert_local([{"id": f"local:{t}", "path": str(tmp_path / "Mix" / f), "mtime": 1, "title": t, "artists": [f"By {t}"], "album": "Mixtape", "duration": 100, "has_cover": 0} for f, t in files]
+                    + [{"id": "local:x", "path": str(tmp_path / "x.mp3"), "mtime": 1, "title": "X", "artists": ["X"], "album": "Single", "duration": 100, "has_cover": 0}])
+    assert client.post("/api/player/albums", json={}).json() == {"name": "Mixtape", "more": 0, "undo": None}
+    assert [t.title for t in client.app.state.player.queue] == ["First", "Second", "Last"]
+
+
+def test_album_order_goes_by_the_tags(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pulsar.sources import local
+    tags = {"a": {"discnumber": ["2/2"], "tracknumber": ["1"]}, "b": {"discnumber": ["1/2"], "tracknumber": ["2/9"]}, "c": {"discnumber": ["1"], "tracknumber": ["1"]}}
+    monkeypatch.setattr(local.mutagen, "File", lambda path, easy: SimpleNamespace(tags=tags[path]))
+    assert [t.title for t in local.album_order([(k, yt_track(k, k)) for k in "abc"])] == ["c", "b", "a"]
+
+
+def test_another_copy_of_a_resting_song_wakes_it_too(client):
+    a, b = yt_track("rest1", "Tired", "X"), yt_track("rest2", "Tired", "X")
+    client.post("/api/rest", json={"track": a.model_dump()})
+    assert client.app.state.rest.has(b)
+    client.request("DELETE", f"/api/rest/{b.id}", json=b.model_dump())
+    assert not client.app.state.rest.all()

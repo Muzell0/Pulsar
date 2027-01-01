@@ -17,12 +17,19 @@ from .. import shape, sift, smart
 from ..db import song_key
 from ..importers import Wanted
 from ..models import Track
+from ..sources import local
 from .library import _decorate, _source_errors, _st
 
 log = logging.getLogger("pulsar.sift")
 router = APIRouter(prefix="/api")
 ALBUMS = 12   # shuffled albums put in the queue at once
 _later: set[asyncio.Task] = set()
+
+
+def in_background(job) -> None:
+    task = asyncio.get_running_loop().create_task(job)
+    _later.add(task)
+    task.add_done_callback(_later.discard)
 
 
 def _client(request: Request) -> str | None:
@@ -84,46 +91,52 @@ class AlbumsIn(BaseModel):
 @router.post("/player/albums")
 @_source_errors
 async def shuffle_albums(body: AlbumsIn, request: Request):
-    """Albums in a random order, each one front to back."""
+    """Albums in a random order, each one front to back: from YouTube Music and your own files."""
     st = _st(request)
     if body.artist_id:
         a = await st.youtube.artist(body.artist_id)
-        ids = [c["id"] for c in a["albums"]] or [c["id"] for c in a["singles"]]
+        ids: list = [c["id"] for c in a["albums"]] or [c["id"] for c in a["singles"]]
     else:
-        ids = list({t["album_id"] for t in (await asyncio.to_thread(st.past.songs)).values() if str(t.get("album_id") or "").startswith("MPRE")})
+        ids = await asyncio.to_thread(st.db.local_albums)
+        have = {str(t.album).casefold() for songs in ids for _, t in songs}  # no need to play those from YouTube as well
+        ids += {t["album_id"] for t in (await asyncio.to_thread(st.past.songs)).values()
+                if str(t.get("album_id") or "").startswith("MPRE") and str(t.get("album")).casefold() not in have}
     random.shuffle(ids)
     ids = ids[:ALBUMS]
     names: list[str] = []
 
-    async def songs(aid: str) -> list[Track]:
-        d = await st.youtube.album(aid)
-        got = [Track.model_validate(t) for t in d["tracks"]]
+    async def songs(a: str | list) -> list[Track]:
+        if isinstance(a, list):
+            got, name = await asyncio.to_thread(local.album_order, a), a[0][1].album
+        else:
+            d = await st.youtube.album(a)
+            got, name = [Track.model_validate(t) for t in d["tracks"]], d["name"]
+        got = [t for t in got if not st.people.blocked(t)]
         if got:
-            names.append(d["name"])
+            names.append(name)
         return got
     first: list[Track] = []
     while ids and not first:
         first = await songs(ids.pop())
     if not first:
         raise HTTPException(400, "No albums to play yet. Like a few songs from albums first.")
-    p = st.player
+    p, mark = st.player, object()
     before = p.replace_snapshot(first)
-    p.play(first, start=0, requester=_client(request), shuffle=False)
-    gen = p._play_gen
+    p.play(first, start=0, requester=_client(request), shuffle=False, coming=mark)
 
     async def rest():
-        for aid in ids:
+        for a in ids:
             try:
-                more = await songs(aid)
+                more = await songs(a)
             except Exception as e:
                 log.info("Skipping an album: %s", e)
                 continue
-            if p._play_gen != gen:
+            if p.coming is not mark:
                 return
-            p.add(more)
-    task = asyncio.get_running_loop().create_task(rest())
-    _later.add(task)
-    task.add_done_callback(_later.discard)
+            p.arrive(more)
+        if p.coming is mark:
+            p.all_arrived()
+    in_background(rest())
     return {"name": names[0], "more": len(ids), "undo": st.undo.add(lambda: p.unreplace(before)) if before else None}
 
 
@@ -145,8 +158,8 @@ async def rest(body: RestIn, request: Request):
 
 
 @router.delete("/rest/{track_id}")
-def unrest(track_id: str, request: Request):
-    _st(request).rest.stop(track_id)
+def unrest(track_id: str, request: Request, track: Track | None = None):
+    _st(request).rest.stop(track_id, track)
     return {"ok": True}
 
 

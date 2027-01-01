@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from pathlib import Path
 
 import mutagen
@@ -15,7 +16,9 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4
 
+from ..books import _natural
 from ..db import Database
+from ..models import Track
 
 log = logging.getLogger("pulsar.local")
 
@@ -124,6 +127,20 @@ def read_tags(path: Path, mtime: float) -> dict:
 
 
 PICTURES = ("image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp")
+
+
+def album_order(songs: list[tuple[str, Track]]) -> list[Track]:
+    """An album's files front to back: by disc and track number, and without those by file name."""
+    def place(path: str) -> tuple:
+        def number(key: str) -> int:
+            m = re.match(r"\s*(\d+)", str((tags.get(key) or [""])[0]))
+            return int(m[1]) if m else 0
+        try:
+            tags = getattr(mutagen.File(path, easy=True), "tags", None) or {}
+        except Exception:
+            tags = {}
+        return number("discnumber"), number("tracknumber"), _natural(path)
+    return [t for _, t in sorted(songs, key=lambda x: place(x[0]))]
 
 
 def find_cover(path: Path) -> tuple[bytes, str] | None:

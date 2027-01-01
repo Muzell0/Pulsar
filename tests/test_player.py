@@ -122,3 +122,29 @@ def test_seek_clamps_to_duration(p):
     assert p.position == 99.5
     p.seek(-3)
     assert p.position == 0
+
+
+def test_a_late_report_does_not_undo_a_pause_or_a_skip(p):
+    p.play([yt_track(f"l{i}", f"L{i}", duration=200) for i in range(3)], requester="tab1")
+    knew = p.version
+    p.pause()
+    p.report("tab1", 12, True, knew)  # sent before the speaker heard about the pause
+    assert not p.playing
+    p.report("tab1", 12, True, p.version)
+    assert p.playing and p.position == 12
+    knew = p.version
+    p.set_volume(0.3)
+    p.report("tab1", 14, True, knew)  # the volume is another matter
+    assert p.position == 14
+    p.next()
+    p.report("tab1", 150, True, knew)
+    assert p.position < 1
+
+
+def test_a_new_queue_has_another_number(p):
+    p.play([yt_track("q1", "Q1")], requester="tab1")
+    was = p.snapshot()["queue_id"]
+    p.add([yt_track("q2", "Q2")])
+    assert p.snapshot()["queue_id"] == was  # the same one, with a song more
+    p.play([yt_track("q3", "Q3")], requester="tab1")
+    assert p.snapshot()["queue_id"] != was

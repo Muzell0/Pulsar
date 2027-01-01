@@ -62,7 +62,7 @@ async function rest(t) {
   toast(`${t.title} rests until ${day(r.until)}. It only plays if you pick it.`, { action: "Undo", run: () => wake(t) });
 }
 async function wake(t) {
-  await attempt(() => api(`/api/rest/${encodeURIComponent(t.id)}`, { method: "DELETE" }));
+  await attempt(() => api(`/api/rest/${encodeURIComponent(t.id)}`, { method: "DELETE", body: store.clean(t) }));
   delete t.resting;
   toast(`${t.title} is back`);
 }

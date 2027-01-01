@@ -442,6 +442,16 @@ class Database:
         with self.conn() as c:
             return [_row_to_track(r) for r in c.execute(sql, args)]
 
+    def local_albums(self) -> list[list[tuple[str, Track]]]:
+        """Your own albums of two songs or more, each as its files and their songs. The same folder (or its
+        CD 1, CD 2) and the same album name: a compilation has a different artist on every song."""
+        found: dict[tuple, list[tuple[str, Track]]] = {}
+        with self.conn() as c:
+            for r in c.execute(f"SELECT *, 0 AS book FROM local_tracks WHERE NOT {books.IS_BOOK} AND COALESCE(album, '') != '' ORDER BY path"):
+                home = re.sub(r"/(cd|dis[ck])[ _-]?\d+$", "", books.folder_of(r["path"]), flags=re.I)
+                found.setdefault((home, r["album"].casefold()), []).append((r["path"], _row_to_track(r)))
+        return [x for x in found.values() if len(x) > 1]
+
     def local_count(self) -> int:
         with self.conn() as c:
             return c.execute(f"SELECT COUNT(*) FROM local_tracks WHERE NOT {books.IS_BOOK}").fetchone()[0]

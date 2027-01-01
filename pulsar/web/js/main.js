@@ -4,7 +4,7 @@
 import { curve } from "./loudness.js";
 import { api, post, clientId, connectEvents, setToken, streamUrl, getToken, ApiError } from "./api.js";
 import { Engine } from "./engine.js";
-import { $, $$, esc, artists, art, pic, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText } from "./ui.js";
+import { $, $$, esc, artists, art, pic, clock, coverHTML, toast, notice, undoToast, attempt, openMenu, ask, copyText, plural } from "./ui.js";
 import * as store from "./store.js";
 import * as safe from "./safe.js";
 import * as views from "./views.js";
@@ -95,7 +95,7 @@ const isOutput = () => state?.output?.id === clientId;
 // opts.shuffle: true/false also turns shuffle on or off (the Shuffle play button).
 // When this replaced a queue you'd built up, a message offers to bring it back (message: what to say).
 // What the page on screen is, so Recents can say which playlist or album songs were played from.
-const PLAYED_FROM = ["playlist", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder", "podcast", "book"];
+const PLAYED_FROM = ["playlist", "smart", "album", "artist", "mix", "ytplaylist", "liked", "local", "downloads", "folder", "podcast", "book"];
 function pageSource() {
   const title = PLAYED_FROM.includes(shownPage?.split("/")[0]) && $("#main .hero h1")?.textContent.trim();
   return title ? { href: `#/${shownPage}`, title, kind: $("#main .hero-kind")?.textContent.trim() ?? "" } : null;
@@ -106,10 +106,13 @@ async function play(tracks, start = 0, opts = {}, message = "") {
   if (start !== null && tracks[start]?.blocked) { if (!desk.warn(tracks, start, () => play(tracks, start, opts, message))) toast(tracks[start].blocked); return; }
   opts = { source: pageSource(), ...opts };
   if (tracks.some((t) => t.lookup)) {  // some are only names from another app's history
-    const first = tracks[start ?? 0];
-    if (!(await store.real(first))) return;
-    tracks = tracks.filter((t) => !t.lookup);
-    start = start === null ? null : tracks.indexOf(first);
+    const got = await store.withNames(tracks, start, opts.shuffle ?? state?.shuffle);
+    if (!got) return;
+    ({ tracks, start } = got);
+    if (got.later.length) {
+      opts.later = got.later;
+      message = `${message ? `${message}. ` : ""}Looking up ${plural(got.later.length, "more song")}`;
+    }
   }
   const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start, ...opts }));
   if (r?.undo) undoToast(message || "Playing a new list. Undo brings back your old queue.", r.undo);
@@ -635,7 +638,7 @@ tune.init({ state: () => state, position: () => currentPosition(), setSleep: (bo
 $("#btn-mini").addEventListener("click", pc.mini);
 // Holding a song to hear it: what's playing on this device goes quiet meanwhile.
 assist.init({ state: () => state, mine: () => isOutput() && !state?.external, duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.47 : 1)); } });
-touch.init({ duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); } });
+touch.init({ duck: (on) => { if (!isOutput()) return; if (canSetVolume) engine.setVolume((state?.volume ?? 1) * (on ? 0.35 : 1)); else engine.hold(on); } });
 touch.enableDoubleTap($("#orb"), (by) => nudgeSeek(by));
 
 // ---------- sleep timer ----------
@@ -697,7 +700,7 @@ const FADE_SECONDS = 10;
 function sleepFade() {
   if (!isOutput() || state?.external || !state?.sleep || state.sleep.end_of_song || !state.playing) return;
   const left = sleepLeft();
-  if (left !== null && left < FADE_SECONDS) engine.setVolume(Math.max(0, state.volume * (left / FADE_SECONDS)));
+  if (left !== null) engine.setDusk(Math.min(1, Math.max(0, left / FADE_SECONDS)));
 }
 
 // ---------- queue ----------
@@ -743,14 +746,17 @@ queueEl.addEventListener("drop", (e) => {
 const QUEUE_BEHIND = 10, QUEUE_AHEAD = 150; // big queues only draw what's near the current song
 let behind = 0;       // songs before this one on show ("Already played")
 let before = null;    // what played before this queue, once you asked for it
+let older = null;     // and where the history goes on before that (null: that's all of it)
+let pastOf = null;    // the queue these three are about
 async function showPast() {
   if (behind < state.index) behind += behind ? 50 : QUEUE_BEHIND;
   else {
-    const r = await attempt(() => api("/api/history?limit=60"));
-    if (!r) return;
-    const inQueue = new Set(state.queue.map((t) => t.id)), seen = new Set();
-    before = store.absorb(r.tracks).filter((t) => !inQueue.has(t.id) && !seen.has(t.id) && seen.add(t.id)).slice(0, 30).reverse();
-    if (!before.length) toast("Nothing played before this queue");
+    const r = await attempt(() => api(`/api/history?limit=60${older ? `&before=${older}` : ""}`));
+    if (!r || pastOf !== state.queue_id) return;
+    const seen = new Set([...state.queue, ...(before ?? [])].map((t) => t.id));
+    before = [...store.absorb(r.tracks).filter((t) => !seen.has(t.id) && seen.add(t.id)).reverse(), ...(before ?? [])];
+    older = r.next;
+    if (!before.length && !older) toast("Nothing played before this queue");
   }
   drawnQueue = "";
   const from = queueEl.scrollHeight - queueEl.scrollTop;
@@ -764,7 +770,8 @@ function renderQueue(stay = false) {
   const s = state;
   drawEnds();
   drawOther(s.other_queue);
-  const drawKey = `${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
+  if (s.queue_id !== pastOf) [pastOf, before, older, behind] = [s.queue_id, null, null, 0];
+  const drawKey = `${s.queue_id}:${s.queue_rev}:${s.index}:${s.shuffle}:${s.smart_shuffle}`;
   if (drawKey === drawnQueue) return; // play/pause, volume etc. don't touch the queue
   drawnQueue = drawKey;
   $("#q-clear").hidden = s.queue.length - Math.max(s.index, 0) < 2; // nothing after this song: nothing to clear
@@ -778,10 +785,10 @@ function renderQueue(stay = false) {
   const from = Math.max(0, s.index - behind), to = Math.min(s.queue.length, Math.max(s.index, 0) + QUEUE_AHEAD);
   const more = s.queue.length - to;
   queueEl.classList.toggle("show-past", behind > 0);
-  const past = before ? `<li class="q-label">Before this queue</li>${before.map((t, i) => `<li class="q-item q-old" data-old="${i}">
+  const button = from || !before || older ? `<li><button class="q-more" data-past>${from ? `Show what played before (${from.toLocaleString()})` : before ? "Show more" : "Show what played before this queue"}</button></li>` : "";
+  const past = button + (from || !before?.length ? "" : `<li class="q-label">Before this queue</li>${before.map((t, i) => `<li class="q-item q-old" data-old="${i}">
       ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
-      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub"><span>${esc(artists(t))}</span></div></div></li>`).join("")}`
-    : `<li><button class="q-more" data-past>${from ? `Show what played before (${from.toLocaleString()})` : "Show what played before this queue"}</button></li>`;
+      <div class="r-main"><div class="r-title">${esc(t.title)}</div><div class="r-sub"><span>${esc(artists(t))}</span></div></div></li>`).join("")}`);
   queueEl.innerHTML = past + s.queue.slice(from, to).map((t, j) => [t, j + from]).map(([t, i]) => `${label(i)}
     <li class="q-item${i === s.index ? " is-current" : ""}${i < s.index ? " is-past" : ""}" data-i="${i}" draggable="true">
       ${t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`}
@@ -945,7 +952,8 @@ function nudgeVolume(by) {
 }
 function nudgeSeek(by) {
   if (!state?.current) return;
-  const to = Math.min(Math.max(0, currentPosition() + by), Math.max(0, (state.current.duration || 0) - 1));
+  const end = state.current.duration;  // not every song says how long it is
+  const to = Math.max(0, Math.min(currentPosition() + by, end ? end - 1 : Infinity));
   attempt(() => post("/api/player/seek", { value: to }));
 }
 document.addEventListener("keydown", (e) => {

@@ -3,7 +3,7 @@
 // sidebar on wide screens and the Library tab on phones.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText } from "./ui.js";
+import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText, undoToast } from "./ui.js";
 import * as store from "./store.js";
 import * as sift from "./sift.js";
 import * as offline from "./offline.js";
@@ -224,8 +224,11 @@ async function playItem(it, queue = false) {
     const r = await attempt(() => post("/api/player/add", { tracks: tracks.map(store.clean) }));
     if (r) toast("Added to queue");
   } else {
-    const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start: 0 }));
+    // Where it's from, so its own equalizer and "Mix it like a DJ" count. start null: from the top, or any song with shuffle on.
+    const source = { href: it.href, title: it.name, kind: it.kind === "smart" ? "Smart playlist" : it.key === "downloads" ? "Saved on this computer" : "Playlist" };
+    const r = await attempt(() => post("/api/player/play", { tracks: tracks.map(store.clean), start: null, source }));
     if (r) touch(it.key);
+    if (r?.undo) undoToast(`Playing ${it.name}. Undo brings back your old queue.`, r.undo);
   }
 }
 

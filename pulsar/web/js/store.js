@@ -40,6 +40,19 @@ export async function real(t) {
   return t;
 }
 
+/** A list with such names in it: a song to start with right away, and the names the server looks up while it plays. */
+export async function withNames(tracks, start, shuffled) {
+  let first = null;
+  if (start !== null || !shuffled || tracks.every((t) => t.lookup)) {
+    const some = start === null ? tracks.slice(0, 3) : [tracks[start]];  // from the top: the next one is fine too
+    for (const t of some) if ((first = await real(t))) break;
+    if (!first) return null;
+  }
+  const known = tracks.filter((t) => !t.lookup);
+  return { tracks: known, start: first ? known.indexOf(first) : null,
+    later: tracks.flatMap((t, at) => (t.lookup ? [{ title: t.title, artist: (t.artists ?? [])[0] ?? "", at }] : [])).slice(0, 1000) };
+}
+
 export async function refreshLibrary() {
   const s = await api("/api/library/summary").catch(() => null);
   if (s) { summary = s; emit("library"); }

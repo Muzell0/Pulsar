@@ -4,6 +4,8 @@
 import { api, post } from "./api.js";
 import * as store from "./store.js";
 import * as sift from "./sift.js";
+import { eqRow } from "./equalizer.js";
+import { partyRow } from "./mood.js";
 import { $, $$, artists, attempt, clock, confirmBox, coverHTML, esc, openDialog, plural, toast, totalTime, undoToast } from "./ui.js";
 
 let ctx, TrackList, page;  // page: heroHTML, actionsHTML, wireActions from views.js
@@ -336,6 +338,8 @@ export async function smart(main, id, alive) {
   new TrackList($("#list"), d.tracks, { empty: "No song fits these rules right now. They fill in as you listen, or change the rules from the menu." });
   page.wireActions(main, () => d.tracks, { "page-more": (b) => ctx.menu(b, [
     { text: "Edit the rules", icon: "i-tune", run: () => editRules(d) },
+    eqRow(`#/smart/${d.id}`),
+    partyRow(`#/smart/${d.id}`),
     { text: "Save today's songs as a playlist", icon: "i-plus", run: () => store.createPlaylist(d.tracks).then((pid) => pid && (location.hash = `#/playlist/${pid}`)) },
     { sep: true }, { text: "Delete smart playlist", icon: "i-x", run: () => deleteSmart(d.id, d.name) }]) });
 }

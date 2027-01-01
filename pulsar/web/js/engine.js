@@ -47,6 +47,8 @@ export class Engine {
     this.active = false;
     this.wantPlaying = false;
     this.gate = 1;           // fades to 0 on pause and back on play
+    this.dusk = 1;           // the sleep timer's last seconds: fades to 0, and stays there until the music has stopped
+    this.held = false;       // waiting while you listen to something else for a moment
     this.switching = false;
     this.lastReport = 0;
     this.volume = 1;         // the volume the server asked for
@@ -114,7 +116,7 @@ export class Engine {
     el.addEventListener("pause", () => {
       // The browser paused on its own (headphones unplugged, OS media key): tell the server.
       if (el !== this.audio) return;
-      if (this.active && !this.switching && this.wantPlaying && !el.ended) {
+      if (this.active && !this.switching && !this.held && this.wantPlaying && !el.ended) {
         post("/api/player/pause").catch(() => {});
       }
     });
@@ -196,7 +198,7 @@ export class Engine {
         a.src = streamUrl(this.trackId);
         this.loaded(a, this.trackId);
         // Taking over mid-song from another device: pick up where it left off.
-        this.jumpWhenLoaded(a, this.trackId, this.startAt(state), state.position > 1);
+        this.jumpWhenLoaded(a, this.trackId, this.startAt(state));
       }
     } else if (!stale && seekTo !== undefined) {
       const a = this.audio;
@@ -213,6 +215,7 @@ export class Engine {
 
     if (!stale && (state.current.id !== this.gated || seekTo !== undefined)) { this.gated = state.current.id; if (state.playing) this.openGate(); }
     this.volume = state.volume;
+    if (state.playing && (!state.sleep || state.sleep.end_of_song)) this.dusk = 1;
     this.applyVolume();
     if (!stale) {
       this.setPitch(state.pitch, state.pitch_follows);
@@ -242,6 +245,7 @@ export class Engine {
     }, 16);
   }
   start(a) {
+    if (this.held) return;
     if (a.paused) {
       if (this.canFade && softPause() && a.currentTime > 1 && this.gate === 0) this.slide(1); else this.openGate();
       this.applyVolume();
@@ -249,7 +253,7 @@ export class Engine {
     } else if (this.gateTimer && this.gateTo === 0) this.slide(1);  // you changed your mind halfway
   }
   softStop(a) {
-    const stop = () => { if (!a.paused) a.pause(); this.stopFade(); };
+    const stop = () => { if (!a.paused) a.pause(); this.dusk = 1; this.stopFade(); };
     if (this.gateTimer && this.gateTo === 0) return;
     if (a.paused || this.fading || !this.canFade || !softPause() || document.hidden) { stop(); return; }
     const at = a.currentTime;
@@ -261,12 +265,13 @@ export class Engine {
 
   // Go to a spot as soon as the song's loaded. One that's still being downloaded can't jump:
   // when the spot matters (more than a little silence), get the whole song first.
-  jumpWhenLoaded(a, id, at, must = false) {
+  jumpWhenLoaded(a, id, at) {
     if (!(at > 0)) return;
     a.addEventListener("loadedmetadata", () => {
       if (a.pulsarTrack !== id) return;
-      if (must || this.canSeek(at, a)) { a.currentTime = at; return; }
+      if (this.canSeek(at, a)) { a.currentTime = at; return; }
       if (at < 3) return;
+      if (a === this.audio) this.switching = true;
       a.src = streamUrl(id, { whole: true });
       a.addEventListener("loadedmetadata", () => { a.currentTime = at; }, { once: true });
       if (a === this.audio && this.wantPlaying) this.play();
@@ -303,6 +308,21 @@ export class Engine {
     this.applyVolume();
   }
 
+  /** The sleep timer's fade-out, from 1 to 0. */
+  setDusk(k) {
+    if (k === this.dusk) return;
+    this.dusk = k;
+    this.applyVolume();
+  }
+
+  /** Waits while you listen to something else for a moment, for iPhones: their volume can't be turned down. */
+  hold(on) {
+    if (on === this.held) return;
+    this.held = on;
+    if (on) this.audio.pause();
+    else if (this.active && this.wantPlaying) this.start(this.audio);
+  }
+
   /** Softer for a while (a call), under whatever the volume is. */
   setQuiet(q) {
     this.quiet = q;
@@ -322,7 +342,7 @@ export class Engine {
   }
 
   applyVolume() {
-    const v = Math.min(curve(this.volume) * (this.quiet ?? 1) * this.gate, curve(this.cap ?? 1));  // "never louder than" (ears.js)
+    const v = Math.min(curve(this.volume) * (this.quiet ?? 1) * this.gate * this.dusk, curve(this.cap ?? 1));  // "never louder than" (ears.js)
     this.audio.volume = v * this.fadeIn * this.fallbackLevel(this.audio);
     if (this.fading) this.fading.el.volume = v * this.fading.gain * this.fallbackLevel(this.fading.el);
   }
@@ -389,6 +409,7 @@ export class Engine {
   }
 
   async play() {
+    if (this.held) return;
     try {
       if (this.ctx?.state === "suspended") await this.ctx.resume();
       await this.audio.play();
@@ -402,7 +423,8 @@ export class Engine {
     if (!this.active) return;
     if (!force && this.audio.paused) return;
     this.lastReport = performance.now();
-    post("/api/player/report", { position: this.audio.currentTime || 0, playing: !this.audio.paused }).catch(() => {});
+    // Fading out on a pause still makes sound, but it counts as paused.
+    post("/api/player/report", { position: this.audio.currentTime || 0, playing: !this.audio.paused && this.wantPlaying, version: this.state?.version }).catch(() => {});
   }
 
   // ---------- gapless and crossfade ----------
@@ -466,7 +488,7 @@ export class Engine {
     this.setRate((t.spoken || t.duration >= 1200 ? long : song) * (mix?.rate ?? 1), this.spare);
     this.spare.preservesPitch = !this.follows;
     this.loaded(this.spare, t.id);
-    this.jumpWhenLoaded(this.spare, t.id, mix?.from ?? this.state?.auto_next?.trim?.start ?? 0, !!mix);
+    this.jumpWhenLoaded(this.spare, t.id, mix?.from ?? this.state?.auto_next?.trim?.start ?? 0);
   }
 
   dropSpare(failed = false) {

@@ -121,8 +121,11 @@ class Rest:
         self._save({**self.all(), track.id: {"track": track.model_dump(), "until": until, "key": song_key(track)}})
         return until
 
-    def stop(self, track_id: str) -> None:
-        self._save({i: r for i, r in self.all().items() if i != track_id})
+    def stop(self, track_id: str, track: Track | None = None) -> None:
+        """Back from resting, whichever copy of the song was put to rest."""
+        rows = self.all()
+        keys = {rows[track_id]["key"]} if track_id in rows else {song_key(track)} if track else set()
+        self._save({i: r for i, r in rows.items() if i != track_id and r["key"] not in keys})
 
     def has(self, t: Track | dict) -> bool:
         r = self.all()

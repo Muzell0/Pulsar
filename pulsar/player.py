@@ -109,6 +109,8 @@ class Player:
         self.output: str | None = None
         self.clients: dict[str, Client] = {}
         self.version: int = 0
+        self._turned: int = 0      # the version in which it last played, paused or went to another song
+        self._was: tuple = ()
         # The queue only goes out to devices when it changed (it can be thousands of songs).
         self.queue_rev: int = 0
         self._queue_key: int = hash(((), ()))
@@ -130,6 +132,10 @@ class Player:
         self._resume_saved: tuple[str, float] | None = None  # (track id, when it was last saved)
         # Keeping the queue for after a restart (leftoff.py). True: the songs may have changed, False: only the spot.
         self.on_keep: Callable[[bool], None] | None = None
+        # Songs of this list that weren't ready when it started (names still being looked up, more albums). Whoever
+        # brings them puts a mark here and stops once it's gone: something else plays now, or the queue was cleared.
+        self.coming: object | None = None
+        self._arrived: set[str] = set()
         self.unwritten: bool = False  # this queue was made or changed in a private session, so it's never written down
 
     # ---- read side ---------------------------------------------------------
@@ -178,6 +184,7 @@ class Player:
         snap = {
             "version": self.version,
             "queue_rev": self.queue_rev,
+            "queue_id": self._play_gen,  # another queue altogether, not this one with a song more
             "index": self.index,
             "current": self.current.model_dump() if self.current else None,
             "playing": self.playing,
@@ -300,13 +307,15 @@ class Player:
 
     # ---- queue commands ----------------------------------------------------
     def play(self, tracks: list[Track], start: int | None = 0, requester: str | None = None,
-             shuffle: bool | None = None, source: dict | None = None, at: float | None = None, finish: str | None = None) -> None:
+             shuffle: bool | None = None, source: dict | None = None, at: float | None = None, finish: str | None = None,
+             coming: object | None = None) -> None:
         """Replace the queue with `tracks` and start at `start`.
 
         start=None means "from the top", which with shuffle on is a random song.
         shuffle=True/False also turns shuffle on or off (the Shuffle play button).
         at= starts that song at a spot. Episodes and books keep their order.
         finish= the music is meant to end with the last song, and what for ("timer", "drive").
+        coming= more songs of this list follow through arrive(), as long as self.coming is still this.
         With shuffle on, the chosen song plays first and the rest follow in a shuffled order.
         """
         if not tracks:
@@ -325,7 +334,7 @@ class Player:
         self.queue = [tracks[j] for j in order]
         self._keys = [float(j) for j in order]
         self._play_gen += 1
-        self.finish, self.unwritten = finish, self.private
+        self.finish, self.unwritten, self.coming, self._arrived = finish, self.private, coming, set()
         self._suggested = {}
         self._source = (source, frozenset(t.id for t in tracks)) if source else None
         self._ensure_output(requester)
@@ -377,6 +386,7 @@ class Player:
         self._source, self._suggested = kept["source"], dict(kept["suggested"])
         self.finish, self.once, self.unwritten = kept["finish"], kept["once"], kept["unwritten"]
         self._play_gen += 1
+        self.coming, self._arrived = None, set()
         self.position, self.position_at = float(kept["position"]), time.time()
 
     def bring_back(self, kept: dict | None) -> None:
@@ -427,8 +437,8 @@ class Player:
     def unreplace(self, undo: dict) -> None:
         """Undo a Play that replaced the queue: the old queue comes back, at the same spot.
         Only while the list that replaced it is still the one playing (picking another song
-        in it is fine; playing something else, or adding to it, isn't)."""
-        if frozenset(t.id for t in self.queue) != undo["replaced_by"]:
+        in it is fine, and so are songs Pulsar added; playing something else, or adding to it, isn't)."""
+        if frozenset(t.id for t in self.queue if t.id not in self._arrived and t.id not in self._suggested) != undo["replaced_by"]:
             raise ValueError("Something else started playing since, so the old queue can't come back")
         self._take(undo)
         self.playing = bool(undo["playing"]) and self.output is not None
@@ -450,11 +460,7 @@ class Player:
     def add(self, tracks: list[Track], requester: str | None = None) -> None:
         tracks, _ = self._playable(tracks)
         was_empty = self.current is None
-        top = max(self._keys, default=-1.0)
-        # What you add plays before the songs autoplay put at the end.
-        at = len(self.queue)
-        while at - 1 > self.index and self._suggested.get(self.queue[at - 1].id) == "auto":
-            at -= 1
+        top, at = max(self._keys, default=-1.0), self._end()
         self._keys[at:at] = [top + 1 + j for j in range(len(tracks))]
         self.queue[at:at] = tracks
         for t in tracks:
@@ -465,6 +471,40 @@ class Player:
         else:
             self._changed()
             self._announce_upcoming()
+
+    def _end(self) -> int:
+        """Where songs you add go: before the ones autoplay put at the end."""
+        at = len(self.queue)
+        while at - 1 > self.index and self._suggested.get(self.queue[at - 1].id) == "auto":
+            at -= 1
+        return at
+
+    def arrive(self, tracks: list[Track], after: list[str] | None = None) -> None:
+        """Songs of the list that's playing which weren't ready when it started. They go at the end, or to their
+        place in the list: behind the nearest of `after` (the ids before them). With shuffle on that's for later:
+        now they land anywhere in what's next."""
+        tracks = self._not_queued(tracks)
+        if not tracks:
+            return
+        self._arrived |= {t.id for t in tracks}
+        if after is None:
+            top, at = max(self._keys, default=-1.0), self._end()
+            keys = [top + 1 + j for j in range(len(tracks))]
+        else:
+            here = {t.id: i for i, t in enumerate(self.queue)}
+            before = next((here[i] for i in reversed(after) if i in here), -1)
+            keys = self._keys_after(before, len(tracks))
+            at = random.randint(self.index + 1, max(self.index + 1, self._end())) if self.shuffle else before + 1
+        self._keys[at:at] = keys
+        self.queue[at:at] = tracks
+        if at <= self.index:
+            self.index += len(tracks)
+        self._changed()
+        self._announce_upcoming()
+
+    def all_arrived(self) -> None:
+        self.coming = None
+        self._ask_autoplay()
 
     def jump(self, i: int, requester: str | None = None) -> None:
         if not 0 <= i < len(self.queue):
@@ -542,7 +582,7 @@ class Player:
         undo = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
                 "current_id": self.current.id if self.current else None, "gen": self._play_gen, "suggested": dict(self._suggested),
                 "finish": self.finish}
-        self._suggested, self.finish = {}, None
+        self._suggested, self.finish, self.coming = {}, None, None
         if keep_current and self.current:
             self.queue = [self.current]
             self._keys = [self._keys[self.index]]
@@ -686,7 +726,7 @@ class Player:
 
     def _ask_autoplay(self) -> None:
         """On the last song: look for more now, so there's no gap when it ends."""
-        if not self.autoplay or self.finish or not self.on_autoplay or self.repeat != "off" or self.sleep_after_song \
+        if not self.autoplay or self.finish or self.coming or not self.on_autoplay or self.repeat != "off" or self.sleep_after_song \
                 or self.current is None or not self.playing or self.index + 1 < len(self.queue) or self._is_long(self.current):
             return
         asked = (self._play_gen, self.current.id, len(self.queue))
@@ -720,19 +760,23 @@ class Player:
     def _keys_after_current(self, count: int) -> list[float]:
         """Order numbers for songs put right after the current one, so they stay right after
         it in the original order too (when shuffle is turned off later)."""
-        if not count:
-            return []
         if self.index < 0 or not self._keys:
             top = max(self._keys, default=-1.0)
             return [top + 1 + j for j in range(count)]
-        here = self._keys[self.index]
+        return self._keys_after(self.index, count)
+
+    def _keys_after(self, slot: int, count: int) -> list[float]:
+        """Order numbers that come right after the song in this slot (-1: before every song)."""
+        if not count:
+            return []
+        here = self._keys[slot] if slot >= 0 else min(self._keys, default=1.0) - 1
         after = [k for k in self._keys if k > here]
         nxt = min(after) if after else here + 1
         if nxt - here < 1e-6:  # squeezed too many in one spot: renumber and try again
             ranks = sorted(range(len(self._keys)), key=lambda j: self._keys[j])
             for rank, j in enumerate(ranks):
                 self._keys[j] = float(rank)
-            return self._keys_after_current(count)
+            return self._keys_after(slot, count)
         step = (nxt - here) / (count + 1)
         return [here + step * (j + 1) for j in range(count)]
 
@@ -1016,11 +1060,12 @@ class Player:
         else:
             self.next()
 
-    def report(self, client_id: str, position: float, playing: bool) -> None:
-        """The output device tells us where it really is (keeps remotes in sync)."""
+    def report(self, client_id: str, position: float, playing: bool, version: int | None = None) -> None:
+        """The output device tells us where it really is (keeps remotes in sync).
+        version: the newest state it knew. From before the last play, pause or song change, it says nothing new."""
         if client_id != self.output:
             return
-        if self.check_sleep():
+        if self.check_sleep() or version is not None and version < self._turned:
             return
         self.position, self.position_at = max(0.0, float(position)), time.time()
         self._save_resume(every=RESUME_SAVE_EVERY)
@@ -1103,6 +1148,9 @@ class Player:
 
     def _changed(self, extra: dict | None = None) -> None:
         self.version += 1
+        now = (self._play_gen, self.current.id if self.current else None, self.playing)
+        if now != self._was:
+            self._was, self._turned = now, self.version
         key = hash((tuple(t.id for t in self.queue), tuple(self._suggested.items())))  # quick even for thousands of songs
         queue_changed = key != self._queue_key
         if queue_changed:
