@@ -76,10 +76,12 @@ export async function drawCopies(r) {
 
 // ---------- a new PC, and the space things take ----------
 export const settingsHTML = (st) => `${st.editable ? `<section class="block" id="move-block"><h2>Move to a new PC</h2>
-    <p>One file with your library, playlists, plays, settings, designs, plugins and sign-ins, for every profile. Lock it with a password, open it in Pulsar on the new PC, and you're home. Your phone stays connected if the new PC has the same address. Song files aren't in it: downloads come back by themselves, and music you added yourself is in your folders.</p>
+    <p>One file with your library, playlists, plays, settings, designs, plugins and sign-ins, for every profile. Only a Claude key stays here: type it again on the new PC. Lock it with a password, open it in Pulsar on the new PC, and you're home. Your phone stays connected if the new PC has the same address. Songs aren't in it: downloads come back by themselves. For music in your own folders, copy those to the new PC and point Pulsar at them: it knows your files again wherever they are. After that, stop using Pulsar on the old PC, or your friends see two of you.</p>
     <div class="settings-row"><button class="pill" id="move-pack">Make the file</button><button class="ghost" id="move-open">Open a file from my old PC</button></div></section>` : ""}
   <section class="block" id="space-block"><h2>Space</h2><div id="space-body"><p>Adding it up…</p></div></section>`;
 
+// What cleaning does when it isn't simply all of it
+const CLEAN = { backups: ["Keep the newest 3", "The older backups are deleted. This can't be undone."], pictures: ["Delete unused covers", "Covers you picked once that no playlist or song shows anymore, also not in the trash. Concert photos stay. This can't be undone."] };
 export async function drawSpace(r, editable) {
   r ??= await api("/api/space").catch(() => null);
   const box = $("#space-body");
@@ -88,10 +90,10 @@ export async function drawSpace(r, editable) {
   box.innerHTML = `<p>Pulsar uses <b>${size(all)}</b> on this PC.</p>
     <div class="space-bar" aria-hidden="true">${r.parts.filter((p) => p.size > all / 100).map((p, i) => `<i style="flex:${p.size};opacity:${Math.max(.2, 1 - i * .17)}"></i>`).join("")}</div>
     <ul class="backup-list space-list">${r.parts.filter((p) => p.size).map((p) => `<li><div><b>${esc(p.name)}</b><small>${esc(p.what)}</small></div><span>${size(p.size)}</span>
-      ${p.key === "downloads" ? `<a class="ghost small" href="#/downloads">See them</a>` : p.clean && editable ? `<button class="ghost small" data-clean="${p.key}">Clean</button>` : "<i></i>"}</li>`).join("")}</ul>`;
+      ${p.key === "downloads" ? `<a class="ghost small" href="#/downloads">See them</a>` : p.clean && editable ? `<button class="ghost small" data-clean="${p.key}">${esc(CLEAN[p.key]?.[0] ?? "Clean")}</button>` : "<i></i>"}</li>`).join("")}</ul>`;
   $$("[data-clean]", box).forEach((b) => b.addEventListener("click", async () => {
     const p = r.parts.find((x) => x.key === b.dataset.clean);
-    if (["moved", "versions", "models"].includes(p.key) && !await confirmBox(`Clean ${p.name.toLowerCase()}?`, `${p.what} This can't be undone.`, "Clean")) return;
+    if (CLEAN[p.key] ? !await confirmBox(`${CLEAN[p.key][0]}?`, CLEAN[p.key][1], "Delete") : ["moved", "versions", "models"].includes(p.key) && !await confirmBox(`Clean ${p.name.toLowerCase()}?`, `${p.what} This can't be undone.`, "Clean")) return;
     b.disabled = true;
     const now = await attempt(() => api(`/api/space/${p.key}`, { method: "DELETE" }));
     if (!now) return void (b.disabled = false);
@@ -108,17 +110,19 @@ export function wireSettings(main) {
   const editable = !!$("#move-block", main);
   drawSpace(null, editable);
   $("#move-pack")?.addEventListener("click", async (e) => {
-    const pass = await password("Lock the file", "It holds your sign-ins and keys, so it's locked. You need this password on the new PC, and nobody can get it back for you.", true);
+    const pass = await password("Lock the file", "It holds your sign-ins, so it's locked. You need this password on the new PC, and nobody can get it back for you.", true);
     if (!pass) return;
+    const sp = await api("/api/space").catch(() => null), own = sp?.parts.find((p) => p.key === "dropped")?.size ?? 0;
+    const added = own > 0 && own <= sp.most_added && await confirmBox("Take the songs you added along?", `Songs you dropped into Pulsar and albums you bought take ${size(own)}. Cancel leaves them out and makes the file without them.`, "Take them");
     const b = e.target;
     b.disabled = true; b.textContent = "Packing…";
     await attempt(async () => {
-      const r = await fetch("/api/move/pack", { method: "POST", headers: { "Content-Type": "application/json", "X-Pulsar-Client": clientId, "X-Pulsar-Token": getToken() }, body: JSON.stringify({ password: pass, looks: looks() }) });
+      const r = await fetch("/api/move/pack", { method: "POST", headers: { "Content-Type": "application/json", "X-Pulsar-Client": clientId, "X-Pulsar-Token": getToken() }, body: JSON.stringify({ password: pass, looks: looks(), added }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "Pulsar couldn't make the file");
       const url = URL.createObjectURL(await r.blob());
       Object.assign(document.createElement("a"), { href: url, download: `My Pulsar ${new Date().toLocaleDateString("en-CA")}.pulsar` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      toast("Your file is ready. Take it to the new PC.");
+      toast(own > (sp?.most_added ?? 0) ? "Your file is ready. The songs you added are too big for it: copy the folder \u201cdropped\u201d in Pulsar's data folder yourself." : "Your file is ready. Take it to the new PC.");
     });
     b.disabled = false; b.textContent = "Make the file";
   });
@@ -126,7 +130,7 @@ export function wireSettings(main) {
     if (!await confirmBox("Bring in your old PC?", "The library and settings on this PC make room for the ones in the file. What's here now is kept in a folder, in case you want it back.", "Pick the file")) return;
     const r = await sendLocked("/api/move/unpack", "Open your file", "The password you picked on the old PC.");
     if (!r) return;
-    const what = `${r.liked.toLocaleString()} liked songs and ${r.playlists.toLocaleString()} playlists are ready.`;
+    const what = `${r.liked.toLocaleString()} liked songs and ${r.playlists.toLocaleString()} playlists are ready.${r.plugins_off ? " Your plugins come along turned off: turn on the ones you trust in Settings." : ""}`;
     if (!r.can_restart) return toast(`${what} Close Pulsar and open it again to finish.`);
     if (await confirmBox("Ready to move in", `${what} Pulsar restarts to finish.`, "Restart")) attempt(() => post("/api/restart"));
     else toast("It moves in the next time Pulsar starts");

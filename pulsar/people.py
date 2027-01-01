@@ -67,6 +67,8 @@ class People:
         me = self.all[pid] = Person(pid)
         db = me.db = self.owner_db if pid == OWNER else Database(folder / "pulsar.db", shared=self.owner_db.path)
 
+        db.on_moved = self._moved
+
         def new_releases(found):
             """Tell every open device (a message, and the dot on the bell)."""
             self._tell(me, lambda: {"type": "releases", "unseen": db.unseen_releases(), "found": [
@@ -192,6 +194,14 @@ class People:
         del self.all[pid]
         self.profiles.delete(pid)
         self.owner_offline_wake()
+
+    def _moved(self) -> None:
+        """Files of yours turned up in another place (relink.py), from the scan's own thread."""
+        for p in self.all.values():
+            p.db.forget_kept()
+        self.state.past.forget_kept()
+        if self._running:
+            self.state.loop.call_soon_threadsafe(self.state.player._broadcast, {"type": "synced"})
 
     def owner_offline_wake(self) -> None:
         self.all[OWNER].offline.wake()

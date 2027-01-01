@@ -8,11 +8,11 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from pulsar import safe
+from pulsar import keep, safe
 from pulsar.app import create_app
-from pulsar.config import Settings
+from pulsar.config import Settings, load_settings
 from pulsar.updater import Updater, UpdateError
-from tests.conftest import FakeSoundCloud
+from tests.conftest import FakeSoundCloud, yt_track
 from tests.test_updater import repos  # noqa: F401
 
 
@@ -120,7 +120,16 @@ def test_moving_to_a_new_pc(client, tmp_path):
     data = client.app.state.settings.data_dir
     (data / "covers").mkdir(exist_ok=True)
     (data / "covers" / "a.jpg").write_bytes(b"cover")
-    blob = client.post("/api/move/pack", json={"password": "secret1", "looks": {"pulsar.theme": "dawn"}}).content
+    for f in ("friends.json", "claude_key.json", "tidal_token.json", "platforms.json", "concerts.json"):
+        (data / f).write_text("{}")
+    (data / "plugins.json").write_text('{"on": ["one"]}')
+    (data / "dropped").mkdir()
+    (data / "dropped" / "bought.flac").write_bytes(b"song")
+    client.app.state.db.save_download(yt_track("picked").model_copy(update={"id": "yt:picked"}), "x", 1, True)
+    client.app.state.db.save_download(yt_track("list"), "y", 1, True, by_list=True)
+    assert b"bought" not in safe.unlock(client.post("/api/move/pack", json={"password": "secret1"}).content, "secret1")
+    client.app.state.settings.path.write_text('host = "127.0.0.1"\nmusic_dirs = [\n  "C:/Music",\n  "D:/More",\n]\naudio_quality = "best"\n')
+    blob = client.post("/api/move/pack", json={"password": "secret1", "looks": {"pulsar.theme": "dawn"}, "added": True}).content
     new = tmp_path / "new"
     new.mkdir()
     c = sqlite3.connect(new / "pulsar.db")
@@ -132,14 +141,19 @@ def test_moving_to_a_new_pc(client, tmp_path):
     with pytest.raises(safe.SafeError):
         safe.unpack(blob, "secret2", new)
     assert not safe.arrive(new, toml)
-    assert safe.unpack(blob, "secret1", new)["playlists"] >= 1
+    got = safe.unpack(blob, "secret1", new)
+    assert got["playlists"] >= 1 and got["plugins_off"] == 1
     assert safe.arrive(new, toml) and not (new / safe.ARRIVING).exists()
     c = sqlite3.connect(new / "pulsar.db")
     assert "Road trip" in [r[0] for r in c.execute("SELECT name FROM playlists")]
-    assert c.execute("SELECT COUNT(*) FROM local_tracks").fetchone()[0] == 0
+    assert c.execute("SELECT COUNT(*) FROM local_tracks").fetchone()[0] == 0 and c.execute("SELECT COUNT(*) FROM old_files").fetchone()[0] == 2
+    assert [r[0] for r in c.execute("SELECT id FROM offline_picks")] == ["yt:picked"]
     c.close()
+    here = load_settings(toml)
+    assert here.audio_quality == "best" and (new / "friends.json").exists() and (new / "tidal_token.json").exists() and not (new / "claude_key.json").exists() and (new / "dropped" / "bought.flac").exists()
+    assert json.loads((new / "plugins.json").read_text()) == {"on": []}  # a program waits until you turn it on here
     assert (new / "covers" / "a.jpg").read_bytes() == b"cover" and json.loads((new / "looks.json").read_text()) == {"pulsar.theme": "dawn"}
-    assert "port = 9999" in toml.read_text() and "data_dir" not in toml.read_text()
+    assert here.port == 9999 and here.data_dir == new and here.music_dirs == Settings().music_dirs
     assert len(list(new.glob("before-move-*/pulsar.db"))) == 1  # what was here is kept
     assert not safe.arrive(new, toml)
 
@@ -162,6 +176,36 @@ def test_space_adds_up_and_cleans(client):
     after = {p["key"]: p for p in client.delete("/api/space/scraps").json()["parts"]}
     assert after["scraps"]["size"] == 0
     assert client.delete("/api/space/library").status_code == 400 and client.delete("/api/space/x").status_code == 400
+
+
+def test_cleaning_backups_and_covers(client):
+    import os
+    import time
+    st, db = client.app.state, client.app.state.db
+    covers = st.settings.data_dir / "covers"
+    covers.mkdir(exist_ok=True)
+    name = lambda c: f"{c * 16}.png"  # noqa: E731
+    for c in "abcdef":
+        (covers / name(c)).write_bytes(b"x" * 100)
+        if c != "f":
+            os.utime(covers / name(c), (1e9, 1e9))
+    ids = {c: db.create_playlist(c, tracks=[yt_track(c)]) for c in "abc"}
+    for c, pid in ids.items():
+        keep.set_cover(db, pid, f"/api/playlist-cover/{name(c)}")
+    db.delete_playlist(ids["b"])
+    st.capsules.seal(ids["c"], time.time() + 9e6)
+    other = st.people.create(name="Mia")
+    st.people.all[other["id"]].db.like(yt_track("z").model_copy(update={"cover": f"/api/playlist-cover/{name('d')}"}))
+    parts = {p["key"]: p for p in client.get("/api/space").json()["parts"]}
+    assert parts["pictures"]["clean"] and not parts["backups"]["clean"]
+    after = {p["key"]: p for p in client.delete("/api/space/pictures").json()["parts"]}
+    assert sorted(p.name[0] for p in covers.iterdir()) == ["a", "b", "c", "d", "f"] and not after["pictures"]["clean"]
+    for d in range(1, 6):
+        (st.backups.folder).mkdir(exist_ok=True)
+        (st.backups.folder / f"2026-01-0{d}.zip").write_bytes(b"x")
+        os.utime(st.backups.folder / f"2026-01-0{d}.zip", (1e9 + d, 1e9 + d))
+    client.delete("/api/space/backups")
+    assert [b["day"] for b in st.backups.all()] == ["2026-01-05", "2026-01-04", "2026-01-03"]
 
 
 def test_going_back_with_git(repos, tmp_path, monkeypatch):  # noqa: F811
@@ -212,3 +256,40 @@ def test_going_back_and_test_builds_in_the_installed_app(tmp_path, monkeypatch):
     old.write_bytes(b"changed")
     with pytest.raises(UpdateError, match="damaged"):
         up.go_back()
+
+
+def setups(folder, *names):
+    import os
+    for i, n in enumerate(names):
+        p = folder / f"Pulsar-Setup-{n}.exe"
+        p.write_bytes(n.encode())
+        p.with_suffix(".sha256").write_text(hashlib.sha256(n.encode()).hexdigest())
+        os.utime(p, (1e9 + i, 1e9 + i))
+
+
+def test_going_back_never_leads_to_a_version_you_left(tmp_path, monkeypatch):
+    from pulsar import updater
+    monkeypatch.setattr(updater, "FROZEN", True)
+    monkeypatch.setattr(updater, "BUILD_FILE", tmp_path / "none.json")
+    folder = tmp_path / "versions"
+    folder.mkdir()
+    monkeypatch.setattr(updater, "__version__", "0.20.0")
+    setups(folder, "0.20.0", "0.19.0", "0.21.0")  # its own file is the oldest
+    up = Updater(tmp_path, keep=folder)
+    up._tidy_versions()
+    assert sorted(p.stem[13:] for p in folder.glob("*.exe")) == ["0.20.0", "0.21.0"]
+    up._release = {"version": "0.21.0", "digest": "sha256:x", "url": "x"}
+    monkeypatch.setattr(up, "_check_release", lambda: None)
+    monkeypatch.setattr(up, "_download_release", lambda: folder / "Pulsar-Setup-0.21.0.exe")
+    up._apply_release()
+
+    monkeypatch.setattr(updater, "__version__", "0.21.0")
+    up = Updater(tmp_path, keep=folder)
+    assert up.status.back == "0.20.0"
+    up.go_back()
+    # a later one still doesn't offer the one you left, and frees space without forgetting that
+    monkeypatch.setattr(updater, "__version__", "0.22.0")
+    up = Updater(tmp_path, keep=folder)
+    assert up.status.back == "0.20.0"
+    up.forget_setups()
+    assert not list(folder.glob("*.exe")) and up._notes()["rejected"] == ["0.21.0"] and up.status.back is None

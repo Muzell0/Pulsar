@@ -67,7 +67,14 @@ def _keep_for_sync(then: sqlite3.Connection, now: sqlite3.Connection) -> None:
 
 
 def _this_pc(then: sqlite3.Connection, now: sqlite3.Connection) -> None:
-    """Which songs are on this PC is about now, not about then."""
+    """Which songs are on this PC is about now, not about then. Files of yours that aren't where the backup
+    knows them are looked for the next time your music folders are read (relink.py)."""
+    if _table(now, "local_tracks"):
+        then.execute("INSERT OR REPLACE INTO old_files SELECT id, path, title, artists, album, duration FROM local_tracks")
+        then.execute("DELETE FROM local_tracks")
+        cols = ", ".join(sorted({r[1] for r in then.execute("PRAGMA table_info(local_tracks)")} & {r[1] for r in now.execute("PRAGMA table_info(local_tracks)")}))
+        then.executemany(f"INSERT INTO local_tracks ({cols}) VALUES ({', '.join('?' * (cols.count(',') + 1))})", now.execute(f"SELECT {cols} FROM local_tracks").fetchall())
+        then.execute("DELETE FROM old_files WHERE id IN (SELECT id FROM local_tracks)")
     if _table(then, "downloads") and _table(now, "downloads"):
         cols = sorted({r[1] for r in then.execute("PRAGMA table_info(downloads)")} & {r[1] for r in now.execute("PRAGMA table_info(downloads)")})
         rows = now.execute(f"SELECT {', '.join(cols)} FROM downloads").fetchall()

@@ -182,16 +182,27 @@ export async function apps(main, _, alive) {
     if (v === "" || !Number.isFinite(cost)) return toast("Type a number, like 11.99");
     if (await attempt(() => api("/api/past/apps/cost", { method: "PUT", body: { app, cost } }))) kit.ctx.go();
   };
+  const keepOnly = async (o) => {
+    const name = await ask({ title: "New playlist", value: `Only in ${o.name}`, ok: "Create" });
+    const r = name && await attempt(() => post("/api/past/apps/save", { app: o.app, name }));
+    if (!r) return;
+    await store.refreshLibrary();
+    toast(`Created ${name} with ${plural(r.count, "song")}`, { action: "Open it", run: () => (location.hash = `#/playlist/${r.id}`) });
+  };
   main.onclick = (e) => {
     const c = e.target.closest("[data-cost]"), keep = e.target.closest("[data-keep]"), show = e.target.closest("[data-show]");
     if (c) setCost(c.dataset.cost, c.dataset.name, c.dataset.now);
-    if (keep) { const o = d.only[keep.dataset.keep]; store.absorb(o.tracks); store.createPlaylist(o.tracks); }
+    if (keep) keepOnly(d.only[keep.dataset.keep]);
     if (show) {
       const box = $(".only-list", show.closest(".only-app"));
       box.hidden = !box.hidden;
       show.setAttribute("aria-expanded", String(!box.hidden));
       show.textContent = box.hidden ? "Show them" : "Hide them";
-      if (!box.childElementCount) new kit.TrackList(box, store.absorb(d.only[show.dataset.show].tracks));
+      if (!box.childElementCount) {
+        const o = d.only[show.dataset.show];
+        new kit.TrackList(box, store.absorb(o.tracks));
+        if (o.count > o.tracks.length) box.insertAdjacentHTML("beforeend", `<p class="setting-sub">These are the first ${n(o.tracks.length)}. Save as a playlist takes all ${n(o.count)}.</p>`);
+      }
     }
   };
   $("[data-add]", main)?.addEventListener("change", (e) => e.target.value && setCost(e.target.value, d.names[e.target.value]));

@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from .db import song_key
 from .importers import Wanted, _clean, match, when
 from .models import Track
-from .platforms import NAMES
+from .platforms import NAMES, platform_of
 
 log = logging.getLogger("pulsar.past")
 
@@ -29,6 +29,7 @@ APPS = {**NAMES, "lastfm": "Last.fm"}
 COUNTS = 30           # seconds: shorter than this was a skip, not a play
 SAME = 600            # the same song this close together in two apps is one play told twice
 MILESTONES = (50, 100, 250, 500, 1000, 2500, 5000)
+LATE = 14 * 86400     # seconds: how long a phone that was offline can take to tell Last.fm
 LASTFM = "https://ws.audioscrobbler.com/2.0/"
 
 
@@ -195,6 +196,8 @@ class Past:
 
     def forget(self, app: str) -> int:
         with self.db().conn() as c:
+            if app == "lastfm":
+                c.execute("DELETE FROM keep_kv WHERE key = 'lastfm_upto'")  # the next time reads all of it again
             return c.execute("DELETE FROM old_plays WHERE app = ?", (app,)).rowcount
 
     def sources(self) -> list[dict]:
@@ -222,11 +225,14 @@ class Past:
 
     async def _read_lastfm(self, http, user: str, key: str, job: dict) -> None:
         try:
-            newest = next((s["last"] for s in self.sources() if s["app"] == "lastfm"), 0) if self.get("lastfm_done") == user else 0
-            page = 1
+            # Pages come newest first, so what's saved says nothing about what's missing below it. Only a
+            # run that got to the last page moves the mark the next one starts from.
+            upto = self.get("lastfm_upto") or {}
+            upto = upto["at"] if upto.get("user") == user else 0
+            newest, page = upto, 1
             while True:
                 r = await http().get(LASTFM, params={"method": "user.getrecenttracks", "user": user, "api_key": key, "format": "json",
-                                                     "limit": 200, "page": page, **({"from": newest + 1} if newest else {})})
+                                                     "limit": 200, "page": page, **({"from": upto - LATE} if upto else {})})
                 d = r.json()
                 if "error" in d:
                     raise PastError({6: "Last.fm doesn't know that username", 10: "Last.fm says that key isn't right",
@@ -237,12 +243,13 @@ class Past:
                 rows = [x for t in tracks if (t.get("date") or {}).get("uts") and
                         (x := _row("lastfm", float(t["date"]["uts"]), t["name"], t["artist"].get("#text") or t["artist"].get("name"), t["album"].get("#text")))]
                 job["added"] += await asyncio.to_thread(self.add, rows)
+                newest = max([newest, *(r[1] for r in rows)])
                 job["page"], job["pages"] = page, int(d["recenttracks"]["@attr"]["totalPages"])
                 if page >= job["pages"]:
                     break
                 page += 1
                 await asyncio.sleep(0.25)
-            self.put("lastfm_done", user)
+            self.put("lastfm_upto", {"user": user, "at": newest})
             job["status"] = "done"
         except PastError as e:
             job.update(status="failed", error=str(e))
@@ -406,6 +413,15 @@ def by_app(plays: list[Play], costs: dict[str, float], now: float | None = None)
         r["cost"], r["hours"] = cost, round(r["hours"], 1)
         r["per_hour"] = round(cost * 12 / r["hours"], 2) if cost and r["hours"] else None
     return sorted(rows.values(), key=lambda r: -r["year"])
+
+
+def in_apps(db) -> dict[str, list[Track]]:
+    """{app: every song in the playlists that came from it}"""
+    by: dict[str, list[Track]] = defaultdict(list)
+    with db.conn() as c:
+        for r in c.execute("SELECT p.origin, i.track FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id"):
+            by[platform_of(r["origin"])].append(Track.model_validate_json(r["track"]))
+    return by
 
 
 def only_on(playlists: list[tuple[str, list[Track]]]) -> dict[str, dict[str, Track]]:

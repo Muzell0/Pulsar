@@ -82,3 +82,17 @@ def test_manifest_opens_home_screen_app_unlocked(client, settings):
     settings.token = "tok-123"
     assert client.get("/manifest.webmanifest?token=wrong").json()["start_url"] == "./#/home"
     assert client.get("/manifest.webmanifest?token=tok-123").json()["start_url"] == "./?token=tok-123#/home"
+
+
+def test_a_broken_settings_file_never_stops_pulsar(tmp_path):
+    f = tmp_path / "pulsar.toml"
+    text = 'host = "0.0.0.0"\ntoken = "abc"\nport = 9000\nmusic_dirs = ["C:\\Music", "D:\\New"]\naudio_quality = best\ndata_dir = "here"\n  "left/over",\n]\n'
+    f.write_text(text)
+    s = load_settings(f)
+    assert (s.host, s.token, s.port, s.audio_quality) == ("0.0.0.0", "abc", 9000, "compat")
+    assert [d.name for d in s.music_dirs] == ["Music", "New"]
+    assert s.data_dir == tmp_path / "here" and (tmp_path / "pulsar.toml.broken").read_text() == text
+    f.write_text('host = "0.0.0.0"\ntoken = oops\n')
+    assert load_settings(f).host == "127.0.0.1"  # without its secret it isn't open to everyone
+    f.write_bytes(b"\xef\xbb\xbf" + b'port = 9001\nwhisper_model = "huge"\n')  # saved by Notepad
+    assert load_settings(f).port == 9001 and load_settings(f).whisper_model == "small"

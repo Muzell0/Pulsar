@@ -19,6 +19,7 @@ from mutagen.mp4 import MP4
 from ..books import _natural
 from ..db import Database
 from ..models import Track
+from ..relink import relink
 
 log = logging.getLogger("pulsar.local")
 
@@ -77,7 +78,8 @@ def scan(db: Database, music_dirs: list[Path]) -> dict:
     keep = set(opened(db))
     gone = [p for p in known if p not in seen and not (p in keep and Path(p).is_file())]
     db.delete_local_paths(gone)
-    report = {"total": db.local_count(), "removed": len(gone), "unreadable": failed}
+    moved = relink(db)
+    report = {"total": db.local_count(), "removed": len(gone), "unreadable": failed, "moved": moved}
     log.info("Library scan done: %s", report)
     return report
 

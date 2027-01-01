@@ -149,7 +149,50 @@ def test_lastfm_pages(client):
         assert p.job["status"] == "done" and p.job["added"] == 2
         p.lastfm(lambda: http, "me", "k")
         await p._task
-        assert http.asked[-1]["from"] == 1683230400 + 2001  # only what's new
+        assert http.asked[-1]["from"] == 1683230400 + 2000 - past.LATE  # what's new, and what a phone told it late
 
     asyncio.run(go())
     assert client.post("/api/past/lastfm", json={"user": "me", "key": "short"}).status_code == 400
+
+
+def test_lastfm_that_stops_halfway_gets_the_rest_next_time(client, monkeypatch):
+    import asyncio
+    DAY = 86400
+    plays = [1683230400 - n * 10 * DAY for n in range(6)]  # newest first, one a page
+
+    class Http:
+        broken = True
+
+        async def get(self, url, params):
+            have = [p for p in plays if p >= params.get("from", 0)]
+            page = params["page"]
+            if self.broken and page == 3:
+                raise OSError("gone")
+            song = {"name": f"Song {have[page - 1]}", "artist": {"#text": "Mara"}, "album": {"#text": ""}, "date": {"uts": str(have[page - 1])}}
+            return type("R", (), {"json": lambda s: {"recenttracks": {"track": [song], "@attr": {"totalPages": str(len(have))}}}})()
+    p, http = client.app.state.past, Http()
+
+    async def go():
+        async def run():
+            p.lastfm(lambda: http, "me", "k")
+            await p._task
+            return p.job
+        http.broken = False
+        del plays[:5]
+        await run()  # the first time, all of it
+        plays[:0] = [1683230400 - n * 10 * DAY for n in range(5)]
+        http.broken = True
+        assert (await run())["status"] == "failed"
+        http.broken = False
+        assert (await run())["added"] == 3
+    asyncio.run(go())
+    assert p.sources()[0]["plays"] == 6
+
+
+def test_keeping_what_only_one_app_has_takes_every_song(client):
+    db = client.app.state.db
+    pid = db.create_playlist("Theirs", origin="spotify-sync", tracks=[yt_track(f"{i:04}", f"Song {i}") for i in range(620)])
+    assert pid and client.get("/api/past/apps").json()["only"][0]["count"] == 620
+    r = client.post("/api/past/apps/save", json={"app": "spotify", "name": "Kept"}).json()
+    assert r["count"] == 620 and db.playlist(r["id"])["count"] == 620
+    assert client.post("/api/past/apps/save", json={"app": "spotify", "name": "Again"}).status_code == 404

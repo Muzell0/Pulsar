@@ -32,6 +32,16 @@ CREATE TABLE IF NOT EXISTS local_tracks (
 );
 CREATE INDEX IF NOT EXISTS idx_local_title ON local_tracks(title COLLATE NOCASE);
 
+-- Your own files that aren't where they were (relink.py)
+CREATE TABLE IF NOT EXISTS old_files (
+    id       TEXT PRIMARY KEY,
+    path     TEXT NOT NULL,
+    title    TEXT NOT NULL,
+    artists  TEXT NOT NULL,
+    album    TEXT,
+    duration REAL
+);
+
 CREATE TABLE IF NOT EXISTS likes (
     id       TEXT PRIMARY KEY,
     track    TEXT NOT NULL,       -- JSON Track
@@ -268,7 +278,7 @@ CREATE TABLE IF NOT EXISTS history (
 
 
 # These belong to the PC, not to a person: every profile uses the first profile's (profiles.py).
-SHARED = ("local_tracks", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations", *books.SHARED)
+SHARED = ("local_tracks", "old_files", "downloads", "spotify_matches", "lyrics", "loudness", "waveforms", "sounds", "translations", *books.SHARED)
 
 
 class Database:
@@ -277,6 +287,7 @@ class Database:
         self.path = path
         self.shared: Path | None = None
         self._liked_cache: tuple[set[str], set[str]] | None = None
+        self.on_moved = self.forget_kept  # your own files were found somewhere else, and have new ids
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.conn() as c:
             c.executescript(SCHEMA)
@@ -286,6 +297,10 @@ class Database:
                 for table in SHARED:
                     c.execute(f"DROP TABLE IF EXISTS {table}")
         self.shared = shared
+
+    def forget_kept(self) -> None:
+        """The library changed from outside: nothing read before counts."""
+        self._liked_cache = None
 
     def refresh(self) -> None:
         """The whole file was just replaced (a restored backup): bring it up to date and forget what was known."""
@@ -434,6 +449,7 @@ class Database:
         if not paths:
             return
         with self.conn() as c:
+            c.executemany("INSERT OR REPLACE INTO old_files SELECT id, path, title, artists, album, duration FROM local_tracks WHERE path = ?", [(p,) for p in paths])
             c.executemany("DELETE FROM local_tracks WHERE path = ?", [(p,) for p in paths])
 
     def local_path(self, track_id: str) -> str | None:

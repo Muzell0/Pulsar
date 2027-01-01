@@ -228,6 +228,9 @@ class Updater:
     def _name(rel: dict) -> str:
         return f"{rel['version']}-{rel['built']}" if rel.get("built") else str(rel["version"])
 
+    def _mine(self) -> str:
+        return self._name({"version": __version__, "built": self.build.get("built")})
+
     def _notes(self) -> dict:
         return _read_json(self.keep / "notes.json") if self.keep else {}
 
@@ -237,15 +240,18 @@ class Updater:
             (self.keep / "notes.json").write_text(json.dumps({**self._notes(), **changes}), encoding="utf-8")
 
     def _setups(self) -> list[Path]:
-        """Kept setups older than this version, newest first."""
+        """Kept setups older than this version: the one that ran before it first, then the newest. None you went back from."""
         if not self.keep or not self.keep.is_dir():
             return []
+        notes = self._notes()
+        before, no = notes.get("ran_before"), notes.get("rejected") or []
         mine, out = (_parts(__version__), int(self.build.get("built") or 0)), []
         for p in self.keep.glob("Pulsar-Setup-*.exe"):
-            v, _, built = p.stem.removeprefix("Pulsar-Setup-").partition("-")
-            if (at := (_parts(v), int(built or 0))) < mine and p.with_suffix(".sha256").is_file():
-                out.append((at, p))
-        return [p for _, p in sorted(out, reverse=True)]
+            name = p.stem.removeprefix("Pulsar-Setup-")
+            v, _, built = name.partition("-")
+            if (at := (_parts(v), int(built or 0))) < mine and name not in no and p.with_suffix(".sha256").is_file():
+                out.append((name == before, at, p))
+        return [p for *_, p in sorted(out, reverse=True)]
 
     def _back_to(self) -> str | None:
         if self.status.mode == "git":
@@ -263,10 +269,20 @@ class Updater:
         except (UpdateError, OSError) as e:
             log.info("Couldn't keep this version's setup: %s", e)
 
+    def forget_setups(self) -> None:
+        """Frees the space older versions take. Which ones you went back from is still known."""
+        for p in self.keep.glob("Pulsar-Setup-*") if self.keep else []:
+            if p != self.pending_installer:
+                p.unlink(missing_ok=True)
+        self.status.back = self._back_to()
+
     def _tidy_versions(self) -> None:
         if not self.keep:
             return
-        for p in sorted(self.keep.glob("Pulsar-Setup-*.exe"), key=lambda p: p.stat().st_mtime, reverse=True)[KEEP_VERSIONS:]:
+        no = self._notes().get("rejected") or []
+        # The one that's running always stays, however old its file is: after an update it's the way back.
+        worth = lambda p: (p.stem.removeprefix("Pulsar-Setup-") == self._mine(), p.stem.removeprefix("Pulsar-Setup-") not in no, p.stat().st_mtime)  # noqa: E731
+        for p in sorted(self.keep.glob("Pulsar-Setup-*.exe"), key=worth, reverse=True)[KEEP_VERSIONS:]:
             p.unlink(missing_ok=True)
             p.with_suffix(".sha256").unlink(missing_ok=True)
         self.status.back = self._back_to()
@@ -297,7 +313,7 @@ class Updater:
             setup = setups[0]
             if hashlib.sha256(setup.read_bytes()).hexdigest() != setup.with_suffix(".sha256").read_text().strip():
                 raise UpdateError("The older version's setup got damaged, so Pulsar won't run it.")
-            self._note(held=f"{__version__}-{self.build['built']}" if self.build.get("built") else __version__)
+            self._note(held=self._mine(), rejected=[*(r for r in self._notes().get("rejected") or [] if r != self._mine()), self._mine()][-20:])
             self.pending_installer = setup
         return {"version": self.status.back, "will_restart": bool(self.restart)}
 
@@ -419,6 +435,8 @@ class Updater:
         self._check_release()  # always: a newer build may have replaced the one that was found hours ago
         if not self._release:
             return {"updated": False, "files": 0, "installed_packages": False, "commit": self.status.commit, "will_restart": False}
+        # You're choosing this one, also when you went back from it before.
+        self._note(ran_before=self._mine(), rejected=[r for r in self._notes().get("rejected") or [] if r != self._name(self._release)])
         try:
             self.pending_installer = self._download_release()
         except WrongFingerprint:  # a new build went up in the middle of this: look again, once

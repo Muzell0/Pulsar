@@ -26,7 +26,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from . import __version__, pc
+from . import __version__, keep, pc
+from .config import Settings, load_settings, save_settings, settings_text
 from .sync import instance_id
 from .updater import newer
 
@@ -37,11 +38,14 @@ KEEP_COPIES = 14
 COPY = re.compile(r"^Pulsar backup \d{4}-\d\d-\d\d(?: .{1,24} ([0-9a-f]{4}))?\.pulsar$")  # without a PC's name: from before 0.21
 MOST_COVERS = 100_000_000  # bytes of covers you picked that go along with a copy
 ARRIVING = "arriving"
-# What moves to a new PC besides the libraries. Caches, downloads and this PC's own things stay.
-FILES = ("themes.json", "claude.json", "mixes.json", "plugins.json", "profiles.json", "push.json", "alarm.json", "player.json", "pc.json", "spotify_token.json", "sync.json", "youtube-cookies.txt")
+# What moves to a new PC besides the libraries. Caches, downloads and this PC's own things stay, and so does
+# your Claude key: where you type it, Pulsar says it never leaves this PC.
+FILES = ("themes.json", "themes-gone.json", "claude.json", "mixes.json", "plugins.json", "profiles.json", "push.json", "alarm.json", "player.json", "pc.json",
+         "friends.json", "platforms.json", "concerts.json", "spotify_token.json", "tidal_token.json", "sync.json", "youtube-cookies.txt", "queue.json", "queue_at.json")
 FOLDERS = ("covers", "gigs", "plugins")
 NOT_HERE = ("music_dirs", "data_dir", "port")  # settings that are about the old PC
 MAX_MOVE = 4_000_000_000
+MOST_ADDED = 1_500_000_000  # bytes of songs you added that fit in the file: it's locked in one piece
 
 
 class SafeError(ValueError):
@@ -162,8 +166,11 @@ class Copies:
 
 
 # ---- moving to a new PC ----
-def pack(data_dir: Path, databases: dict, config: Path | None, looks: dict, password: str) -> bytes:
-    """Everything that makes this Pulsar yours, as one locked file. Songs aren't in it: which ones you had is."""
+def pack(data_dir: Path, databases: dict, config: Path | None, looks: dict, password: str, added: bool = False) -> bytes:
+    """Everything that makes this Pulsar yours, as one locked file. Songs aren't in it: which ones you had is.
+    added: songs you dropped into Pulsar and albums you bought go along."""
+    if added and size_of(Path(data_dir) / "dropped") > MOST_ADDED:
+        raise SafeError("The songs you added are too big for one file. Leave them out, and copy their folder yourself.")
     data_dir, salt = Path(data_dir), secrets.token_bytes(16)
     key = key_of(password, salt)
     with tempfile.TemporaryDirectory() as work:
@@ -175,9 +182,13 @@ def pack(data_dir: Path, databases: dict, config: Path | None, looks: dict, pass
                 src, dst = sqlite3.connect(db.path), sqlite3.connect(copy)
                 try:
                     src.backup(dst)
-                    for table in ("downloads", "local_tracks"):  # files that are on the old PC
-                        if dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                            dst.execute(f"DELETE FROM {table}")
+                    if dst.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='downloads'").fetchone():
+                        # Files that are on the old PC. Songs you picked to download come again, and your own
+                        # files are found again wherever they are on the new one (relink.py).
+                        dst.execute("INSERT OR IGNORE INTO offline_picks (id, track, added_at) SELECT id, track, used_at FROM downloads WHERE pinned = 1 AND by_list = 0 AND (id LIKE 'yt:%' OR id LIKE 'sc:%')")
+                        dst.execute("INSERT OR REPLACE INTO old_files SELECT id, path, title, artists, album, duration FROM local_tracks")
+                        dst.execute("DELETE FROM downloads")
+                        dst.execute("DELETE FROM local_tracks")
                     dst.commit()
                 finally:
                     src.close()
@@ -187,12 +198,12 @@ def pack(data_dir: Path, databases: dict, config: Path | None, looks: dict, pass
                 for f in base.glob("*"):
                     if f.is_file() and f.name in FILES:
                         z.write(f, "data/" + f.relative_to(data_dir).as_posix())
-            for name in FOLDERS:
+            for name in (*FOLDERS, *(("dropped",) if added else ())):
                 for f in (data_dir / name).rglob("*") if (data_dir / name).is_dir() else []:
-                    if f.is_file() and f.stat().st_size < 50_000_000:
+                    if f.is_file() and (name == "dropped" or f.stat().st_size < 50_000_000):
                         z.write(f, "data/" + f.relative_to(data_dir).as_posix())
             if config and config.is_file():
-                z.writestr("pulsar.toml", "\n".join(ln for ln in config.read_text(encoding="utf-8").splitlines() if ln.split("=")[0].strip() not in NOT_HERE))
+                z.writestr("pulsar.toml", settings_text(load_settings(config), NOT_HERE))
         return lock(out.read_bytes(), key, salt)
 
 
@@ -212,6 +223,7 @@ def unpack(blob: bytes, password: str, data_dir: Path) -> dict:
             if newer(str(about.get("version") or "0"), __version__):
                 raise SafeError(f"That file is from Pulsar {about['version']}, and this PC has {__version__}. Update Pulsar here first.")
             z.extractall(to)
+        off = _plugins_off(to / "data" / "plugins.json")
     except (zipfile.BadZipFile, KeyError, json.JSONDecodeError):
         shutil.rmtree(to, ignore_errors=True)
         raise SafeError("That file is damaged")
@@ -230,7 +242,18 @@ def unpack(blob: bytes, password: str, data_dir: Path) -> dict:
         shutil.rmtree(to, ignore_errors=True)
         raise SafeError("The library in that file is damaged")
     (to / "ready").write_text("1")
-    return {"version": about.get("version"), "at": about.get("at"), "liked": n[0], "playlists": n[1]}
+    return {"version": about.get("version"), "at": about.get("at"), "liked": n[0], "playlists": n[1], "plugins_off": off}
+
+
+def _plugins_off(file: Path) -> int:
+    """A plugin is a program: one that comes in with a file waits until you turn it on here yourself."""
+    try:
+        on = json.loads(file.read_text(encoding="utf-8"))["on"]
+    except (OSError, ValueError, KeyError, TypeError):
+        on = []
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"on": []}), encoding="utf-8")
+    return len(on) if isinstance(on, list) else 0
 
 
 def arrive(data_dir: Path, config: Path | None) -> bool:
@@ -251,13 +274,13 @@ def arrive(data_dir: Path, config: Path | None) -> bool:
             to.parent.mkdir(parents=True, exist_ok=True)
             f.replace(to)
         if config and (here / "pulsar.toml").is_file():
-            mine = config.read_text(encoding="utf-8").splitlines() if config.is_file() else []
-            keep = [ln for ln in mine if ln.split("=")[0].strip() in NOT_HERE]
-            if mine:
+            new = load_settings(here / "pulsar.toml")
+            if config.is_file():
                 was.mkdir(parents=True, exist_ok=True)
-                (was / "pulsar.toml").write_text("\n".join(mine), encoding="utf-8")
-            config.parent.mkdir(parents=True, exist_ok=True)
-            config.write_text((here / "pulsar.toml").read_text(encoding="utf-8") + "\n" + "\n".join(keep) + "\n", encoding="utf-8")
+                shutil.copy(config, was / "pulsar.toml")
+            mine = load_settings(config) if config.is_file() else Settings()
+            new.music_dirs, new.port, new.data_dir, new.path = mine.music_dirs, mine.port, data_dir, config
+            save_settings(new)
         (data_dir / "looks.json").write_text(json.dumps(json.loads((here / "about.json").read_text(encoding="utf-8")).get("looks") or {}), encoding="utf-8")
         shutil.rmtree(here, ignore_errors=True)
         log.info("Moved in from the other PC. What was here before is in %s", was)
@@ -288,9 +311,9 @@ SPACE = {
     "library": ("Your library", "Likes, playlists, plays, lyrics, waveforms and everything Pulsar knows about your songs.", ("pulsar.db", "profiles"), False),
     "dropped": ("Files you added", "Songs you dropped into Pulsar and albums you bought.", ("dropped",), False),
     "models": ("The lyrics maker", "Writes lyrics by listening. It downloads again if you use it.", ("models",), True),
-    "pictures": ("Pictures", "Covers you picked and your concert photos.", ("covers", "gigs"), False),
-    "backups": ("Backups", "Two weeks of nights, then one a month.", ("backups",), False),
-    "versions": ("Older versions of Pulsar", "So you can go back when an update breaks something.", ("versions",), True),
+    "pictures": ("Pictures", "Covers you picked and your concert photos.", ("covers", "gigs"), True),
+    "backups": ("Backups", "Two weeks of nights, then one a month.", ("backups",), True),
+    "versions": ("Older versions of Pulsar", "So you can go back when an update breaks something.", ("versions/Pulsar-Setup-*",), True),
     "moved": ("From before you moved", "What was on this PC before the other one's library came in.", ("before-move-*",), True),
     "helpers": ("YouTube helpers", "What gets songs from YouTube.", ("helpers",), False),
     "window": ("The app's window", "What a browser keeps: pictures it has shown, and your look.", ("webview",), False),
@@ -299,12 +322,39 @@ SPACE = {
 }
 
 
-def space(data_dir: Path, db) -> list[dict]:
+KEEP_BACKUPS = 3
+
+
+def unused_covers(data_dir: Path, databases) -> list[Path]:
+    """Covers you picked once that nothing shows anymore: no song or playlist of any profile, nothing in the
+    trash or a time capsule. One from today may still be on its way into a playlist."""
+    have = [p for p in (data_dir / "covers").glob("*.*") if keep.COVER_NAME.fullmatch(p.name) and p.stat().st_mtime < time.time() - 86400]
+    if not have:
+        return []
+    texts = [f.read_text(encoding="utf-8", errors="replace") for f in (*data_dir.glob("*.json"), *data_dir.glob("profiles/*/*.json"))]
+    for db in databases:
+        with db.conn() as c:
+            for (table,) in c.execute("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+                for col in [r[1] for r in c.execute(f"PRAGMA main.table_info({table})") if r[2] == "TEXT"]:
+                    texts += [r[0] for r in c.execute(f'SELECT "{col}" FROM main.{table} WHERE "{col}" LIKE \'%/playlist-cover/%\'')]
+            texts += [json.dumps(keep.unpack(r[0])) for q in ("SELECT data FROM trash", "SELECT items FROM playlist_days") for r in c.execute(q)]
+            r = c.execute("SELECT value FROM keep_kv WHERE key = 'capsules'").fetchone()
+            texts += [json.dumps(keep.unpack(base64.b64decode(k["whole"]))) for k in (json.loads(r[0]) if r else {}).values() if k.get("whole")]
+    used = {m[1] for t in texts for m in re.finditer(r"/playlist-cover/([0-9a-f]{16}\.\w+)", t)}
+    return [p for p in have if p.name not in used]
+
+
+def space(data_dir: Path, db, databases=(), backups=()) -> list[dict]:
     data_dir, out = Path(data_dir), []
     temp, _ = db.evictable()
     for key, (name, what, parts, clean) in SPACE.items():
         n = temp if key == "played" else max(0, db.downloads_size()) if key == "downloads" else sum(size_of(p) for part in parts for p in data_dir.glob(part))
-        out.append({"key": key, "name": name, "what": what, "size": n, "clean": clean and n > 0})
+        ok = clean and n > 0
+        if key == "pictures":
+            ok = bool(unused_covers(data_dir, databases))
+        elif key == "backups":
+            ok = len(backups) > KEEP_BACKUPS
+        out.append({"key": key, "name": name, "what": what, "size": n, "clean": ok})
     return sorted(out, key=lambda r: -r["size"])
 
 
@@ -316,6 +366,16 @@ def clean(data_dir: Path, key: str, state) -> None:
         for tid, *_ in state.db.evictable()[1]:
             if tid not in now:
                 state.downloads.remove(tid)
+        return
+    if key == "versions":
+        return state.updater.forget_setups()
+    if key == "backups":
+        for b in state.backups.all()[KEEP_BACKUPS:]:
+            (state.backups.folder / b["name"]).unlink(missing_ok=True)
+        return
+    if key == "pictures":
+        for p in unused_covers(Path(data_dir), [p.db for p in state.people.all.values()]):
+            p.unlink(missing_ok=True)
         return
     if key == "traces":
         return state.trace.clear()  # the log itself is in use; it keeps itself small

@@ -203,16 +203,26 @@ class CostIn(BaseModel):
 @router.get("/apps")
 def apps(request: Request):
     st = _st(request)
-    lists: list[tuple[str, list[Track]]] = []
-    with st.db.conn() as c:
-        by: dict[str, list] = {}
-        for r in c.execute("SELECT p.origin, i.track FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id"):
-            by.setdefault(platform_of(r["origin"]), []).append(Track.model_validate(json.loads(r["track"])))
-    lists = list(by.items())
-    only = past.only_on(lists)
+    by = past.in_apps(st.db)
+    only = past.only_on(list(by.items()))
     return {"apps": past.by_app(st.past.plays(), st.past.get("costs", {})), "names": {**NAMES},
             "only": [{"app": a, "name": NAMES[a], "count": len(s), "total": len(by[a]), "tracks": _decorate(request, list(s.values())[:500])}
                      for a, s in sorted(only.items(), key=lambda x: -len(x[1]))]}
+
+
+class KeepIn(BaseModel):
+    app: str = Field(max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+
+
+@router.post("/apps/save")
+def save_only(body: KeepIn, request: Request):
+    """Every song that's only in this app, as a Pulsar playlist. The page shows the first 500."""
+    st = _st(request)
+    songs = past.only_on(list(past.in_apps(st.db).items())).get(body.app)
+    if not songs:
+        raise HTTPException(404, "Those songs are in another app too now")
+    return {"id": st.db.create_playlist(body.name, "", tracks=list(songs.values())), "count": len(songs)}
 
 
 @router.put("/apps/cost")

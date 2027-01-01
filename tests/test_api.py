@@ -20,7 +20,7 @@ def test_library_scan_reads_tags(client):
 def test_library_search_and_rescan_is_incremental(client, music_dir):
     assert [t["title"] for t in client.get("/api/library?q=wind").json()["tracks"]] == ["Second Wind"]
     (music_dir / "Artist A" / "one.mp3").unlink()
-    assert client.post("/api/library/rescan").json() == {"total": 1, "removed": 1, "unreadable": 0}
+    assert client.post("/api/library/rescan").json() == {"total": 1, "removed": 1, "unreadable": 0, "moved": 0}
 
 
 def test_local_stream_supports_ranges(client):

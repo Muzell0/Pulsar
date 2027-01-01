@@ -72,6 +72,7 @@ async def copies_restore(request: Request, password: str = Form(max_length=200),
 class PackIn(BaseModel):
     password: str = Field(max_length=200)
     looks: dict[str, str] = {}
+    added: bool = False
 
 
 @router.post("/move/pack")
@@ -81,7 +82,7 @@ async def move_pack(body: PackIn, request: Request):
     if sum(len(v) for v in body.looks.values()) > 3_000_000:
         body.looks = {}
     try:
-        blob = await asyncio.to_thread(safe.pack, st.settings.data_dir, {pid: p.db for pid, p in st.people.all.items()}, st.settings.path, body.looks, body.password)
+        blob = await asyncio.to_thread(safe.pack, st.settings.data_dir, {pid: p.db for pid, p in st.people.all.items()}, st.settings.path, body.looks, body.password, body.added)
     except safe.SafeError as e:
         raise _no(e)
     return Response(blob, media_type="application/octet-stream", headers={"Content-Disposition": f'attachment; filename="My Pulsar {time.strftime("%Y-%m-%d")}.pulsar"'})
@@ -112,7 +113,8 @@ def move_looks(request: Request):
 @router.get("/space")
 async def space(request: Request):
     st = _st(request)
-    return {"parts": await asyncio.to_thread(safe.space, st.settings.data_dir, st.db), "free": st.offline.status().get("free")}
+    return {"parts": await asyncio.to_thread(safe.space, st.settings.data_dir, st.db, [p.db for p in st.people.all.values()], st.backups.all()),
+            "most_added": safe.MOST_ADDED, "free": st.offline.status().get("free")}
 
 
 @router.delete("/space/{key}")
