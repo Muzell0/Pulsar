@@ -271,6 +271,12 @@ def test_little_lyrics_open_in_real_pixels():
     assert frame.spot("lyrics", big, "junk", [MAIN], 1.5) == (x, y) and frame.spot("lyrics", big, None, []) is None
 
 
+@pytest.mark.skipif(os.name != "nt", reason="needs Windows")
+def test_the_real_screens():
+    got = frame.screens()
+    assert sum(s["main"] for s in got) == 1 and all(frame.fit(s["work"], got) == s["work"] for s in got)
+
+
 @posix
 def test_a_window_that_doesnt_answer_is_left():
     t = time.time()

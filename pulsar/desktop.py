@@ -512,7 +512,8 @@ class Desk:
     def wall(self) -> None:
         """Huge lyrics: all of the second screen, or a window you can make big yourself."""
         screens = list(getattr(self.webview, "screens", None) or [])
-        big = {"screen": screens[1], "fullscreen": True} if len(screens) > 1 else {"width": 1280, "height": 720}
+        other = next((s for s in screens if (getattr(s, "x", 0), getattr(s, "y", 0)) != (0, 0)), screens[-1:] and screens[-1])  # your main screen is the one that starts at 0, 0
+        big = {"screen": other, "fullscreen": True} if len(screens) > 1 else {"width": 1280, "height": 720}
         self.toggle("wall", "Pulsar lyrics", "wall.html", on_top=False, frameless=False, easy_drag=False, **big)
 
     def float(self, name: str) -> None:
