@@ -525,7 +525,7 @@ const PAGES = {
     if (tiles.length > 1) tiles.push({ surprise: true, cover: coverHTML(null, { kind: "surprise" }), name: "Surprise me" });
 
     const recentCards = data.recent.map((t) => ({ type: "song", title: t.title, subtitle: artists(t), cover: t.cover, track: t }));
-    const releaseCards = data.releases ?? [];
+    const releaseCards = data.releases ?? [], newFrom = releaseCards.some((c) => c.id.startsWith("mb:")) ? "New from artists and labels you follow" : "New from artists you follow";
     const sections = data.sections.map((sec) => ({ title: sec.title, cards: sec.items }));
     const cardLists = [releaseCards, recentCards, ...sections.map((x) => x.cards)].filter((l) => l.length);
     setNewDot(data.unseen);
@@ -545,7 +545,7 @@ const PAGES = {
       <section id="line"></section>
       <section id="today"></section>
       <section id="made-for-you"></section>
-      ${shelfHTML("New from artists you follow", releaseCards).replace('<h2 class="shelf-title">New from artists you follow</h2>', '<h2 class="shelf-title">New from artists you follow <a class="shelf-more" href="#/new">See all</a></h2>')}
+      ${shelfHTML(newFrom, releaseCards).replace("</h2>", ' <a class="shelf-more" href="#/new">See all</a></h2>')}
       ${shelfHTML("Recently played", recentCards).replace('<h2 class="shelf-title">Recently played</h2>', '<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a> <a class="shelf-more" href="#/stats">Your stats</a></h2>')}
       <section id="unfinished"></section>
       ${sections.map((x) => shelfHTML(x.title, x.cards)).join("")}
@@ -998,15 +998,16 @@ const PAGES = {
     if (!alive()) return;
     const fresh = data.releases.filter((r) => r.new), older = data.releases.filter((r) => !r.new);
     const lists = [fresh, older, data.artists].filter((l) => l.length);
+    const following = [data.artists.length && plural(data.artists.length, "artist"), data.labels && plural(data.labels, "label")].filter(Boolean).join(" and ");
     const when = data.last_check ? `Last checked ${new Date(data.last_check * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}. ` : "";
     main.innerHTML = `<div class="page updates-page">
       ${you.subHead("What's new")}<h1 class="page-title">What's new</h1>
-      ${data.artists.length ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${plural(data.artists.length, "artist")} you follow every few hours.
+      ${following ? `<p class="page-sub">${when}Pulsar looks for new albums and singles from the ${following} you follow every few hours.
         <button class="ghost small" id="check-now">Check now</button></p>` : ""}
       ${shows.length ? `<h2 class="shelf-title">Concerts near you <a class="shelf-more" href="#/concerts">Show all</a></h2><div class="shows">${shows.slice(0, 3).map((c) => people.showHTML(c)).join("")}</div>` : ""}
-      ${fresh.length ? gridHTML("New releases", fresh) : data.artists.length ? `<p class="empty">Nothing new yet. When an artist you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
+      ${fresh.length ? gridHTML("New releases", fresh) : following ? `<p class="empty">Nothing new yet. When someone you follow puts out an album or single, it shows up here and you get a message.</p>` : ""}
       ${older.length ? gridHTML(`Earlier this year`, older) : ""}
-      <p class="page-sub"><a href="#/labels"><b>Follow record labels</b></a> to see what they put out too.</p>
+      <p class="page-sub"><a href="#/labels"><b>Follow record labels</b></a> to hear what they put out too.</p>
       ${data.artists.length ? shelfHTML("Artists you follow", data.artists)
         : `<p class="empty">Follow artists to hear about their new music. Open an artist's page and press <b>Follow</b>.</p>`}
     </div>`;

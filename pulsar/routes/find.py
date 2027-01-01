@@ -177,7 +177,7 @@ async def _mb(call):
 @router.get("/labels")
 async def labels(request: Request, check: bool = False):
     lab = _st(request).labels
-    await lab.check(force=check)
+    await _st(request).releases.check_labels(force=check)
     return {"labels": [{"id": x["id"], "name": x["name"], "count": len(x["releases"])} for x in lab.all()], "releases": lab.newest()}
 
 
@@ -195,13 +195,17 @@ async def label_of(body: AlbumIn, request: Request):
 
 @router.put("/labels")
 async def label_follow(body: LabelIn, request: Request):
-    x = await _st(request).labels.follow(body.id, body.name)
+    st = _st(request)
+    x = await st.labels.follow(body.id, body.name)
+    await st.releases.check_labels()  # notes what it had out already, so only what comes next is news
     return {"following": True, "count": len(x["releases"])}
 
 
 @router.delete("/labels/{lid}")
 def label_unfollow(lid: str, request: Request):
-    _st(request).labels.unfollow(lid)
+    st = _st(request)
+    st.labels.unfollow(lid)
+    st.db.unfollow_artist(f"label:{lid}")  # its releases leave What's new
     return {"following": False}
 
 

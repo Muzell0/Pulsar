@@ -24,7 +24,6 @@ from .covers import Covers
 from .calls import Calls
 from .countdown import Countdown
 from .day import Day
-from .labels import Labels
 from .musicbrainz import MusicBrainz
 from .backup import Backups
 from .safe import Copies
@@ -312,7 +311,6 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     downloads.podcasts = lambda: app.state.podcasts
     app.state.ear = Ear(player, lambda: app.state.db, app.state.past, app.state.tidy, lambda: getattr(yt, "views", {}))
     app.state.headphones = Headphones(settings.data_dir, lambda: app.state.http)
-    app.state.labels = Labels(app.state.past, app.state.musicbrainz)
     app.state.youtube = yt
     app.state.soundcloud = sc
     app.state.downloads = downloads

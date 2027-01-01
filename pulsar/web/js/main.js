@@ -1021,7 +1021,7 @@ function onEvent(msg) {
     views.setNewDot(msg.unseen);
     const f = msg.found ?? [];
     if (f.length === 1) toast(`New ${(f[0].kind || "release").toLowerCase()} from ${f[0].artist}: ${f[0].title}`);
-    else if (f.length > 1) toast(`${f.length} new releases from artists you follow. Open What's new (the bell) to see them.`);
+    else if (f.length > 1) toast(`${f.length} new releases from artists and labels you follow. Open What's new (the bell) to see them.`);
   } else if (msg.type === "follows" || msg.type === "synced") {
     store.refreshLibrary();
   } else if (["gaming", "back", "copied"].includes(msg.type)) {

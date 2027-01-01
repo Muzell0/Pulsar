@@ -521,7 +521,7 @@ async def releases(request: Request):
     st = _st(request)
     return {"releases": [_release_card(r) for r in st.db.releases()],
             "unseen": st.db.unseen_releases(),
-            "artists": [_artist_card(a) for a in st.db.followed_artists()],
+            "artists": [_artist_card(a) for a in st.db.followed_artists()], "labels": len(st.labels.all()),
             "checking": st.releases.checking, "last_check": st.releases.last_check}
 
 
@@ -536,14 +536,21 @@ async def releases_seen(request: Request):
 @router.post("/releases/check")
 async def releases_check(request: Request):
     """Look for new releases right now (What's new > Check now)."""
-    found = await _st(request).releases.check_all()
+    found = await _st(request).releases.check_all(force=True)
     return {"found": [_release_card(r) for r in found], "unseen": _st(request).db.unseen_releases()}
 
 
 @router.get("/album/{browse_id}")
 @_source_errors
 async def album(browse_id: str, request: Request):
-    a = await _st(request).youtube.album(browse_id)
+    st = _st(request)
+    if browse_id.startswith("mb:"):  # from a label you follow: only its name is known until now
+        r = st.db.release(browse_id)
+        found = r and await st.youtube.find_album(r["title"], r["artist"])
+        if not found:
+            raise HTTPException(404, f"{r['title']} isn't on YouTube Music yet" if r else "That release is gone")
+        browse_id = found
+    a = await st.youtube.album(browse_id)
     a["tracks"] = _decorate(request, a["tracks"])
     return a
 

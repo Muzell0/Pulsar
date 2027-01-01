@@ -65,6 +65,11 @@ class Labels:
         await self.check(lid)
         return next(x for x in self.all() if x["id"] == lid)
 
+    def mark_looked(self, ids: list[str]) -> None:
+        """What these had out is noted: from now on, more than that is news (releases.py)."""
+        if any(x["id"] in ids and not x.get("looked") for x in self.all()):
+            self.past.put("labels", [{**x, "looked": True} if x["id"] in ids else x for x in self.all()])
+
     def unfollow(self, lid: str) -> None:
         self.past.put("labels", [x for x in self.all() if x["id"] != lid])
 

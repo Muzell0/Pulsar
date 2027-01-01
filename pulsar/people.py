@@ -16,12 +16,14 @@ from .alarm import Alarm
 from .concerts import Concerts
 from .db import Database
 from .friends import Friends
+from .labels import Labels
 from .podcasts import Podcasts
 from .importers import Importer
 from .platforms import Platforms
 from .mixes import Mixes
 from .offline import Offline
 from .profiles import OWNER, Profiles
+from .past import Past
 from .releases import Releases
 from .spotify import Spotify
 from .undo import UndoBook
@@ -29,7 +31,7 @@ from .undo import UndoBook
 log = logging.getLogger("pulsar.people")
 
 # What app.state.<name> points at the active profile's
-PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms", "podcasts")
+PARTS = ("db", "spotify", "mixes", "releases", "importer", "offline", "alarm", "undo", "concerts", "friends", "platforms", "podcasts", "labels")
 
 
 class Person:
@@ -80,7 +82,8 @@ class People:
         me.spotify = Spotify(db, st.settings, st.youtube, http, folder)
         me.mixes = Mixes(db, st.youtube, folder)
         me.mixes.ear, me.mixes.past = st.ear, st.past
-        me.releases = Releases(db, st.youtube, on_new=new_releases)
+        me.labels = Labels(Past(lambda: db), st.musicbrainz)
+        me.releases = Releases(db, st.youtube, on_new=new_releases, labels=me.labels)
         me.importer = Importer(db, st.youtube)
         me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir), settings=st.settings)
         me.alarm = Alarm(folder, st.player, db)

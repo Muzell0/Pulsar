@@ -136,3 +136,35 @@ def test_followed_artists_show_in_your_library(tmp_path):
     assert r["key"] == "artist:UCnova" and r["href"] == "#/artist/UCnova" and r["sub"] == "Artist"
     assert r["following"] is True and r["other"] is False
     assert "Unfollow" in r["menu"] and "Go to artist" in r["menu"]
+
+
+def test_a_labels_new_release_is_news_too(client, fake_yt, monkeypatch):
+    """What's new, the bell, Home and the message, and it opens the album on YouTube Music."""
+    st, lid, day = client.app.state, "0" * 36, time.strftime("%Y-%m-%d")
+    out = [("g1", "Old one", "Mara")]
+
+    async def get(path, **p):
+        return {"releases": [{"title": t, "date": day, "release-group": {"id": i, "primary-type": "Album"}, "artist-credit": [{"name": a}]} for i, t, a in out]}
+    monkeypatch.setattr(st.musicbrainz, "get", get)
+    client.put("/api/labels", json={"id": lid, "name": "Night Records"})
+    heard = []
+    st.releases.on_new = heard.extend
+    st.db.add_releases([{"browse_id": "MPREb_x", "artist_id": ARTIST, "artist": "Nova Ray", "title": "Both", "kind": "Album", "year": THIS_YEAR, "cover": None, "is_new": 0, "seen": 1}])
+    out[:0] = [("g2", "New one", "Mara"), ("g3", "Both", "Nova Ray")]
+    found = client.post("/api/releases/check").json()
+    assert [r["title"] for r in found["found"]] == ["New one"] == [r["title"] for r in heard] and found["unseen"] == 1
+    assert client.post("/api/releases/check").json()["found"] == []
+    assert [r["title"] for r in client.get("/api/home").json()["releases"]] == ["New one"] and client.get("/api/releases").json()["labels"] == 1
+
+    async def find_album(title, artist):
+        return "MPREb_found" if title == "New one" else None
+
+    async def page(bid):
+        return {"id": bid, "name": "New one", "tracks": []}
+    monkeypatch.setattr(fake_yt, "find_album", find_album, raising=False)
+    monkeypatch.setattr(fake_yt, "album", page, raising=False)
+    assert client.get("/api/album/mb:g2").json()["id"] == "MPREb_found"
+    gone = client.get("/api/album/mb:g1")
+    assert gone.status_code == 404 and "isn't on YouTube Music yet" in gone.json()["detail"]
+    client.delete(f"/api/labels/{lid}")
+    assert client.get("/api/home").json()["releases"] == []

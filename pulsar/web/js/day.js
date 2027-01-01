@@ -2,6 +2,7 @@
 // Also Home Assistant's block in Settings (pulsar/web/ha).
 
 import { api, post, getToken } from "./api.js";
+import { setlists } from "./origins.js";
 import { $, $$, attempt, copyText, esc, openMenu, plural, toast, undoToast } from "./ui.js";
 
 const FEEL = { calm: ["Calm", "i-moon"], focus: ["Focus", "i-book"], happy: ["Happy", "i-heart"], loud: ["Loud", "i-volume"], usual: ["Your usual", "i-note"] };
@@ -68,7 +69,9 @@ export const onEvent = (m) => toast(m.text, m.action ? { action: "Show", run: ()
 // ---------- a concert you're going to ----------
 export async function ready(gig) {
   const r = await attempt(() => post(`/api/gigs/${gig.id}/ready`));
-  if (r) toast(r.from ? `${plural(r.songs, "song")} from their last ${plural(r.from, "show")}. "Get ready: ${gig.artist}" shows up in your library.` : `Nobody wrote down a setlist, so it's ${plural(r.songs, "song")} people play most`);
+  const most = r && `${plural(r.songs, "song")} people play most`;
+  if (r && !r.from && r.why === "key") toast(`It's ${most}. With a free setlist.fm key, it's what they really play.`, { action: "Add a key", run: () => setlists(gig.artist) });
+  else if (r) toast(r.from ? `${plural(r.songs, "song")} from their last ${plural(r.from, "show")}. "Get ready: ${gig.artist}" shows up in your library.` : r.why === "down" ? `setlist.fm didn't answer, so it's ${most}` : `Nobody wrote down a setlist, so it's ${most}`);
   return r;
 }
 

@@ -1421,15 +1421,24 @@ class Database:
                 [{"found_at": now, "seen": 0, **r} for r in rows])
 
     def releases(self, limit: int = 100) -> list[dict]:
-        """Newest first: what came out since you followed, then this year's from before."""
+        """Newest first: what came out since you followed, then this year's from before. What a label you
+        follow put out is left out when the artist's own row for it is there too."""
         with self.conn() as c:
-            return [dict(r) for r in c.execute(
+            rows = [dict(r) for r in c.execute(
                 "SELECT * FROM releases WHERE is_new = 1 OR year = ? ORDER BY is_new DESC, found_at DESC, year DESC LIMIT ?",
                 (time.strftime("%Y"), limit))]
+        name = lambda r: (_fold(r["title"]), _fold(r["artist"]))  # noqa: E731
+        own = {name(r) for r in rows if not r["browse_id"].startswith("mb:")}
+        return [r for r in rows if not r["browse_id"].startswith("mb:") or name(r) not in own]
 
     def unseen_releases(self) -> int:
         with self.conn() as c:
             return c.execute("SELECT COUNT(*) FROM releases WHERE is_new = 1 AND seen = 0").fetchone()[0]
+
+    def release(self, browse_id: str) -> dict | None:
+        with self.conn() as c:
+            r = c.execute("SELECT * FROM releases WHERE browse_id = ?", (browse_id,)).fetchone()
+        return dict(r) if r else None
 
     def mark_releases_seen(self) -> None:
         with self.conn() as c:

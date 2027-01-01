@@ -114,6 +114,7 @@ def test_following_a_label(client, monkeypatch):
     n = len(asked)
     d = client.get("/api/labels").json()
     assert d["labels"][0]["name"] == "Night Records" and d["releases"] and len(asked) == n  # looked at just now
+    assert client.get("/api/releases").json()["unseen"] == 0  # what it had out already isn't news
     client.delete(f"/api/labels/{'0' * 36}")
     assert client.get("/api/labels").json() == {"labels": [], "releases": []}
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -107,6 +108,7 @@ class Ready:
     def __init__(self, st, today=date.today):
         self.st, self.today = st, today
         self.busy: set[str] = set()
+        self._later: dict[str, float] = {}  # {gig id: when to try again}, after one that didn't work
 
     def made(self) -> dict[str, str]:
         """{gig id: its playlist}, for the ones that are done."""
@@ -114,13 +116,15 @@ class Ready:
         return {g: p for g, p in self.st.past.get("ready", {}).items() if p in have}
 
     async def make(self, gig: dict) -> dict:
-        """Looks it up now. {"songs": how many, "from": how many shows it's from}. Nothing on setlist.fm: their most played songs."""
-        shows: list[dict] = []
+        """Looks it up now. {"songs": how many, "from": how many shows it's from}. Nothing on setlist.fm: their most
+        played songs, and "why" says what was wrong: no key yet ("key"), no answer ("down") or no setlist ("none")."""
+        shows, why = [], "none" if self.st.setlists.key else "key"
         if self.st.setlists.key:
             try:
                 shows = await self.st.setlists.of(gig["artist"])
             except SetlistError as e:
                 log.info("Get ready: %s", e)
+                why = "down"
         songs = likely(shows)
         name = f"Get ready: {gig['artist']}"[:120]
         self.busy.add(gig["id"])
@@ -134,8 +138,8 @@ class Ready:
             if not top:
                 raise SetlistError(f"Couldn't find songs by {gig['artist']}")
             self._put(gig["id"], self.st.db.create_playlist(name, tracks=top))
-            self.st.player._broadcast({"type": "library"})
-            return {"songs": len(top), "from": 0}
+            self.st.player._broadcast({"type": "synced"})
+            return {"songs": len(top), "from": 0, "why": why}
         finally:
             self.busy.discard(gig["id"])
 
@@ -150,15 +154,23 @@ class Ready:
                 await asyncio.sleep(1)
             if job.playlist_ids:
                 self._put(gid, job.playlist_ids[0])
+                self.st.player._broadcast({"type": "synced"})
+            else:
+                self._later[gid] = time.time() + 6 * 3600
         finally:
             self.busy.discard(gid)
 
     async def look(self) -> list[str]:
         out, done = [], self.st.past.get("ready", {})  # one you deleted doesn't come back
         for g in self.st.gigs.all(coming=True):
-            if g["id"] in done or g["id"] in self.busy or date.fromisoformat(g["day"]) - self.today() > timedelta(days=self.DAYS):
+            if g["id"] in done or g["id"] in self.busy or self._later.get(g["id"], 0) > time.time() or date.fromisoformat(g["day"]) - self.today() > timedelta(days=self.DAYS):
                 continue
-            got = await self.make(g)
+            try:
+                got = await self.make(g)
+            except Exception as e:  # the concerts after it still get theirs
+                log.info("Get ready for %s: %s", g["artist"], e)
+                self._later[g["id"]] = time.time() + 6 * 3600
+                continue
             out.append(g["artist"])
             self.st.player._broadcast({"type": "day", "text": f"{g['artist']} is coming up. {got['songs']} songs to know are in your library.", "action": "#/concerts"})
         return out
