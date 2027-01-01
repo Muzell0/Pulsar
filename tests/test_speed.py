@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from pulsar import covers
+from pulsar import covers, pc
 from pulsar.shell import Shell
 from tests.test_out import node
 
@@ -254,3 +254,18 @@ def test_every_name_a_script_asks_another_for_exists():
             for n in names.split(","):
                 if n := n.split(" as ")[0].strip():
                     assert n in has[other], f"{f.name} wants {n} from {other}"
+
+
+def test_the_pcs_settings_are_only_read_again_when_they_changed(tmp_path, monkeypatch):
+    pc.save(tmp_path, {"lights": {"on": True}})
+    reads, read = [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: reads.append(self.name) or read(self, *a, **k))
+    for _ in range(5):
+        pc.load(tmp_path)["lights"]["on"] = "changed by whoever asked"
+    assert pc.load(tmp_path) == {"lights": {"on": True}} and len(reads) == 1
+    pc.save(tmp_path, {"lights": {"on": False}})
+    assert pc.load(tmp_path) == {"lights": {"on": False}}
+    (tmp_path / "pc.json").write_text('{"by": "hand"}', "utf-8")
+    assert pc.load(tmp_path) == {"by": "hand"}
+    (tmp_path / "pc.json").unlink()
+    assert pc.load(tmp_path) == {}

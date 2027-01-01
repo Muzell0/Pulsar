@@ -7,40 +7,66 @@ import { SWIPE_CHOICES, HOLD, loadTouch, saveTouch, buzz } from "./swipe.js";
 
 export { SWIPE_CHOICES };
 const HOLD_MS = 420, MOVED_PX = 12, PREVIEW_MAX = 30;
+const TASTE_MS = 5000, TASTES = 4;  // of an album or playlist: this long of each of a few songs
 
 // The buttons that change something answer with a small tick.
 globalThis.document?.addEventListener?.("click", (e) => {
   if (e.target.closest?.("[data-ctl], .like, .big-play, #np-like, #bar-like, .switch input, .chip")) buzz();
 }, true);
 
-// ---------- hold a song to hear it ----------
-let audio = null, stopTimer = null, playing = false, duck = () => {};
+globalThis.document?.addEventListener?.("change", (e) => { if (e.target.matches?.('input[type="range"]')) buzz(); }, true);  // letting go of a slider
+
+// ---------- hold a song, an album or a playlist to hear it ----------
+let audio = null, stopTimer = null, turn = 0, playing = false, duck = () => {};
 /** main.js gives the way to turn the music down while a preview plays. */
 export const init = (k) => { duck = k.duck; };
 
-function startPreview(t) {
+/** t: a song, or { title, tracks }: something with songs in it, and how to get them. */
+async function startPreview(t) {
+  const mine = ++turn, here = () => playing && mine === turn;
   playing = true;
+  buzz(14);
+  if (!t.tracks) {
+    stopTimer = setTimeout(stopPreview, PREVIEW_MAX * 1000);
+    toast(`${t.title}, ${artists(t)}. Let go to stop.`);
+    return hear(t);
+  }
+  toast(`A bit of ${t.title}. Let go to stop.`);
+  const songs = taste((await t.tracks().catch(() => null)) ?? []);
+  if (!here()) return;
+  if (!songs.length) { stopPreview(); return toast(`There's nothing to hear in ${t.title} yet. Open it once first.`); }
+  const next = (i) => {
+    if (!here()) return;
+    if (i >= songs.length) return stopPreview();
+    stopTimer = setTimeout(next, TASTE_MS, i + 1);
+    hear(songs[i]);
+  };
+  next(0);
+}
+/** A few songs from all through a list. */
+export function taste(tracks) {
+  const can = tracks.filter((t) => t?.id && !t.blocked), n = Math.min(TASTES, can.length);
+  return Array.from({ length: n }, (_, i) => can[Math.floor((i * can.length) / n)]);
+}
+function hear(t) {
   audio ??= new Audio();
   audio.src = streamUrl(t.id);
   // The middle of a song says more about it than its first seconds.
   const at = t.duration ? Math.min(t.duration * 0.35, 75) : 0;
   audio.addEventListener("loadedmetadata", () => { if (at && audio.seekable.length && audio.seekable.end(0) >= at) audio.currentTime = at; }, { once: true });
-  buzz(14);
   duck(true);
-  toast(`${t.title}, ${artists(t)}. Let go to stop.`);
   audio.play().catch((e) => {
     if (e.name !== "NotAllowedError") return;
     stopPreview();
     toast("Your phone wants a tap first. Hold the song once more.");
   });
-  stopTimer = setTimeout(stopPreview, PREVIEW_MAX * 1000);
 }
 function stopPreview() {
   if (!playing) return;
   playing = false;
   clearTimeout(stopTimer);
-  audio.pause();
-  audio.removeAttribute("src");
+  audio?.pause();
+  audio?.removeAttribute("src");
   duck(false);
 }
 

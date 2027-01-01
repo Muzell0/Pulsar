@@ -1,7 +1,7 @@
 // Fitting in with this PC: lighter while a game is on, pausing when you walk away, song links you copy, and the
 // wallpaper. Also data saver, which every device has for itself. The PC's half is pulsar/watch.py.
 
-import { api, post, saver, setSaver, away } from "./api.js";
+import { api, post, saver, setSaver, away, findHome } from "./api.js";
 import { $, $$, attempt, esc, toast } from "./ui.js";
 
 let ctx;
@@ -34,9 +34,12 @@ const PARTS = [
 export const settingsHTML = () => `<section class="block" id="saver-block"><h2>Data saver</h2>
     <p>Smaller audio from YouTube on this device, about a third of the data. Songs you've downloaded come as they are.</p>
     <div class="chips flat">${[["", "Off"], ["away", "Away from home"], ["always", "Always"]].map(([k, t]) => `<button class="chip" data-saver="${k}" aria-pressed="${saver() === k}">${t}</button>`).join("")}</div>
-    <p class="setting-sub">Away from home means you're on mobile data, or you opened Pulsar through its secure address. ${away() ? "Right now this device counts as away." : "Right now this device counts as home."}</p></section>
+    <p class="setting-sub">Away from home means you're on mobile data, or you came in through Pulsar's secure address from another network. <span data-where></span></p></section>
   <section class="block" id="watch-block" hidden><h2>Fitting in with this PC</h2><div id="watch-body"></div></section>`;
 export async function wireSettings(main) {
+  const where = () => { const x = $("[data-where]", main); if (x) x.textContent = `Right now this device counts as ${away() ? "away" : "home"}.`; };
+  where();
+  findHome().then(where);
   $$("[data-saver]", main).forEach((b) => b.addEventListener("click", () => {
     setSaver(b.dataset.saver);
     $$("[data-saver]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));

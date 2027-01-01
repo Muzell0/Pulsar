@@ -29,6 +29,14 @@ async def secure(request: Request):
     return {"here": True, "shared": st.settings.shared, **await asyncio.to_thread(st.secure.status)}
 
 
+@router.get("/api/secure/near")
+async def near(request: Request):
+    """home: this device reaches Pulsar over your own network, also when it came in through the secure address."""
+    handed = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    ip = handed or (request.client.host if request.client else "")
+    return {"home": await asyncio.to_thread(request.app.state.secure.near, ip)}
+
+
 class OnIn(BaseModel):
     on: bool
 

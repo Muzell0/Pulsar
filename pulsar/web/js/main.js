@@ -41,6 +41,7 @@ import * as assist from "./assist.js";
 import * as plugins from "./plugins.js";
 import * as platforms from "./platforms.js";
 import * as touch from "./touch.js";
+import { buzz } from "./swipe.js";
 import * as tune from "./tune.js";
 import * as spoken from "./spoken.js";
 import * as marks from "./marks.js";
@@ -332,6 +333,7 @@ $("#np-close").addEventListener("click", () => {
 // Phones: swipe Now playing down to close it, like Spotify.
 (() => {
   const np = $(".np"), scroller = $(".np-scroll");
+  const skip = (by) => { buzz(); by < 0 ? controls.next() : post("/api/player/previous").catch(() => {}); };  // like a page: pulled left, the next one comes
   let startY = null, dy = 0;
   np.addEventListener("touchstart", (e) => {
     if (!location.hash.startsWith("#/now") || e.touches.length !== 1) return;
@@ -364,7 +366,7 @@ $("#np-close").addEventListener("click", () => {
     if (!from) return;
     from = null;
     orb.style.transform = "";
-    if (Math.abs(dx) > 70) dx < 0 ? controls.next() : post("/api/player/previous").catch(() => {});
+    if (Math.abs(dx) > 70) skip(dx);
     dx = 0;
   };
   orb.addEventListener("touchend", letGo);
@@ -383,7 +385,7 @@ $("#np-close").addEventListener("click", () => {
     if (start === null) return;
     start = null;
     mini.style.transform = "";
-    if (ev === "touchend" && Math.abs(by) > 60) by < 0 ? controls.next() : post("/api/player/previous").catch(() => {});
+    if (ev === "touchend" && Math.abs(by) > 60) skip(by);
   });
 
   const end = () => {

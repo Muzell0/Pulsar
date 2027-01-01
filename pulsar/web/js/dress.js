@@ -71,7 +71,7 @@ function step(now) {
 }
 
 // ---------- little sounds ----------
-let audio = null, rest = 0;
+let audio = null, rest = 0, air = null;
 const soundsOn = () => read("pulsar.sounds") === "1";
 /** Short and quiet, made on the spot. */
 export function blip(kind) {
@@ -82,6 +82,7 @@ export function blip(kind) {
     clearTimeout(rest);
     rest = setTimeout(() => audio.suspend(), 5000);  // silence costs something too while it runs
     const at = audio.currentTime, notes = { tap: [[520, 0, .03, .035]], play: [[392, 0, .07, .05], [587, .05, .1, .05]], pause: [[587, 0, .07, .05], [392, .05, .1, .05]], like: [[659, 0, .08, .05], [880, .07, .09, .05], [1175, .14, .16, .045]], on: [[660, 0, .05, .04]], off: [[440, 0, .05, .04]] }[kind];
+    if (kind === "page") return whoosh(at);
     for (const [hz, when, long, loud] of notes) {
       const o = audio.createOscillator(), g = audio.createGain();
       o.type = "sine"; o.frequency.value = hz;
@@ -91,6 +92,19 @@ export function blip(kind) {
     }
   } catch {}
 }
+/** A breath of air as one page makes way for the next: noise, through a filter that opens and closes. */
+function whoosh(at) {
+  const long = 0.26, n = Math.ceil(audio.sampleRate * long);
+  if (!air) { air = audio.createBuffer(1, n, audio.sampleRate); const d = air.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; }
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+  s.buffer = air;
+  f.type = "bandpass"; f.Q.value = 0.9;
+  f.frequency.setValueAtTime(380, at); f.frequency.exponentialRampToValueAtTime(1500, at + long * 0.4); f.frequency.exponentialRampToValueAtTime(500, at + long);
+  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.028, at + long * 0.35); g.gain.linearRampToValueAtTime(0, at + long);
+  s.connect(f).connect(g).connect(audio.destination);
+  s.start(at);
+}
+addEventListener("hashchange", () => blip("page"));
 document.addEventListener("click", (e) => {
   if (!soundsOn()) return;
   const b = e.target.closest?.("button, a, [role=button], input[type=checkbox]");

@@ -425,7 +425,7 @@ function wireCards(root, cardLists) {
       const card = e.target.closest(".card");
       if (card) open(card, !!e.target.closest("[data-act=card-play]"));
     });
-    touch.enableHold(shelf, ".card", (card) => cards[Number(card.dataset.i)]?.track);
+    touch.enableHold(shelf, ".card", (card) => { const c = cards[Number(card.dataset.i)]; return c?.track ?? (songsAt(c ?? {}) && { title: c.title, tracks: async () => (await api(songsAt(c))).tracks }); });
     shelf.addEventListener("keydown", (e) => {
       const card = e.target.closest(".card");
       if (card && e.key === "Enter") open(card, false);
@@ -433,8 +433,10 @@ function wireCards(root, cardLists) {
   });
 }
 
+/** Where a card's songs are, when it's something with songs in it. */
+const songsAt = (c) => ({ mix: `/api/mixes/${c.id}`, album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type]);
 async function playCollection(c) {
-  const url = { mix: `/api/mixes/${c.id}`, album: `/api/album/${c.id}`, playlist: `/api/ytplaylist/${c.id}`, mine: `/api/playlists/${c.id}` }[c.type];
+  const url = songsAt(c);
   if (!url) return;
   const data = await attempt(() => api(url));
   if (c.type === "mine" && data?.spotify_loaded === false) { location.hash = `#/playlist/${c.id}`; return; } // loads on open
@@ -568,7 +570,7 @@ const PAGES = {
     lines.drawLine($("#line", main), alive);
     lore.news();
     $(".page", main).insertAdjacentHTML("beforeend", `<p class="home-arrange"><a class="ghost small" href="#/ways">More ways to play</a> <button class="ghost small" data-arrange><svg aria-hidden="true"><use href="#i-list"/></svg>Arrange Home</button></p>`);
-    $("[data-arrange]", main).onclick = () => home.dialog(main);
+    $("[data-arrange]", main).onclick = () => home.dialog(main, ctx.go);
     home.arrange(main);
     api("/api/unfinished").then(({ albums }) => drop("#unfinished", "Finish the album", albums)).catch(() => {});
     // The mixes can take a few seconds the first time each day, so they drop in when ready.
