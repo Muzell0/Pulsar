@@ -491,6 +491,14 @@ class Trace:
             out.append({**{k: v for k, v in d.items() if k != "starts"}, "starts": {"count": len(t), "usual": round(t[len(t) // 2]), "worst": round(t[-1])} if t else None})
         return out
 
+    def checked(self, c: dict) -> None:
+        """A check-up of a device, or of the PC itself (checkpc.py)."""
+        self.checks[c["name"]] = c
+        while len(self.checks) > 20:
+            self.checks.pop(min(self.checks, key=lambda k: self.checks[k]["at"]))
+        wrong = [r["name"] for r in c["results"] if r["state"] == "bad"]
+        self.note("checkup", f"{c['name']}: {sum(r['state'] == 'ok' for r in c['results'])} things work" + (f", not working: {', '.join(wrong)}" if wrong else ""), "warn" if wrong else "info")
+
     # ---- reading ----
     def problems(self) -> list[dict]:
         with self._lock:
@@ -512,29 +520,6 @@ class Trace:
         return {"pulsar": self.version, "system": f"{platform.system()} {platform.release()} {platform.version()}"[:120], "python": platform.python_version(),
                 "app": "installed" if getattr(sys, "frozen", False) else "source", "memory_mb": memory_mb(), "memory": memory.used(), "threads": threading.active_count(),
                 "up_minutes": round((self.clock() - self.started) / 60)}
-
-    def report(self, extra: dict | None = None) -> str:
-        """Everything worth knowing as text, ready to paste to whoever's fixing it (Claude, usually)."""
-        when = lambda at: time.strftime("%m-%d %H:%M:%S", time.localtime(at))
-        line = lambda e: f"{when(e['at'])} {e['level'][:5]:5} {e['kind']:8} {e['what']}" + (f"  {json.dumps({k: v for k, v in e['data'].items() if k != 'stack'}, ensure_ascii=False)}" if e.get("data") and set(e["data"]) - {"stack"} else "")
-        out = ["# Pulsar debug report", time.strftime("%Y-%m-%d %H:%M %z"), "", "## This PC", *[f"- {k}: {v}" for k, v in {**self.system(), **(extra or {})}.items()]]
-        out += ["", "## Starting", *[f"- {k}: {v} ms" for k, v in self.steps]]
-        out += ["", "## Devices", *[f"- {d['name']}: {json.dumps(d.get('about'), ensure_ascii=False)}" + (f", songs start in {d['starts']['usual']} ms (worst {d['starts']['worst']})" if d["starts"] else "") for d in self.device_list()]]
-        for c in self.checks.values():
-            out += ["", f"## Check-up of {c['name']}, {when(c['at'])}", *[f"- {r['state']}: {r['name']}" + (f" ({r['detail']})" if r.get("detail") else "") for r in c["results"]]]
-        out += ["", "## Problems, newest first"]
-        for g in self.problems()[:25]:
-            out += [f"- {g['count']}x {g['what']}  (first {when(g['first'])}, last {when(g['last'])})"]
-            if stack := (g.get("data") or {}).get("stack"):
-                out += ["```", stack.strip()[-1800:], "```"]
-        rows = self.rows()
-        marks = [e for e in rows if e["kind"] == "mark"][-5:]
-        for m in marks:
-            near = [e for e in rows if m["at"] - 90 <= e["at"] <= m["at"] + 20]
-            out += ["", f"## Marked: {m['what']} ({when(m['at'])})", "```", *[line(e) for e in near[-80:]], "```"]
-        out += ["", "## Slowest answers", *[f"- {r['route']}: usually {r['usual']} ms, slow {r['slow']} ms, worst {r['worst']} ms, {r['count']} times" for r in self.speed()[:12]]]
-        out += ["", "## Last events", "```", *[line(e) for e in rows[-150:]], "```"]
-        return unname("\n".join(out))  # a friend's name may be in lines from before you were friends
 
 
 BORN = time.perf_counter()

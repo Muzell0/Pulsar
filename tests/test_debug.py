@@ -1,5 +1,7 @@
 """Debugging: the flight recorder, what devices send in, the report, and that no secrets end up in it."""
 import asyncio
+import datetime
+import email.utils
 import io
 import json
 import logging
@@ -11,14 +13,17 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from pulsar import diagnostics, outgoing, webengine
+from pulsar import checkpc, diagnostics, outgoing, webengine
 from pulsar import trace as tr
 from pulsar.outgoing import Calls
+from pulsar.plain import KNOWN, explain
 from pulsar.pulse import Pulse
+from pulsar.sources import tools
 from tests.test_out import WEB, node
 
 
@@ -365,8 +370,8 @@ def test_a_song_that_cant_be_sent_says_why(client):
 def test_youtube_trouble_is_in_the_list(client):
     for _ in range(3):
         client.app.state.health.note("bad", "nope")
-    p = next(p for p in client.app.state.trace.problems() if p["kind"] == "health")
-    assert p["what"] == "Songs from YouTube aren't starting" and "Update the YouTube helpers" in p["data"]["fix"]
+    p = next(p for p in client.app.state.trace.problems() if p["what"] == "Songs from YouTube aren't starting")
+    assert p["level"] == "error" and "Update the YouTube helpers" in p["data"]["fix"]
 
 
 def test_the_web_engines_crash_is_written_down_and_mended(tmp_path):
@@ -421,3 +426,96 @@ def test_trouble_since_the_last_update(tmp_path):
             t._which_version()
         u = t.since_update()
         assert (u["from"], u["to"], [n["what"] for n in u["new"]]) == ("1.0", "1.1", ["new trouble"])
+
+
+# ---- the report ----
+def test_the_report_starts_with_what_matters(client):
+    st, t = client.app.state, client.app.state.trace
+    t.clear()
+    t.updated = {"from": "0.1", "to": "0.2", "at": time.time() - 60}
+    client.post("/api/debug/from", json={"name": "iPhone", "events": []}, headers={"X-Pulsar-Client": "ph"})
+    for _ in range(3):
+        t.note("error", "Saving broke: OperationalError: database or disk is full", "error")
+    t.checked({"name": "Pulsar on your PC", "at": time.time(), "results": [{"name": "This PC's clock", "state": "bad", "detail": "It's 9 minutes off"}]})
+    st.pulse.sample(), st.pulse.sample()
+    text = client.get("/api/debug/report", headers={"X-Pulsar-Client": "ph"}).text
+    short = text[text.index("## In short"):text.index("## Problems")]
+    for said in ("made on: iPhone", "Updated from 0.1 to 0.2", "First new error after it", "3x Saving broke", "This PC's disk is full", "This PC's clock: It's 9 minutes off", "Speed over"):
+        assert said in short, said
+    assert "- Crossfade: 0 s" in text and "- Sharing with other devices: off" in text
+    assert text.index("## Problems") < text.index("## Settings that matter") < text.index("## Last events")
+
+
+def test_the_report_stays_small_enough_to_paste(client):
+    t = client.app.state.trace
+    for i in range(60):
+        t.note("error", f"Trouble of kind {chr(65 + i % 26)}{chr(97 + i // 26)}", "error", stack="x = 1\n" * 900)
+    for i in range(3000):
+        t.note("request", f"GET /api/something/{i} answered 404 in 3 ms: {'why ' * 40}", "info")
+    client.post("/api/debug/mark", json={"text": "right here"})
+    text = client.get("/api/debug/report").text
+    assert 30_000 < len(text) < 61_000 and "more left out" in text and "Marked: right here" in text and "## Settings that matter" in text
+    last = text[text.index("## Last events"):]
+    assert "something/2999" in last and "something/2800" not in last
+    from pulsar import report
+    assert len(report.make(t, room=8000)) < 8100
+
+
+def test_problems_come_with_everyday_words(client):
+    say = lambda *a: (explain(*a) or {}).get("plain")
+    assert say("log", "x", {"stack": "Traceback\nOSError: [Errno 28] No space left on device"}) == "This PC's disk is full"
+    assert "couldn't get through" in say("log", "sources.youtube: Search failed: <urlopen error [Errno -2] Name or service not known>")
+    assert "damaged" in say("error", "Saving: DatabaseError: database disk image is malformed")
+    assert "allowed" in say("error", "PermissionError: [WinError 5] Access is denied")
+    assert "fetched" in say("request", "GET /api/stream/{track_id} answered 502 in 9 ms: gone")
+    assert say("log", "something odd") is None
+    for kinds, looks, plain, fix in KNOWN:
+        assert plain[0].isupper() and not plain.endswith(".") and fix.endswith("."), plain
+    client.app.state.trace.note("error", "Saving: OperationalError: database or disk is full", "error")
+    p = client.get("/api/debug").json()["problems"][0]
+    assert p["plain"] == "This PC's disk is full" and "until there's room" in p["fix"] and "OperationalError" in p["what"]
+
+
+# ---- the PC's own check-up ----
+def test_the_pc_checks_itself(client, monkeypatch):
+    st = client.app.state
+    at = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10), usegmt=True)
+    st.http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(204, headers={"date": at})))
+    monkeypatch.setattr(tools, "deno_path", lambda: None)
+    r = client.post("/api/debug/pc").json()
+    by = {x["name"]: x for x in r["results"]}
+    assert by["Pulsar's folder"]["state"] in ("ok", "warn") and by["Your library"]["state"] == "ok" and by["Internet"]["state"] == "ok"
+    assert by["This PC's clock"]["state"] == "bad" and "10 minutes off" in by["This PC's clock"]["detail"]
+    assert by["Helper programs"]["state"] == "bad" and "Deno won't run" in by["Helper programs"]["detail"] and "ffmpeg won't" not in by["Helper programs"]["detail"]
+    assert by["Other devices"]["state"] == "skip" and by["Your other PC"]["state"] == "skip"
+    assert client.get("/api/debug").json()["checks"][0]["name"] == checkpc.NAME
+    assert "bad: This PC's clock" in client.get("/api/debug/report").text
+
+    def gone(r):
+        raise httpx.ConnectError("no")
+    st.http = httpx.AsyncClient(transport=httpx.MockTransport(gone))
+    by = {x["name"]: x for x in client.post("/api/debug/pc").json()["results"]}
+    assert by["Internet"]["state"] == "bad" and by["This PC's clock"]["state"] == "skip"
+
+
+def test_what_the_check_up_says_when_things_are_wrong(tmp_path, monkeypatch):
+    use = lambda free: monkeypatch.setattr(checkpc.shutil, "disk_usage", lambda p: SimpleNamespace(free=free))
+    use(100e6)
+    assert checkpc.folder(tmp_path)["state"] == "bad" and "100 MB" in checkpc.folder(tmp_path)["detail"]
+    use(2e9)
+    assert checkpc.folder(tmp_path)["state"] == "warn"
+    use(0)
+    monkeypatch.setattr(Path, "write_bytes", lambda *a: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+    assert "disk is full" in checkpc.folder(tmp_path)["detail"]
+    monkeypatch.undo()
+    (tmp_path / "me.db").write_bytes(b"SQLite format 3\0" + b"junk" * 2000)
+    assert checkpc.library([tmp_path / "me.db"])["state"] == "bad" and checkpc.library([tmp_path / "none.db"])["state"] == "ok"
+    monkeypatch.setitem(checkpc.IN_USE, "version", "2026.10.1")
+    fine = {"light": "ok", "title": "", "text": ""}
+    assert checkpc.helper(fine, None, datetime.date(2026, 10, 20))["state"] == "ok" and "92 days" in checkpc.helper(fine, None, datetime.date(2027, 1, 1))["detail"]
+    assert checkpc.helper({"light": "red", "title": "Songs from YouTube aren't starting", "text": "x", "fix": "helpers"}, None)["state"] == "bad"
+    assert checkpc.network(True, 1, [])["state"] == "bad" and checkpc.network(True, 1, ["127.0.0.1"])["state"] == "bad" and checkpc.network(False, 1, [])["state"] == "skip"
+    link = lambda **s: SimpleNamespace(status=lambda: {"tailscale": True, "ready": True, "url": None, **s})
+    assert [checkpc.secure(link(**s), True)["state"] for s in ({"url": "https://x"}, {"tailscale": False}, {"ready": False}, {})] == ["ok", "skip", "warn", "warn"]
+    peer = SimpleNamespace(paired=True, url="http://127.0.0.1:1", token="x", last_sync=1, last_error=None)
+    assert "doesn't answer" in checkpc.other_pc(peer)["detail"]

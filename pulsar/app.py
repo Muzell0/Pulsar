@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, outgoing
+from . import __version__, checkpc, outgoing
 from .config import Settings, load_settings
 from .db import Database
 from .player import Player, crossfade_pref, load_prefs, normalize_pref, rescale_volumes, save_prefs, speed_pref, volume_pref
@@ -278,7 +278,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             asyncio.get_running_loop().run_in_executor(None, local.scan, db, local.folders(settings))
             app.state.people.start()
             jobs = [("Updates", lambda: app.state.updater.background(ahead=lambda: settings.auto_update))]
-            jobs += [("Speed over time", pulse.background), ("What leaves this PC", outgoing.CALLS.background)]
+            jobs += [("Speed over time", pulse.background), ("What leaves this PC", outgoing.CALLS.background), ("The daily check-up", lambda: checkpc.background(app.state))]
             jobs += [(type(x).__name__, x.background) for x in (app.state.syncer, app.state.backups, app.state.helpers, app.state.scrobble, app.state.calls, app.state.watch, app.state.incoming, app.state.lights, app.state.keys, app.state.games, app.state.coming, app.state.day, app.state.ready, app.state.facts, app.state.completionist)]
             background += [asyncio.create_task(_keep(name, work, trace)) for name, work in jobs]
             if settings.shared:
