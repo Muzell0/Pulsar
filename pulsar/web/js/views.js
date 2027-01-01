@@ -858,7 +858,7 @@ const PAGES = {
       kind, title: p.name, coverHtml: lib.coverFor(p), desc: p.description,
       editable: !synced, tint: synced ? "#1d6b46" : undefined,
       meta: [by, folder, waiting ? "" : counts, waiting ? "" : totalTime(p.tracks), synced ? "Synced from Spotify" : origin].filter(Boolean).join(", ") + (dates ? `<span class="hero-dates">${esc(dates)}</span>` : ""),
-    }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + `<div id="list"></div>`;
+    }) + actionsHTML({ more: true, tools: !waiting, keep: `playlist:${id}` }) + together.fullHTML(p.shared) + `<div id="list"></div>`;
     const reload = () => ctx.go();
     let list = null;
     const nameOf = (uid) => (!uid ? "" : uid === p.me ? "You" : uid);

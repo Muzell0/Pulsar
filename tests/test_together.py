@@ -166,6 +166,51 @@ def test_big_and_odd_playlists(tmp_path):
         a.together.share(huge, [bo])
 
 
+def test_a_full_playlist_keeps_everyones_songs(tmp_path, monkeypatch):
+    monkeypatch.setattr(together, "MAX_SONGS", 4)
+    net, a, b, c, pa, pb, pc, sid = shared(tmp_path)
+    a.together.tick()
+    a.db.add_to_playlist(pa, [song(x, x) for x in ("s3", "s4", "s5", "s6", "s7")])
+    a.together.tick()
+    net.turn()
+    assert len(ids(b, pb)) == 4 and len(ids(a, pa)) == 7
+    assert [(m["shared_full"], m["left"]) for m in a.heard if m.get("shared_full")] == [("Road trip", 3)]
+    got = a.together.of(pa)
+    assert (got["left_out"], got["most"], b.together.of(pb)["left_out"]) == (3, 4, 0)
+    b.db.remove_from_playlist(pb, 0)
+    b.together.tick()
+    net.turn()
+    assert ids(a, pa) == [song(x).id for x in ("two", "s3", "s4", "s5", "s6", "s7")]  # only what Bo took out went
+    a.together.tick()
+    net.turn()
+    assert len(ids(b, pb)) == 4 and a.together.of(pa)["left_out"] == 2  # and the next one took its place
+    assert sum(1 for m in a.heard if m.get("shared_full")) == 1
+    a.db.add_to_playlist(pa, [song("one", "One")])  # the one that was taken out, added again while it's full
+    a.together.tick()
+    b.db.replace_playlist_items(pb, list(reversed(b.db.playlist(pb)["tracks"]))[1:])
+    b.together.tick()
+    net.turn()
+    assert song("one").id in ids(a, pa)
+
+
+def test_songs_keep_the_name_of_who_left(tmp_path):
+    net, a, b, c, pa, pb, pc, sid = shared(tmp_path)
+    b.db.add_to_playlist(pb, [song("three", "Three")])
+    b.together.tick()
+    net.turn()
+    b.together.leave(sid)
+    net.turn()
+    three_ = song("three").id
+    assert a.together.of(pa)["who"][three_] == "Bo" == c.together.of(pc)["who"][three_]
+    c.together.leave(sid)
+    net.turn()
+    a.together.share(pa, [c.keys.public.hex()])  # someone who comes later sees it too
+    net.turn()
+    again = c.together.join(sid)["playlist"]
+    net.turn()
+    assert c.together.of(again)["who"][three_] == "Bo"
+
+
 # ---- party ----
 def party(client):
     st = client.app.state

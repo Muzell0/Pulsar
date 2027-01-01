@@ -187,10 +187,11 @@ export async function battle(main, gid, alive, cleanup) {
   const draw = () => {
     const b = d.battles[0], on = b && b.state !== "done", past = d.battles.filter((x) => x.state === "done");
     const song = (s, more = "", at = null) => `<button class="battle-song" ${at === null ? "disabled" : `data-hear="${at}"`}>${coverHTML(s.cover)}<span><b>${esc(s.title)}</b><small>${esc(artists(s))}</small></span></button>${more}`;
-    const podium = (x) => `<ol class="battle-out">${x.result.map((r, i) => `<li${i ? "" : ' class="won"'}>${song(x.songs[r.at], `<em>${esc(r.who)}</em><b>${plural(r.votes, "vote")}</b>`, `${x.id}.${r.at}`)}</li>`).join("")}</ol>`;
+    const tie = (x) => { const top = x.result.filter((r) => r.votes === x.result[0].votes); return !x.result[0].votes ? "Nobody voted." : top.length > 1 ? `It's a tie between ${top.map((r) => esc(r.who)).join(" and ")}.` : ""; };
+    const podium = (x) => `${tie(x) ? `<p class="page-sub">${tie(x)}</p>` : ""}<ol class="battle-out">${x.result.map((r) => `<li${r.votes && r.votes === x.result[0].votes ? ' class="won"' : ""}>${song(x.songs[r.at], `<em>${esc(r.who)}</em><b>${plural(r.votes, "vote")}</b>`, `${x.id}.${r.at}`)}</li>`).join("")}</ol>`;
     main.innerHTML = `<div class="page battle-page">${subHead("Playlist battle")}<h1 class="page-title">${on ? esc(b.theme) : "Playlist battle"}</h1><p class="page-sub"><a href="#/messages/group-${gid}"><b>${esc(d.name)}</b></a></p>
       ${!on ? "" : b.state === "songs" ? `<p class="lede">Send one song that fits. Nobody sees whose is whose until the votes are in. ${b.sent} of ${b.people} sent, ${left(b.ends)} left.</p>${b.mine ? `<h2 class="shelf-title">Yours</h2><div class="battle-mine">${song(b.mine)}</div>` : ""}<button class="${b.mine ? "ghost" : "pill"}" data-enter>${b.mine ? "Change it" : "Pick your song"}</button>`
-        : `<p class="lede">Listen, then vote for your favorite. ${b.votes} of ${b.sent} voted, ${left(b.ends)} left.</p><button class="ghost" data-all>${icon("i-play")}Play them all</button><ol class="battle-vote">${b.songs.map((s, i) => `<li>${song(s, i === b.own ? "<small>Yours</small>" : `<button class="${b.vote === i ? "pill" : "ghost"} small" data-vote="${i}" aria-pressed="${b.vote === i}">${b.vote === i ? "Your vote" : "Vote"}</button>`, `${b.id}.${i}`)}</li>`).join("")}</ol>`}
+        : `<p class="lede">Listen, then vote for your favorite. ${b.votes} of ${b.people} voted, ${left(b.ends)} left.</p><button class="ghost" data-all>${icon("i-play")}Play them all</button><ol class="battle-vote">${b.songs.map((s, i) => `<li>${song(s, i === b.own ? "<small>Yours</small>" : `<button class="${b.vote === i ? "pill" : "ghost"} small" data-vote="${i}" aria-pressed="${b.vote === i}">${b.vote === i ? "Your vote" : "Vote"}</button>`, `${b.id}.${i}`)}</li>`).join("")}</ol>`}
       ${on && b.host ? `<p class="lineup-acts"><button class="ghost small" data-next>${b.state === "songs" ? "Start the vote now" : "Count the votes now"}</button>${b.weekly ? `<button class="ghost small" data-stop>Stop doing this every week</button>` : ""}</p>` : ""}
       ${on ? "" : d.mine ? `<form class="block battle-new"><h2>${past.length ? "Next theme" : "Start one"}</h2><p>Everyone in ${esc(d.name)} sends a song in secret, then the group votes. Three days to send, two to vote, or sooner when everyone's done.</p><label class="field">Theme<input name="theme" maxlength="80" placeholder="Leave empty and Pulsar picks one"></label><label class="switch"><input type="checkbox" name="weekly"> A new theme every week</label><button class="pill">Start</button></form>` : `<p class="empty">Whoever made ${esc(d.name)} starts the battles, because their PC collects the songs.</p>`}
       ${past.map((x) => `<h2 class="shelf-title">${esc(x.theme)}</h2>${x.result.length ? podium(x) : `<p class="empty">Not enough songs came in.</p>`}`).join("")}</div>`;
@@ -268,22 +269,23 @@ export function sendVoice(fid, sound, text, track, start) {
 }
 
 // ---------- a playlist as a web page ----------
+const PAGE_HOLDS = 150;  // songs: more, and the link gets too long for chat apps
 /** The whole list packed small: it goes after the # of the link, which browsers never send to the site. */
 export async function pack(name, tracks) {
-  const rows = tracks.filter((t) => t.id?.startsWith("yt:")).slice(0, 150).map((t) => [t.id.slice(3), t.title.slice(0, 90), artists(t).slice(0, 60), Math.round(t.duration || 0)]);
+  const rows = tracks.filter((t) => t.id?.startsWith("yt:")).slice(0, PAGE_HOLDS).map((t) => [t.id.slice(3), t.title.slice(0, 90), artists(t).slice(0, 60), Math.round(t.duration || 0)]);
   const raw = await new Response(new Blob([JSON.stringify([name.slice(0, 100), rows])]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer();
   return btoa(Array.from(new Uint8Array(raw), (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 export async function linkFor(name, tracks) {
-  const can = tracks.filter((t) => t.id?.startsWith("yt:")), rest = tracks.length - can.length;
+  const can = tracks.filter((t) => t.id?.startsWith("yt:")), rest = tracks.length - can.length, first = can.length > PAGE_HOLDS ? `, the first ${PAGE_HOLDS} songs` : "";
   if (!can.length) return toast("None of these songs are on YouTube, so other people couldn't play them");
   const [{ url }, code] = await Promise.all([api("/api/list-page").catch(() => ({})), pack(name, tracks)]);
   const page = url && `${url}#${code}`, yt = `https://www.youtube.com/watch_videos?video_ids=${can.slice(0, 50).map((t) => t.id.slice(3)).join(",")}`;
   const d = openDialog("link-dialog", "sift-dialog");
   d.innerHTML = `<h2>${esc(name)}, for anyone</h2><p class="page-sub">They don't need Pulsar or an account.${rest ? ` ${plural(rest, "song")} from other places stay${rest === 1 ? "s" : ""} out.` : ""}</p><div class="link-ways">
-    ${page ? `<button data-copy="page">${icon("i-link")}<span><b>Copy a link to a page</b><small>Covers, titles and a player. The songs are inside the link, so nothing is stored anywhere.</small></span></button>` : ""}
+    ${page ? `<button data-copy="page">${icon("i-link")}<span><b>Copy a link to a page</b><small>Covers, titles and a player${first}. The songs are inside the link, so nothing is stored anywhere.</small></span></button>` : ""}
     <button data-copy="yt">${icon("i-yt")}<span><b>Copy a YouTube link</b><small>Opens as a queue on YouTube${can.length > 50 ? ", the first 50 songs" : ""}.</small></span></button>
-    <button data-file>${icon("i-down")}<span><b>Save it as a web page</b><small>One file to send or put online. It opens in any browser.</small></span></button></div><div class="dialog-actions"><button class="ghost" data-close>Close</button></div>`;
+    <button data-file>${icon("i-down")}<span><b>Save it as a web page</b><small>One file to send or put online${first}. It opens in any browser.</small></span></button></div><div class="dialog-actions"><button class="ghost" data-close>Close</button></div>`;
   d.onclick = async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
