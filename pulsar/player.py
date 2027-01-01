@@ -128,6 +128,9 @@ class Player:
         self.on_resume_point: Callable[[str, float | None], None] | None = None
         self.on_spoken: Callable[[Track, float, bool], None] | None = None  # a podcast or audiobook got this far (or ended)
         self._resume_saved: tuple[str, float] | None = None  # (track id, when it was last saved)
+        # Keeping the queue for after a restart (leftoff.py). True: the songs may have changed, False: only the spot.
+        self.on_keep: Callable[[bool], None] | None = None
+        self.unwritten: bool = False  # this queue was made or changed in a private session, so it's never written down
 
     # ---- read side ---------------------------------------------------------
     @property
@@ -297,12 +300,13 @@ class Player:
 
     # ---- queue commands ----------------------------------------------------
     def play(self, tracks: list[Track], start: int | None = 0, requester: str | None = None,
-             shuffle: bool | None = None, source: dict | None = None, at: float | None = None) -> None:
+             shuffle: bool | None = None, source: dict | None = None, at: float | None = None, finish: str | None = None) -> None:
         """Replace the queue with `tracks` and start at `start`.
 
         start=None means "from the top", which with shuffle on is a random song.
         shuffle=True/False also turns shuffle on or off (the Shuffle play button).
         at= starts that song at a spot. Episodes and books keep their order.
+        finish= the music is meant to end with the last song, and what for ("timer", "drive").
         With shuffle on, the chosen song plays first and the rest follow in a shuffled order.
         """
         if not tracks:
@@ -321,7 +325,7 @@ class Player:
         self.queue = [tracks[j] for j in order]
         self._keys = [float(j) for j in order]
         self._play_gen += 1
-        self.finish = None
+        self.finish, self.unwritten = finish, self.private
         self._suggested = {}
         self._source = (source, frozenset(t.id for t in tracks)) if source else None
         self._ensure_output(requester)
@@ -358,19 +362,28 @@ class Player:
     def put_away(self) -> dict:
         """Empties the player and returns what was in it, for bring_back()."""
         self._save_resume()
-        kept = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index, "source": self._source,
-                "suggested": dict(self._suggested), "position": self.live_position(), "private": self.private,
-                "other": self.other}
+        kept = {**self.as_it_is(), "private": self.private, "other": self.other}
         self.bring_back(None)
         return kept
 
-    def bring_back(self, kept: dict | None) -> None:
-        kept = kept or {"queue": [], "keys": [], "index": -1, "source": None, "suggested": {}, "position": 0.0, "private": False}
-        self.other = kept.get("other")
-        self.queue, self._keys, self.index = kept["queue"], kept["keys"], kept["index"]
-        self._source, self._suggested, self.private = kept["source"], kept["suggested"], kept["private"]
+    def as_it_is(self) -> dict:
+        """The queue and the spot in it, to come back to later."""
+        return {"queue": list(self.queue), "keys": list(self._keys), "index": self.index, "source": self._source,
+                "suggested": dict(self._suggested), "position": self.live_position(), "finish": self.finish, "once": self.once,
+                "unwritten": self.unwritten}
+
+    def _take(self, kept: dict) -> None:
+        self.queue, self._keys, self.index = list(kept["queue"]), list(kept["keys"]), kept["index"]
+        self._source, self._suggested = kept["source"], dict(kept["suggested"])
+        self.finish, self.once, self.unwritten = kept["finish"], kept["once"], kept["unwritten"]
         self._play_gen += 1
-        self.position, self.position_at, self.playing = kept["position"], time.time(), False
+        self.position, self.position_at = float(kept["position"]), time.time()
+
+    def bring_back(self, kept: dict | None) -> None:
+        kept = kept or {"queue": [], "keys": [], "index": -1, "source": None, "suggested": {}, "position": 0.0,
+                        "finish": None, "once": None, "unwritten": False, "private": False, "other": None}
+        self._take(kept)
+        self.other, self.private, self.playing = kept["other"], kept["private"], False
         self._changed()
 
     # ---- two queues ----
@@ -409,9 +422,7 @@ class Player:
             return None
         if {t.id for t in new_tracks} == {t.id for t in self.queue}:
             return None  # the same list again (another song in the same album or playlist)
-        return {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
-                "suggested": dict(self._suggested), "position": self.live_position(), "playing": self.playing,
-                "source": self._source, "replaced_by": frozenset(t.id for t in new_tracks)}
+        return {**self.as_it_is(), "playing": self.playing, "replaced_by": frozenset(t.id for t in new_tracks)}
 
     def unreplace(self, undo: dict) -> None:
         """Undo a Play that replaced the queue: the old queue comes back, at the same spot.
@@ -419,11 +430,7 @@ class Player:
         in it is fine; playing something else, or adding to it, isn't)."""
         if frozenset(t.id for t in self.queue) != undo["replaced_by"]:
             raise ValueError("Something else started playing since, so the old queue can't come back")
-        self.queue, self._keys, self.index = list(undo["queue"]), list(undo["keys"]), undo["index"]
-        self._suggested = dict(undo.get("suggested") or {})
-        self._source = undo.get("source")
-        self._play_gen += 1
-        self.position, self.position_at = float(undo["position"]), time.time()
+        self._take(undo)
         self.playing = bool(undo["playing"]) and self.output is not None
         self._changed()
         self._announce_upcoming()
@@ -533,8 +540,9 @@ class Player:
     def clear(self, keep_current: bool = True) -> dict:
         """Empty the queue (keeping the song that's playing). Returns what unclear() needs."""
         undo = {"queue": list(self.queue), "keys": list(self._keys), "index": self.index,
-                "current_id": self.current.id if self.current else None, "gen": self._play_gen, "suggested": dict(self._suggested)}
-        self._suggested = {}
+                "current_id": self.current.id if self.current else None, "gen": self._play_gen, "suggested": dict(self._suggested),
+                "finish": self.finish}
+        self._suggested, self.finish = {}, None
         if keep_current and self.current:
             self.queue = [self.current]
             self._keys = [self._keys[self.index]]
@@ -555,6 +563,7 @@ class Player:
         self._keys = list(undo["keys"]) + self._keys[kept:]
         self.index = undo["index"]
         self._suggested = {**undo.get("suggested", {}), **self._suggested}
+        self.finish = undo["finish"]
         self._changed()
         self._announce_upcoming()
 
@@ -990,7 +999,12 @@ class Player:
             self.playing = playing
             self._changed()
         else:
-            self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
+            self._moved()
+
+    def _moved(self) -> None:
+        self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
+        if self.on_keep:
+            self.on_keep(False)
 
     def external_ended(self) -> None:
         if self.sleep_after_song:
@@ -1014,7 +1028,7 @@ class Player:
             self.playing = playing
             self._changed()
         else:
-            self._broadcast({"type": "position", "position": self.position, "playing": self.playing})
+            self._moved()
 
     # ---- internals -----------------------------------------------------------
     def _start(self, i: int, autoplay: bool = True, at: float | None = None) -> None:
@@ -1094,10 +1108,13 @@ class Player:
         if queue_changed:
             self._queue_key = key
             self.queue_rev += 1
+            self.unwritten = bool(self.queue) and (self.unwritten or self.private)
         msg = {"type": "state", "state": self.snapshot(with_queue=queue_changed)}
         if extra:
             msg.update(extra)
         self._broadcast(msg)
+        if self.on_keep:
+            self.on_keep(True)
         if self.on_change:
             try:
                 self.on_change(extra or {})

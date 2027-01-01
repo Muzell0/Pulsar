@@ -41,6 +41,7 @@ from .hey import Hey
 from .cards import Cards
 from .running import Run
 from .keys import Keys
+from .leftoff import LeftOff
 from .onair import OnAir
 from .helpers import Helpers
 from .gigs import Gigs
@@ -233,7 +234,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
         ))
         app.state.plugins.start()
         trace.step("Plugins")
-        background = []
+        background = [asyncio.create_task(app.state.left_off.start())]
         if scan_on_start:
             trace.step("Ready")
             trace.opened()
@@ -248,6 +249,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             d = pc.load(settings.data_dir).get("discord") or {}
             app.state.discord.set(bool(d.get("on")), d.get("app_id", ""))
         yield
+        app.state.left_off.flush()
         await app.state.speakers.close()
         app.state.people.stop()
         app.state.focus.stop(tell=False)
@@ -332,6 +334,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.coming = Coming(app.state)
     app.state.fixes, app.state.sections = Fixes(app.state.past, player), Sections(app.state.past)
     app.state.people = People(app.state, Profiles(settings.data_dir), db, prefs, lambda changes: save_prefs(settings.data_dir, changes))
+    app.state.left_off = LeftOff(player, app.state.people.profiles.folder(app.state.people.now.id), lambda: app.state.games._kept)
     app.state.onair = OnAir(app.state)
     player.blocked = lambda t: app.state.people.blocked(t) or app.state.onair.why(t)
     app.state.spotify_playback = SpotifyPlayback(app.state.spotify, player, app.state.db, settings)

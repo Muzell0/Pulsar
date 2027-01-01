@@ -73,9 +73,7 @@ async def timer(body: TimerIn, request: Request):
         raise HTTPException(400, "Not enough songs of the right lengths there. Pick a bigger playlist or more minutes.")
     before = p.replace_snapshot(picked)
     p.set_repeat("off")
-    p.play(picked, start=0, requester=_client(request), shuffle=False)
-    p.finish = "timer"
-    p._changed()
+    p.play(picked, start=0, requester=_client(request), shuffle=False, finish="timer")
     return {"songs": len(picked), "ends": time.time() + total, "undo": st.undo.add(lambda: p.unreplace(before)) if before else None}
 
 

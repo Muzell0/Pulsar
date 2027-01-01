@@ -31,6 +31,7 @@ def test_drive_plays(client):
         st.db.like(yt_track(f"v{i}", f"V{i}", f"B{i}", 140 + (i * 41) % 170))
     r = client.post("/api/player/drive", json={"minutes": 25}).json()
     assert abs(r["ends"] - time.time() - 1500) < 60 and st.player.queue[-1].title == r["last"]
+    assert client.get("/api/player").json()["finish"] == "drive"  # so autoplay adds nothing when you've arrived
     assert client.post("/api/player/drive", json={"minutes": 600}).status_code == 400
 
 

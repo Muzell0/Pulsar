@@ -50,7 +50,7 @@ async def drive(body: DriveIn, request: Request):
     if not picked or abs(total - body.minutes * 60) > 60:
         raise HTTPException(400, "Not enough songs of the right lengths there. Pick a bigger playlist or a longer drive.")
     p.set_repeat("off")
-    undo = _plays(st, picked, request, start=0)
+    undo = _plays(st, picked, request, start=0, finish="drive")
     return {"songs": len(picked), "ends": time.time() + total, "last": picked[-1].title, "undo": undo}
 
 

@@ -148,10 +148,12 @@ class People:
         if new is old:
             return
         st = self.state
+        st.left_off.flush()
         old.queue = st.player.put_away()
         self._point_at(new)
         st.spotify_playback.use(new.spotify, new.db)
-        st.player.bring_back(new.queue)
+        st.left_off.move(self.profiles.folder(new.id))
+        st.player.bring_back(new.queue or st.left_off.read())
         st.player.drop_blocked()
         new.offline.wake()
         st.player._broadcast({"type": "profile"})  # every open page starts over as this person
