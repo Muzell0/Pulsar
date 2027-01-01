@@ -167,9 +167,9 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .alarm-more { margin: 14px 0; }
 .alarm-more summary { cursor: pointer; color: var(--star); font-size: 14px; }
 .alarm-snooze { display: flex; align-items: center; gap: 10px; font-size: 14px; }
-.alarm-snooze select, .focus-dialog select { font: inherit; font-size: 15px; color: var(--star); background: var(--night); border: 1px solid color-mix(in srgb, var(--star) 20%, transparent); border-radius: calc(8px * var(--round)); padding: 8px 10px; }
+.alarm-snooze select, .focus-dialog select, .field select { font: inherit; font-size: 15px; color: var(--star); background: var(--night); border: 1px solid color-mix(in srgb, var(--star) 20%, transparent); border-radius: calc(8px * var(--round)); padding: 8px 10px; }
 .focus-dialog label { display: grid; gap: 6px; font-size: 13px; margin-bottom: 16px; }
-.focus-dialog select { width: 100%; }
+:is(.focus-dialog, .field) select { width: 100%; }
 
 /* ---- the command box (js/command.js) ---- */
 .command-box { width: min(calc(92vw / var(--zoom)), 600px); max-width: 92vw; padding: 0; margin-top: 12vh; overflow: hidden; }

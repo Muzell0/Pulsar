@@ -13,6 +13,34 @@ export const init = (k) => { kit = k; };
 export const subHead = (title, action = "", back = "#/home") => `<div class="sub-head only-phone">
   <a class="round-btn" data-back href="${back}" aria-label="Back"><svg><use href="#i-chev-left"/></svg></a><b>${esc(title)}</b><span>${action}</span></div>`;
 
+/** Pages that don't bring that bar get one here, so there's a way back from everywhere (a phone's home-screen app has no
+ *  Back button of its own). Albums, artists and playlists keep their big title and only get the button. Games and the like
+ *  draw themselves again at every step, so it's looked at again each time. tabs: pages that are a tap away anyway. */
+export function phoneHeads(main, tabs) {
+  const add = () => {
+    const page = $(":scope > .page", main), hero = $(":scope > .hero", main), at = hero ? main : page;
+    if (!at || tabs(main.dataset.page) || $("[data-back].round-btn", main)) return;
+    const title = hero ? null : $(":scope > .page-title, :scope > :is(.week-head, .map-head) .page-title", page);
+    at.insertAdjacentHTML("afterbegin", subHead("", "", $(":scope > .look-back, :scope > .map-head > .look-back", page ?? main)?.getAttribute("href") || "#/home"));
+    const head = at.firstElementChild;
+    if (!title) return head.classList.add("over");
+    const say = () => { $("b", head).textContent = title.textContent; };
+    say();
+    new MutationObserver(say).observe(title, { childList: true, characterData: true, subtree: true });  // "Yes! 120 points"
+  };
+  new MutationObserver(() => { add(); showChosen(main); }).observe(main, { childList: true });
+}
+/** On a phone a row of tabs goes off the side: the one you're on is scrolled into it. */
+export function showChosen(main) {
+  if (innerWidth > 720) return;
+  for (const row of $$(".chips, .home-chips, .seg", main)) {
+    const on = $('[aria-current="page"], [aria-pressed="true"], [aria-selected="true"]', row);
+    if (!on || row.scrollWidth <= row.clientWidth) continue;
+    const a = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+    row.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }
+}
+
 let steps = 0;  // pages opened since Pulsar started: with none, Back has nowhere to go but the link
 window.addEventListener("hashchange", () => { steps += 1; });
 document.addEventListener("click", (e) => {

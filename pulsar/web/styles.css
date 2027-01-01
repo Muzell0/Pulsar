@@ -113,6 +113,7 @@
    whatever the app's size is set to. */
 :root { --home: calc(max(env(safe-area-inset-bottom, 0px), var(--home-bar, 0px)) / var(--zoom, 1)); }
 html, body { height: 100%; margin: 0; overflow: hidden; }
+body { overflow: clip; }  /* hidden still lets a jump to something on the page push the whole window up */
 body {
   background: var(--void);
   color: var(--star);
@@ -143,6 +144,7 @@ svg { width: 1em; height: 1em; flex: none; }
   padding: 0 var(--gap);
   height: calc(100dvh / var(--zoom));
   overflow: hidden;
+  overflow: clip;
 }
 .app.np-off { grid-template-columns: var(--lib-w, var(--lib-d)) minmax(0, 1fr) 0; grid-template-areas: "top top top" "lib main main" "bar bar bar"; }
 .app.np-off .np { display: none; }
@@ -1302,8 +1304,13 @@ dialog input:focus { border-color: var(--star); outline: none; }
 @media (max-width: 720px) {
   .sub-head.only-phone { display: grid !important; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; position: sticky; top: 0; z-index: 5; margin: -16px -14px 14px; padding: 12px 14px 10px; text-align: center; font-size: 16px; background: color-mix(in srgb, var(--night) 88%, transparent); backdrop-filter: blur(14px); }
   .main > .sub-head.only-phone { margin: 0; }
+  .page:has(> .sub-head:not(.over)) > .chips:not(.flat) { top: 62px; }
+  .main:has(.sub-head:not(.over)) { scroll-padding-top: 66px; }
+  .sub-head.only-phone.over { height: 0; padding: 0 14px; margin: 0; background: none; backdrop-filter: none; align-items: start; pointer-events: none; }
+  .sub-head.over .round-btn { margin-top: 10px; pointer-events: auto; background: color-mix(in srgb, var(--night) 55%, transparent); }
+  .sub-head:not(.over) ~ .look-back, .sub-head:not(.over) ~ :is(.week-head, .map-head) :is(.page-title, .look-back) { display: none !important; }
   .sub-head .round-btn { width: 44px; height: 44px; background: color-mix(in srgb, var(--star) 11%, transparent); color: var(--star); }
-  .sub-head ~ .page-title { display: none; }
+  .sub-head:not(.over) ~ .page-title { display: none; }
   .stat-grid { gap: 8px; } .stat-grid > div { gap: 8px; }
   .stat-card { padding: 12px 10px; } .stat-card strong { font-size: 21px; }
   .week-bars a { grid-template-columns: 104px 1fr 66px; gap: 10px; font-size: 14px; }

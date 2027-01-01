@@ -332,6 +332,6 @@ dialog:not([open])::backdrop { opacity: 0; }
 .menu.sheet header span { min-width: 0; display: grid; gap: 1px; } .menu.sheet header :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu.sheet header small { color: var(--haze); font-size: 14px; }
 @media (max-width: 720px) {
-  .page:has(> .sub-head) > :is(.page-title, .seg) { display: none; }
+  .page:has(> .sub-head:not(.over)) > :is(.page-title, .seg) { display: none; }
   .customize:has(> .sub-head) .jump { top: 66px; }
 }

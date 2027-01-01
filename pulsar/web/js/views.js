@@ -97,6 +97,7 @@ let sidebar;        // the Your Library list on the left
 export function init(context) {
   ctx = context;
   you.init({ ctx, TrackList });
+  you.phoneHeads($("#main"), (name) => ["home", "search", "library"].includes(name) || hasTab(name));
   past.init({ ctx, TrackList });
   find.init({ ctx });
   tidy.init({ ctx, TrackList, page: { heroHTML, actionsHTML, wireActions } });
@@ -483,6 +484,7 @@ export async function render(route) {
   worlds.leave(name);
   const arg = decodeURIComponent(rest.join("/"));
   const page = PAGES[name] ?? PAGES.home;
+  main.dataset.page = name in PAGES ? name : "home";
   if (name !== "search") main.innerHTML = skeletonHTML();
   main.scrollTop = 0;
   try {
@@ -494,6 +496,7 @@ export async function render(route) {
   if (token === pageToken) {
     tintPage(main, () => token === pageToken);
     wireShelves(main);  // arrows on the sideways shelves
+    you.showChosen(main);
   }
   renderLibraryList();
 }
@@ -1834,7 +1837,7 @@ PAGES.lyrics = async function lyrics(main, _, alive) {
     main.innerHTML = `<div class="lyrics-page"><div class="lyrics-empty"><h2>Lyrics</h2><p>Play something and its lyrics show up here.</p></div></div>`;
     return;
   }
-  const head = (note) => `<header class="lyrics-head">${coverHTML(t.cover)}<div class="meta"><b>${esc(t.title)}</b><span>${note}</span></div>
+  const head = (note) => `<header class="lyrics-head"><a class="round-btn only-phone" data-back href="#/now" aria-label="Back"><svg><use href="#i-chev-left"/></svg></a>${coverHTML(t.cover)}<div class="meta"><b>${esc(t.title)}</b><span>${note}</span></div>
     <button class="icon-btn" data-act="lyrics-more" aria-label="Lyrics options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button></header>`;
   const wrap = (inner) => `<div class="lyrics-page">${inner}</div>`;
   main.innerHTML = wrap(head("Finding lyrics…"));
