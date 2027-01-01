@@ -1,11 +1,16 @@
 """One song's own page of things: where it starts and ends, stars, a note, tags, and what it's made of."""
 from __future__ import annotations
 
+import asyncio
+from pathlib import PurePosixPath
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..models import Track
-from ..songs import clean_tag, file_format, format_words
+from ..plugins import PluginError
+from ..songs import clean_tag, file_format, format_words, quality
 from .library import _decorate
 
 router = APIRouter(prefix="/api")
@@ -101,8 +106,16 @@ async def what_format(track_id: str, request: Request):
             raise HTTPException(502, f"Couldn't look at that song: {e}")
     elif track_id.startswith("sc:"):
         where = "SoundCloud"
+    elif track_id.startswith("pod:") and (url := st.podcasts.audio(track_id)):
+        where, f = f"The podcast's own site ({st.podcasts.episode(track_id)['show']})", {"codec": PurePosixPath(urlsplit(url).path).suffix[1:6]}
+    elif track_id.startswith("plug:"):
+        try:
+            got = await st.plugins.where(track_id)
+        except PluginError as e:
+            raise HTTPException(502, str(e))
+        where, f = "A plugin", {} if isinstance(got, str) else await asyncio.to_thread(file_format, str(got))
     else:
         raise HTTPException(404, "Unknown song")
     level = st.db.get_loudness(track_id)
     return {"where": where, "words": format_words(f) or "The format isn't known until it's played once",
-            "lufs": level["lufs"] if level else None}
+            "quality": quality(f), "lufs": level["lufs"] if level else None}

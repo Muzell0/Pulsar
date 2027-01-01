@@ -29,16 +29,21 @@ function form(id, html, send) {
 }
 
 // ---------- when does this end? ----------
-/** The seconds of music left, or null when it doesn't end by itself. */
-export function left(s, position) {
-  if (!s?.current || s.repeat !== "off" || s.current.live) return null;
-  const length = (t) => t.duration || 0;
-  let sum = Math.max(0, length(s.current) - position) + (s.once ? length(s.current) : 0);
-  for (const t of s.queue.slice(s.index + 1)) { if (!length(t)) return null; sum += Math.max(0, length(t) - (s.crossfade || 0)); }
-  return sum / (s.speed || 1);
+/** The seconds of music left, or null when it doesn't end by itself. asleep: seconds until the sleep timer stops it. */
+export function left(s, position, asleep = null) {
+  if (!s?.current || s.current.live) return null;
+  // Where a song starts and ends when it's trimmed. Pulsar says so for this song and the next one.
+  const trims = { [s.auto_next?.id]: s.auto_next?.trim, [s.current.id]: s.trim }, speed = s.speed || 1;
+  const end = (t) => trims[t.id]?.end ?? t.duration ?? 0, length = (t) => Math.max(0, end(t) - (trims[t.id]?.start ?? 0));
+  let sum = Math.max(0, end(s.current) - position);
+  if (s.sleep?.end_of_song) return end(s.current) ? sum / speed : null;
+  if (s.repeat !== "off") return asleep;
+  if (s.once) sum += length(s.current);
+  for (const t of s.queue.slice(s.index + 1)) { if (!length(t)) return asleep; sum += Math.max(0, length(t) - (s.crossfade || 0)); }
+  return Math.min(sum / speed, asleep ?? Infinity);
 }
-export function endWords(s, position, now = new Date()) {
-  const secs = left(s, position);
+export function endWords(s, position, now = new Date(), asleep = null) {
+  const secs = left(s, position, asleep);
   if (secs === null) return "";
   const m = Math.max(1, Math.round(secs / 60)), h = Math.floor(m / 60);
   const long = h ? `${h} hr${m % 60 ? ` ${m % 60} min` : ""}` : plural(m, "minute");

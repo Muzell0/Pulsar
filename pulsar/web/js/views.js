@@ -1499,7 +1499,7 @@ function playbackHTML(cf, normalize = "normal", autoplay = true, silence = false
       <h2>Playback</h2>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Autoplay.</b> When your queue runs out, keep going with similar songs. Songs you keep out of radio stay out of this too.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-autoplay" ${autoplay ? "checked" : ""}>Autoplay similar songs</label>
-      <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them.</p>
+      <p style="margin-bottom:10px"><b style="color:var(--star)">Skip silence.</b> Jumps over the quiet gaps some songs have at the start and the end. Pulsar has to have looked at a song once, so a song's first play may still have them. In podcasts and audiobooks it hurries through the pauses too, when a PC or Android phone plays them.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-silence" ${silence ? "checked" : ""}>Skip silence</label>
       <p style="margin-bottom:10px"><b style="color:var(--star)">Fade when you pause.</b> Pausing and playing fades for half a second, not a hard cut. On this device only. iPhones don't let an app do this.</p>
       <label class="switch" style="margin-bottom:22px"><input type="checkbox" id="set-softpause" ${softPause() ? "checked" : ""}>Fade when you pause</label>

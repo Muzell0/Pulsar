@@ -449,3 +449,35 @@ def test_engine_waits_for_a_preview_on_iphones(tmp_path):
       assert.equal(main.paused, true, "paused meanwhile: it stays paused");
       console.log("ok");
     """)
+
+
+@needs_node
+def test_engine_hurries_through_pauses_in_podcasts(tmp_path):
+    run_js(tmp_path, FAKE_BROWSER.replace("@UA@", WINDOWS_UA) + """
+      const e = new Engine(main, {}), P = { ...A, spoken: true };
+      main.playbackRate = 1;
+      let loud = 0.2;
+      e.ear = { getFloatTimeDomainData: (b) => b.fill(loud) };
+      e.heard = new Float32Array(8);
+      const on = (v, extra) => e.sync(st(v, A, { current: P, skip_silence: true, speed: 1.2, ...extra }), true);
+      on(1);
+      main.at(50);
+      await wait(700);
+      assert.equal(main.playbackRate, 1.2, "talking plays at your speed");
+      loud = 0.001;
+      await wait(300);
+      assert.equal(main.playbackRate, 1.2, "a breath isn't a pause");
+      await wait(500);
+      assert.equal(main.playbackRate, 3);
+      on(2);
+      assert.equal(main.playbackRate, 3, "a message from the server doesn't break it off");
+      loud = 0.2;
+      await wait(120);
+      assert.equal(main.playbackRate, 1.2, "and back as soon as there are words");
+      loud = 0;
+      await wait(800);
+      on(3, { skip_silence: false });
+      assert.equal(main.playbackRate, 1.2);
+      assert.equal(e.pauseTimer, null);
+      process.exit(0);
+    """)

@@ -165,9 +165,19 @@ export async function copies(t, done = again) {
   store.absorb(r.copies.map((c) => c.track));
   const off = (c) => { const s = c.track.duration - t.duration; return t.duration && c.track.duration && Math.abs(s) >= 2 ? `, ${Math.round(Math.abs(s))} s ${s > 0 ? "longer" : "shorter"}` : ""; };
   $("[role=status]", d).outerHTML = r.copies.length ? `<ul class="copy-list">${r.copies.map((c, i) => `<li><button class="copy-hear" data-hear="${i}" aria-label="Listen to ${esc(c.track.title)}">${coverHTML(c.track.cover)}<svg aria-hidden="true"><use href="#i-play"/></svg></button>
-      <span><b>${esc(c.track.title)}</b><small>${esc(artists(c.track))}</small><small>${esc(c.where)}, ${clock(c.track.duration)}${off(c)}</small></span>${r.have ? `<button class="ghost small" data-use="${i}">Use this one</button>` : ""}</li>`).join("")}</ul>
+      <span><b>${esc(c.track.title)}</b><small>${esc(artists(c.track))}</small><small>${esc(c.where)}, ${clock(c.track.duration)}${off(c)}</small><small data-sound="${i}"></small></span>${r.have ? `<button class="ghost small" data-use="${i}">Use this one</button>` : ""}</li>`).join("")}</ul>
       ${r.have ? `<p class="setting-sub">Listen first. The one you pick takes this song's place in every playlist and in Liked Songs.</p>` : ""}`
     : `<p class="setting-sub">No other copy that's surely the same song.</p>`;
+  // How the likeliest ones sound, next to the one you have: each has to be asked, so they fill in one by one.
+  const sound = (x) => api(`/api/format/${encodeURIComponent(x.id)}`).catch(() => null);
+  const mine = r.copies.length ? sound(t) : null;
+  r.copies.slice(0, 4).forEach(async (c, i) => {
+    const [had, f] = await Promise.all([mine, sound(c.track)]), el = $(`[data-sound="${i}"]`, d);
+    if (!f?.quality || !el) return;
+    const better = had?.quality && f.quality > had.quality * 1.1;
+    el.textContent = `${f.words}${better ? ". Better than yours" : had?.quality && had.quality > f.quality * 1.1 ? ". Yours is better" : ""}`;
+    el.classList.toggle("better", !!better);
+  });
   d.onclick = async (e) => {
     if (e.target.closest("[data-close]")) return d.close();
     const hear = e.target.closest("[data-hear]"), use = e.target.closest("[data-use]");

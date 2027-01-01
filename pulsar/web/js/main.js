@@ -493,6 +493,7 @@ const controls = {
   },
   sleep: (el) => sleepMenu(el),
   tune: (el) => tune.menu(el),
+  stop: () => (state?.current ? tune.stopAfter() : toast("Play something first")),
   repeat: async () => {
     const mode = { off: "all", all: "one", one: "off" }[state?.repeat ?? "off"];
     if (await attempt(() => post("/api/player/repeat", { mode }))) {
@@ -596,7 +597,7 @@ watch.init({ play, openLink: views.openLink });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.39 : 1)); } });
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
 ears.init({ pause: hush, cap: (c) => engine.setCap(c), quieter: () => nudgeVolume(-0.15),
-  playing: () => (isOutput() && state?.playing && !state.external ? { volume: curve(Math.min(state.volume, engine.cap ?? 1)), lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (engine.audio.pulsarDb || 0) } : null) });
+  playing: () => (isOutput() && state?.playing && !state.external ? { volume: canSetVolume ? curve(Math.min(state.volume, engine.cap ?? 1)) : 1, lufs: engine.levels.get(state.current?.id)?.lufs == null ? null : engine.levels.get(state.current.id).lufs + (canSetVolume ? engine.audio.pulsarDb || 0 : 0) } : null) });
 blind.init({ pause: hush, current: () => (state?.current?.spoken ? null : state?.current), queue: () => state?.queue ?? [], source: () => state?.source });
 let loudWas = null;  // what the volume was before a workout turned it down
 run.init({ loud: (g) => { if (isOutput()) engine.setQuiet(g); else post("/api/player/volume", { value: Math.max(0.02, (loudWas ??= state?.volume ?? 1) * g) }).then(() => { if (g === 1) loudWas = null; }).catch(() => {}); } });
@@ -632,7 +633,7 @@ gadgets.init({
 addEventListener("pulsar:buttons", () => { drawPlayButtons(); if (state) $$('[data-ctl="repeat"]').forEach((b) => { b.dataset.mode = state.repeat; }); });
 timing.init({ go: () => route(), position: () => currentPosition(), current: () => state?.current, playing: () => !!state?.playing, toggle: () => post("/api/player/toggle"), seek: (v) => attempt(() => post("/api/player/seek", { value: v })) });
 spoken.init({ state: () => state, position: () => currentPosition(), play, go: () => route() });
-tune.init({ state: () => state, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
+tune.init({ state: () => state, mine: () => isOutput() && !state?.external, position: () => currentPosition(), setSleep: (body, said) => setSleep(body, said), openSettings, mini: pc.mini, visuals: () => { stage.toggle(() => stage.draw(state)); stage.choose(); }, car: () => car.open(() => state),
   flow,
   calm: { ambient: ambient.row, countdown: () => calm.countdownDialog(), nightstand: calm.nightstand },
   focus: { words: pc.focusWords, stop: pc.focusStop } });
@@ -765,7 +766,7 @@ async function showPast() {
   queueEl.scrollTop = queueEl.scrollHeight - from;  // what you were looking at stays put
 }
 let drawnQueue = "";
-const drawEnds = () => { $("#queue-ends").textContent = state ? sift.endWords(state, currentPosition()) : ""; };
+const drawEnds = () => { $("#queue-ends").textContent = state ? sift.endWords(state, currentPosition(), new Date(), state.sleep && !state.sleep.end_of_song ? sleepLeft() : null) : ""; };
 setInterval(drawEnds, 20000);
 function renderQueue(stay = false) {
   const s = state;

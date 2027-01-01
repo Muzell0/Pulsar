@@ -35,7 +35,7 @@ input[type="range"].looping { --loop: linear-gradient(90deg, transparent var(--l
 .balance-row input { flex: 1; max-width: 260px; }
 .balance-row span, .balance-row output { color: var(--haze); font-size: 13px; }
 @media (hover: none) { .row, .card { -webkit-touch-callout: none; } }
-.bar-side .sleep-btn.at-end .sleep-left { display: none; }  /* no room for the words there: the moon is lit, and the label under the title says it */
+.sleep-btn.at-end .sleep-left { display: none; }  /* no room for the words: the moon and the stop button are lit, and the label under the title says it */
 
 /* ---- stars, tags, notes (js/marks.js) ---- */
 .stars { --n: 0; font: 400 1em/1 sans-serif; letter-spacing: 1px; color: transparent; background: linear-gradient(90deg, #ffb02e calc(var(--n) * 20%), color-mix(in srgb, var(--star) 26%, transparent) 0); -webkit-background-clip: text; background-clip: text; white-space: nowrap; }
@@ -227,6 +227,7 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .tour-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 26px; }
 
 @media (max-width: 1280px) { #btn-mini { display: none; } }
+@media (max-width: 1500px) { #btn-stop { display: none; } }  /* the sleep timer's menu has it too */
 @media (max-width: 720px) {
   .health-btn { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 30; background: var(--rise); box-shadow: 0 6px 20px rgba(0, 0, 0, .5); height: 34px; }
   .command-box { margin-top: 6vh; }
@@ -384,6 +385,7 @@ button.tile { width: 100%; text-align: left; font-family: inherit; color: inheri
 .pill.small { padding: 5px 14px; font-size: 13px; }
 .copies-dialog { width: min(calc(94vw / var(--zoom)), 560px); }
 .copy-list { max-height: 56vh; overflow: auto; margin-top: 0; }
+.copy-list small.better { color: var(--beam); }
 .copy-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .copy-hear { position: relative; flex: none; }
 .copy-hear svg { position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; color: #fff; filter: drop-shadow(0 0 5px #000); opacity: .9; }

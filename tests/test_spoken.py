@@ -111,7 +111,9 @@ def test_find_follow_and_play(world):
     assert t["spoken"] and t["source"] == "podcast" and t["artists"] == ["Night Talk"]
     r = c.get(f"/api/stream/{t['id']}", headers={"Range": "bytes=10-19"})
     assert r.status_code == 206 and r.content == AUDIO[10:20] and r.headers["content-range"].endswith(str(len(AUDIO)))
-    assert c.get("/api/stream/pod:nothere").status_code == 404
+    assert c.get("/api/stream/pod:nothere").status_code == c.get("/api/format/pod:nothere").status_code == 404
+    hears = c.get(f"/api/format/{t['id']}").json()
+    assert "Night Talk" in hears["where"] and hears["words"] == "MP3"
     about = c.get(f"/api/spoken/{t['id']}").json()
     assert about["page"] == f"#/podcast/{pid}" and len(about["chapters"]) == 3
     assert c.post("/api/lyrics", json=t).json()["source"] in ("none", None)

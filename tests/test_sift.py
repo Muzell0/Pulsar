@@ -316,3 +316,11 @@ def test_another_copy_of_a_resting_song_wakes_it_too(client):
     assert client.app.state.rest.has(b)
     client.request("DELETE", f"/api/rest/{b.id}", json=b.model_dump())
     assert not client.app.state.rest.all()
+
+
+def test_when_it_ends_knows_about_the_sleep_timer_and_trims():
+    got = node("""const { left } = await import('""" + (PAGES / "js" / "sift.js").as_uri() + """');
+      const a = { id: 'a', duration: 200 }, b = { id: 'b', duration: 100 }, s = (x) => ({ current: a, queue: [a, b], index: 0, repeat: 'off', ...x });
+      console.log(JSON.stringify([left(s(), 50), left(s({ trim: { start: 0, end: 150 }, auto_next: { id: 'b', trim: { start: 10, end: 90 } } }), 50), left(s({ sleep: { end_of_song: true }, repeat: 'all' }), 50),
+        left(s({ sleep: {} }), 50, 60), left(s({ sleep: {}, repeat: 'all' }), 50, 60), left(s({ sleep: {} }), 50, 9000), left(s({ repeat: 'all' }), 50), left(s({ once: true, trim: { start: 20, end: null } }), 50)]))""")
+    assert got == [250, 180, 150, 60, 60, 250, None, 430]

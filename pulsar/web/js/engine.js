@@ -30,8 +30,10 @@ const EASE_STEPS = 40;   // quarters of a second a beat-matched song takes to fi
 const MISSED_MIX = 6;    // you jumped past the spot where the beats would have lined up: fade like this instead
 const SMOOTH = 0.12;  // seconds: gain changes glide instead of clicking
 const SNAP = 0;       // right away: nothing is playing yet
+const QUIET = 10 ** (-45 / 20), QUIET_MS = 500;  // softer than -45 dB for this long is a pause in the talking
+const HURRY = 2.5, LOOK_MS = 50;                 // how much faster a pause goes, and how often we listen for its end
 
-const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 export class Engine {
   constructor(audio, { onBlocked, onError, onEnergy, wantsEnergy, onPlaying } = {}) {
@@ -155,6 +157,7 @@ export class Engine {
     }
     this.next = upNext(state);
     this.active = isOutput;
+    this.watchPauses(isOutput && state.skip_silence && state.current?.spoken);
     this.effects?.talk(!!state.current?.spoken);
     if (!isOutput || !state.current) {
       this.wantPlaying = false;
@@ -291,7 +294,36 @@ export class Engine {
     r = Number(r) || 1;
     if (el === this.audio) this.rate = r;
     el.defaultPlaybackRate = r;  // a new song in this player starts at it too
+    if (el === this.audio && this.hurrying) return;  // it's a pause in the talking: hurry() goes back to this rate
     if (el.playbackRate !== r) el.playbackRate = r;
+  }
+
+  // ---------- skip silence, in podcasts and books ----------
+  // A song's silence is at its ends, and known beforehand (trim). Here it's the pauses in the talking: they go by faster.
+  watchPauses(on) {
+    if (!!on === !!this.pauseTimer) return;
+    clearInterval(this.pauseTimer);
+    this.pauseTimer = on && this.canFade ? setInterval(() => this.hearPause(), LOOK_MS) : null;
+    if (!on) this.hurry(false);
+  }
+
+  hearPause() {
+    const a = this.audio, now = performance.now(), late = now - (this.looked ?? now) > LOOK_MS * 4;
+    this.looked = now;
+    // Seldom looked (a window in the back can be slowed down): words would fly by before we notice.
+    if (late || !this.ear || a.paused || this.switching || a.volume < 0.01) { this.quietAt = null; return this.hurry(false); }
+    this.ear.getFloatTimeDomainData(this.heard);
+    let sum = 0;
+    for (const x of this.heard) sum += x * x;
+    if (Math.sqrt(sum / this.heard.length) / a.volume >= QUIET) { this.quietAt = null; return this.hurry(false); }
+    this.quietAt ??= now;
+    this.hurry(now - this.quietAt >= QUIET_MS);
+  }
+
+  hurry(on) {
+    if (on === !!this.hurrying) return;
+    this.hurrying = on;
+    this.audio.playbackRate = on ? Math.min(4, this.rate * HURRY) : this.rate;
   }
 
   // Instant play/pause from a click on this device (the server's echo then changes nothing).
@@ -598,11 +630,14 @@ export class Engine {
       for (const [k, v] of Object.entries({ threshold: 0, knee: 0, ratio: 20, attack: 0.001, release: 0.1 })) this.limiter[k].value = v;
       this.effects.output.connect(this.limiter);
       this.limiter.connect(this.analyser);
+      this.ear = this.ctx.createAnalyser();  // hears the talking itself, before the equalizer and the rest (hearPause)
+      this.heard = new Float32Array(this.ear.fftSize);
       for (const el of this.players()) {
         const g = this.ctx.createGain();
         g.gain.value = dbToGain(el.pulsarDb || 0);
         this.ctx.createMediaElementSource(el).connect(g);
         g.connect(this.preamp);
+        g.connect(this.ear);
         this.gains.set(el, g);
       }
       this.analyser.connect(this.ctx.destination);

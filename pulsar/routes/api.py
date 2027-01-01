@@ -408,13 +408,14 @@ async def private(body: OnBody, request: Request):
 
 class SpeedBody(BaseModel):
     speed: float
+    long: bool | None = None  # the speed for long tracks, or for songs; left out: whichever plays now
 
 
 @router.post("/player/speed")
 async def speed(body: SpeedBody, request: Request):
     """0.5 to 2, with the pitch kept. Long tracks (podcasts, mixes) keep their own speed."""
     p = _state(request).player
-    _run(p.set_speed, body.speed)
+    _run(p.set_speed, body.speed, body.long)
     return {**_ack(request), "speed": p.speed}
 
 

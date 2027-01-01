@@ -132,3 +132,37 @@ def test_discovery_cards(client, fake_yt):
     client.post(f"/api/undo/{undo}")
     assert no["title"] in {c["title"] for c in client.get("/api/discover/cards").json()["cards"]}
     assert isinstance(Track(**yes), Track)
+
+
+def test_a_scene_finds_its_speaker_after_it_was_opened_again(client):
+    p = client.app.state.player
+    pc = p.connect("old-id", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track("s", "S").model_dump()]}, headers={"x-pulsar-client": "old-id"})
+    s = client.post("/api/scenes", json={"name": "Desk", "device": {"pulsar.eq": ""}}).json()
+    p.disconnect(pc)
+    p.connect("new-id", "PC", True)
+    p.connect("phone", "Phone")
+    r = client.post(f"/api/scenes/{s['id']}/play", headers={"x-pulsar-client": "phone"}).json()
+    assert r["missing"] is None and p.output == "new-id" and r["device"] == {"pulsar.eq": ""}  # "": back to how it comes
+
+
+def test_a_scene_you_may_not_play_changes_nothing(client):
+    p = client.app.state.player
+    p.connect("pc", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track("s", "S").model_dump()]}, headers={"x-pulsar-client": "pc"})
+    client.post("/api/player/speed", json={"speed": 0.8})
+    s = client.post("/api/scenes", json={"name": "Loud"}).json()
+    client.post("/api/player/speed", json={"speed": 1})
+    p.blocked = lambda t: "Not on this profile"
+    r = client.post(f"/api/scenes/{s['id']}/play")
+    assert r.status_code == 400 and r.json()["detail"] == "Not on this profile" and p.speed_song == 1
+
+
+def test_practice_gives_a_long_mix_its_own_speed_back(client):
+    p = client.app.state.player
+    p.connect("pc", "PC", True)
+    client.post("/api/player/play", json={"tracks": [yt_track("mix", "Mix", duration=4000).model_dump(), yt_track("s", "S").model_dump()]}, headers={"x-pulsar-client": "pc"})
+    client.post("/api/player/speed", json={"speed": 0.7, "long": True})
+    client.post("/api/player/next")
+    client.post("/api/player/speed", json={"speed": 1.25, "long": True})  # the song changed before the practice ended
+    assert p.speed_long == 1.25 and p.speed_song == 1

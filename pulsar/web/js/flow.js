@@ -81,7 +81,7 @@ export async function scenes() {
       e.preventDefault();
       const name = e.target.name.value.trim(), device = {};
       if (!name) return e.target.name.focus();
-      for (const k of DEVICE) { const v = localStorage.getItem(k); if (v) device[k] = v; }
+      for (const k of DEVICE) { device[k] = localStorage.getItem(k) ?? ""; }  // "": the way it comes
       if (await attempt(() => post("/api/scenes", { name, device }))) { toast(`${name} is saved`); draw(); }
     };
   };
@@ -95,7 +95,7 @@ export async function scenes() {
   d.showModal();
 }
 function wear(r) {
-  for (const k of DEVICE) if (r.device[k]) try { localStorage.setItem(k, r.device[k]); } catch { /* private window */ }
+  for (const k of DEVICE) if (k in r.device) try { r.device[k] ? localStorage.setItem(k, r.device[k]) : localStorage.removeItem(k); } catch { /* private window */ }
   dispatchEvent(new CustomEvent("pulsar:sound", { detail: loadSound() }));
   dispatchEvent(new CustomEvent("pulsar:eq", { detail: loadEq() }));
   applyTheme();
@@ -318,16 +318,18 @@ let practising = null;
 export function practise() {
   const s = ctx.state(), t = s.current;
   if (!s.loop) return toast("Loop a section first, then practise it");
+  // What the speed was: back to that afterwards, for this kind of track (long ones remember theirs).
+  const was = practising?.was ?? s.speed ?? 1, long = !!t.spoken || (t.duration || 0) >= 1200;
   practising?.stop();
   const el = Object.assign(document.createElement("div"), { className: "practice" });
   el.setAttribute("role", "group"); el.setAttribute("aria-label", "Practice");
   let speed = 0.7, passes = 0, last = ctx.position(), auto = true;
-  const set = (v) => { speed = Math.round(Math.max(0.5, Math.min(1, v)) * 100) / 100; passes = 0; attempt(() => post("/api/player/speed", { speed })); draw(); };
+  const set = (v) => { speed = Math.round(Math.max(0.5, Math.min(1, v)) * 100) / 100; passes = 0; attempt(() => post("/api/player/speed", { speed, long })); draw(); };
   const draw = () => {
     el.innerHTML = `<b>${Math.round(speed * 100)}%</b><div class="practice-bar"><i style="width:${((speed - 0.5) / 0.5) * 100}%"></i></div><button class="ghost small" data-slow>Slower</button><button class="pill small" data-got>${speed >= 1 ? "Full speed" : "Got it"}</button>
       <label class="switch"><input type="checkbox"${auto ? " checked" : ""}>Speed up every 3 times</label><button class="icon-btn" data-x aria-label="Stop practising">${icon("i-x")}</button><span class="practice-dots" aria-hidden="true">${"<i></i>".repeat(passes)}</span>`;
   };
-  const stop = () => { clearInterval(watch); el.remove(); practising = null; if (ctx.state()?.speed !== 1) post("/api/player/speed", { speed: 1 }).catch(() => {}); };
+  const stop = () => { clearInterval(watch); el.remove(); practising = null; post("/api/player/speed", { speed: was, long }).catch(() => {}); };
   const watch = setInterval(() => {
     const now = ctx.state();
     if (now?.current?.id !== t.id || !now.loop) return stop();
@@ -338,6 +340,6 @@ export function practise() {
   el.onclick = (e) => { const b = e.target.closest("button")?.dataset; if (!b) return; if (b.slow !== undefined) set(speed - 0.05); if (b.got !== undefined && speed < 1) set(speed + 0.05); if (b.x !== undefined) stop(); };
   el.onchange = (e) => { auto = e.target.checked; };
   document.body.append(el);
-  practising = { stop };
+  practising = { stop, was };
   set(0.7);
 }

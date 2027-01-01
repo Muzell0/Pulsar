@@ -926,13 +926,14 @@ class Player:
             self._sleep_handle = None
 
     # ---- speed, looping a section, skipping silence -------------------------------------
-    def set_speed(self, speed: float) -> None:
-        """For songs until Pulsar restarts; for long tracks it's remembered."""
+    def set_speed(self, speed: float, long: bool | None = None) -> None:
+        """For songs until Pulsar restarts; for long tracks it's remembered. long: which of the two, when that
+        isn't up to what's playing now."""
         speed = float(speed)
         if not SPEED_MIN <= speed <= SPEED_MAX:
             raise ValueError(f"The speed can be from {SPEED_MIN:g}x to {SPEED_MAX:g}x")
         self._freeze(self.playing)
-        if self._is_long(self.current):
+        if self._is_long(self.current) if long is None else long:
             self.speed_long = round(speed, 2)
             self._pref({"speed_long": self.speed_long})
         else:

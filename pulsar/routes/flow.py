@@ -92,6 +92,13 @@ def _about(s: dict) -> dict:
     return {"id": s["id"], "name": s["name"], "saved": s["saved"], "songs": len(s["queue"]), "track": t, "position": s["position"], "speaker": s["speaker"]["name"] if s["speaker"] else None}
 
 
+def _speaker(p, was: dict | None) -> str | None:
+    """The scene's speaker, if it's open now. A device gets a new id when its window opens again, so then its name decides."""
+    if not was or was["id"] in p.clients:
+        return was and was["id"]
+    return next((c.id for c in sorted(p.clients.values(), key=lambda c: -c.connected_at) if c.name == was["name"]), None)
+
+
 @router.get("/scenes")
 def scenes(request: Request):
     return {"scenes": [_about(s) for s in _scenes(_st(request))]}
@@ -121,18 +128,21 @@ async def play_scene(sid: str, request: Request):
     if not s:
         raise HTTPException(404, "That scene is gone")
     tracks = [Track(**t) for t in s["queue"]]
-    before = p.replace_snapshot(tracks)
+    try:
+        p._playable(tracks, s["index"])  # before anything changes: this profile may not be allowed to hear it
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    before, speaker = p.replace_snapshot(tracks), _speaker(p, s["speaker"])
     p._set_shuffle_flag(False)
-    if s["speaker"] and s["speaker"]["id"] in p.clients:
-        p.set_output(s["speaker"]["id"])
+    if speaker:
+        p.set_output(speaker)
     p.speed_song = s["speed"]
     p.set_pitch(s["pitch"], s["follows"])
     p.play(tracks, s["index"], requester=_client(request), source=s["source"], at=s["position"])
     p._set_shuffle_flag(s["shuffle"])
     p.set_repeat(s["repeat"])
     p.set_volume(s["volume"], remember=True)
-    here = s["speaker"] and s["speaker"]["id"] in p.clients
-    return {"name": s["name"], "device": s["device"], "missing": None if here or not s["speaker"] else s["speaker"]["name"],
+    return {"name": s["name"], "device": s["device"], "missing": None if speaker or not s["speaker"] else s["speaker"]["name"],
             "undo": st.undo.add(lambda: p.unreplace(before)) if before else None}
 
 

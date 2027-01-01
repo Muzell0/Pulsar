@@ -7,6 +7,7 @@ import { loadSound, saveSound, balanceWords, ROOMS, FEEDS, DEEP } from "./sound.
 import * as store from "./store.js";
 import * as spoken from "./spoken.js";
 import * as wave from "./wave.js";
+import { isIOS } from "./engine.js";
 
 export const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 export const speedWords = (s) => `${Number(s)}x`;
@@ -20,16 +21,18 @@ const setSpeed = async (speed) => {
   if (await attempt(() => post("/api/player/speed", { speed }))) toast(speed === 1 ? "Normal speed" : `${speedWords(speed)} speed${long ? ". Long mixes and podcasts keep it." : ""}`);
 };
 
-// Slowed, sped up and other pitches. Like a record: the pitch follows the speed.
+// Slowed, sped up and other pitches. Like a record: the pitch follows the speed. An iPhone that plays the
+// music itself can do just that: another pitch at the same speed, and rooms, need Web Audio (engine.js).
 const VERSIONS = [["Normal", 1, 0, false, ""], ["Slowed", 0.85, 0, true, ""], ["Slowed + reverb", 0.82, 0, true, "hall"], ["Sped up", 1.15, 0, true, ""], ["Nightcore", 1.28, 0, true, ""], ["Lower, same speed", 1, -3, false, ""], ["Higher, same speed", 1, 3, false, ""]];
 const noteWords = (n) => (!n ? "As it is" : `${Math.abs(n)} ${Math.abs(n) === 1 ? "note" : "notes"} ${n > 0 ? "higher" : "lower"}`);
 function versions() {
   const s0 = ctx.state(), t = s0.current, d = openDialog("version-dialog", "version-dialog");
+  const plain = isIOS() && ctx.mine();
   let v = { speed: s0.speed ?? 1, semitones: s0.pitch ?? 0, follows: !!s0.pitch_follows }, room = loadSound().room;
   d.innerHTML = `<form method="dialog"><h2>Slowed, sped up, pitch</h2><p>${esc(t.title)}, and the songs after it until you put it back.</p>
-    <div class="chips flat">${VERSIONS.map(([name], i) => `<button type="button" class="chip" data-v="${i}">${name}</button>`).join("")}</div>
+    <div class="chips flat">${VERSIONS.map(([name, , n, , r], i) => (plain && (n || r) ? "" : `<button type="button" class="chip" data-v="${i}">${name}</button>`)).join("")}</div>
     <div class="section-row"><label for="v-speed">Speed</label><input type="range" id="v-speed" min="0.5" max="2" step="0.01"><output></output></div>
-    <div class="section-row"><label for="v-pitch">Pitch</label><input type="range" id="v-pitch" min="-12" max="12" step="0.5"><output></output></div>
+    <div class="section-row"${plain ? " hidden" : ""}><label for="v-pitch">Pitch</label><input type="range" id="v-pitch" min="-12" max="12" step="0.5"><output></output></div>
     <label class="switch"><input type="checkbox" id="v-follows">Like a record: slower is lower, faster is higher</label>
     <div class="dialog-actions"><button type="button" class="ghost" data-save>Save as a new song</button><button class="pill">Done</button></div></form>`;
   const speed = $("#v-speed", d), pitch = $("#v-pitch", d), follows = $("#v-follows", d);
@@ -60,6 +63,9 @@ function versions() {
     b.disabled = false; b.textContent = "Save as a new song";
     if (!r) return;
     d.close();
+    v = { speed: 1, semitones: 0, follows: false };  // the new song has it in it: it shouldn't play slowed twice
+    setRoom("");
+    send(true);
     toast(`${r.track.title} is in Local files`, { action: "Add to playlist", run: () => openMenu($('[data-ctl="tune"]'), store.playlistMenu([r.track])) });
   });
   draw();
@@ -132,13 +138,13 @@ export async function hearing(t = ctx.state().current) {
   if (!t) return toast("Play something first");
   const r = await attempt(() => api(`/api/format/${encodeURIComponent(t.id)}`));
   if (!r) return;
-  const s = loadSound();
+  const s = isIOS() ? {} : loadSound();
   notice("What you're hearing", [`${t.title}: ${r.where}.`, `${r.words}.`, r.lufs != null ? `It's mastered at ${r.lufs.toFixed(1)} LUFS.` : "",
     t.sound ? `It's about ${t.sound.bpm} beats a minute, in ${t.sound.key_name}.` : "",
     s.night ? "Night listening is on." : "", s.voice ? "The singing is turned down." : "", s.room ? `Room: ${ROOMS[s.room].name}.` : "", s.feed ? "Crossfeed is on." : "", s.mono ? "Mono is on." : "", s.balance ? `Balance: ${balanceWords(s.balance)}.` : ""].filter(Boolean).join(" "));
 }
 
-const stopAfter = () => ctx.setSleep(ctx.state().sleep?.end_of_song ? {} : { end_of_song: true }, ctx.state().sleep?.end_of_song ? "It keeps playing" : "It stops when this one ends");
+export const stopAfter = () => ctx.setSleep(ctx.state().sleep?.end_of_song ? {} : { end_of_song: true }, ctx.state().sleep?.end_of_song ? "It keeps playing" : "It stops when this one ends");
 
 export function menu(el) {
   const s = ctx.state(), t = s?.current;
@@ -156,10 +162,10 @@ export function menu(el) {
       ...(s.loop ? [{ text: "Practise it, slow to fast", icon: "i-speed", run: ctx.flow.practise }] : []),
       ...(s.loop ? [{ text: "Stop looping", icon: "i-x", run: () => loop({}) }] : []),
       { text: "Where this song starts and ends", icon: "i-cut", run: () => songEnds(t) },
-      { text: "Sound", icon: "i-tune", sub: () => [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), flip("speech", "Clear voices in podcasts and books"), { sep: true },
+      { text: "Sound", icon: "i-tune", sub: () => (isIOS() ? [{ label: "iPhones can't change the sound in a web app. Play on a PC or Android phone for this." }] : [flip("night", "Night listening"), flip("mono", "Mono sound"), flip("voice", "Quieter singing"), flip("speech", "Clear voices in podcasts and books"), { sep: true },
         { text: sound.room ? `Room: ${ROOMS[sound.room].name}` : "Put it in a room", sub: () => Object.entries(ROOMS).map(([k, r]) => ({ text: r.name, checked: sound.room === k, run: () => { saveSound({ room: k }); toast(k ? `${r.name}, on this device` : "No room"); } })) },
         { text: `Balance: ${balanceWords(sound.balance).toLowerCase()}`, run: () => ctx.openSettings("quality", "#sound-block") },
-        { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }] }]),
+        { text: "Equalizer", run: () => ctx.openSettings("quality", "#eq-block") }]) }]),
     { sep: true },
     { text: s.other_queue ? "Swap to the other queue" : "Put this queue aside", icon: "i-list", run: swapQueues },
     ...(matchMedia("(min-width: 721px)").matches ? [{ text: "Mini player", icon: "i-mini", run: ctx.mini }] : []),
@@ -191,6 +197,7 @@ export function draw(s) {
   if (key === drawn) return;
   drawn = key;
   $$('[data-ctl="tune"]').forEach((b) => b.classList.toggle("on", list.length > 0));
+  $$('[data-ctl="stop"]').forEach((b) => b.setAttribute("aria-pressed", String(!!s.sleep?.end_of_song)));
   $("#np-on").innerHTML = list.map(([k, text]) => `<button class="chip small" data-off="${k}" aria-label="${esc(text)}. Turn it off">${esc(text)}<svg><use href="#i-x"/></svg></button>`).join("");
 }
 globalThis.document?.querySelector?.("#np-on")?.addEventListener("click", (e) => {

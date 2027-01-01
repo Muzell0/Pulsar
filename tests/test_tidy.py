@@ -308,3 +308,9 @@ def test_another_copy_plays_when_the_sound_never_arrives(client, fake_yt):
     app.tidy.files = lambda t: []
     app.tidy.standing[t.id] = yt_track("gone", "First Light", "Artist A", 2)
     assert client.get(f"/api/stream/{t.id}").status_code == 502 and t.id not in app.tidy.standing  # a copy that stops working isn't kept
+
+
+def test_better_sound_is_a_number():
+    from pulsar.songs import quality
+    flac, opus, aac, mp3 = ({"codec": c, "kbps": k} for c, k in (("flac", 900), ("opus", 160), ("mp4a.40.2", 128), ("mp3", 128)))
+    assert quality(flac) > quality(opus) > quality(aac) > quality(mp3) and quality({"codec": "mp3"}) is None and quality({}) is None

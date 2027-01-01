@@ -122,6 +122,7 @@ def test_the_internet_archive_example(make, tmp_path, monkeypatch):
         t = c.get("/api/search", params={"q": "mara", "kind": "plug:internet-archive"}).json()["tracks"][0]
         assert (t["id"].startswith("plug:internet-archive:") and "/" not in t["id"], t["source"], t["artists"], t["duration"]) == (True, "plugin", ["Mara"], 205)
         assert c.get(f"/api/stream/{t['id']}").content == b"music"
+        assert c.get(f"/api/format/{t['id']}").json()["where"] == "A plugin" and c.get("/api/format/plug:x").status_code == 502
         track = {k: v for k, v in t.items() if k not in ("liked", "downloaded")}
         path = c.portal.call(app.state.downloads.ensure, Track(**track))
         assert c.get("/api/stream/plug:internet-archive:!!").status_code == 502
