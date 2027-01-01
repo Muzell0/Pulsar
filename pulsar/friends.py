@@ -137,7 +137,7 @@ def slim(t: Track | dict) -> dict:
 def fitted(note: dict) -> dict:
     """The note, small enough to send: long names get shorter and long lists lose their end. What someone wrote stays whole."""
     def fits() -> bool:
-        return len(json.dumps(note, separators=(",", ":"), ensure_ascii=False).encode()) <= MAX_NOTE - 150  # room for its id, or a signature's last bits
+        return len(json.dumps(note, separators=(",", ":"), ensure_ascii=False).encode()) <= MAX_NOTE - 250  # room for its id and a signature
     if fits():
         return note
     note = json.loads(json.dumps(note))

@@ -249,6 +249,9 @@ def test_long_names_are_shortened_to_fit(tmp_path):
     assert b.circles.messages(g["id"])[0]["text"] == "ü" * 700 and [n["k"] for n in outbox(a)] in ([], ["msg"])
     full = {"k": "group", "id": "a" * 32, "key": "b" * 64, "name": "組" * 40, "at": 1.5, "members": [["x" * 44, "y" * 44, "名" * 40]] * 12}
     small = fr.fitted(full)
+    for n in range(40, 90):  # whatever the song adds, a signed message fits
+        said = a.circles._signed(fr.fitted({"k": "msg", "id": "d" * 32, "at": time.time(), "text": "ü" * 790, "song": {**fr.slim(long), "title": "長" * n, "artists": ["歌" * 80] * 3}}), g["id"])
+        assert fr.lock(b"k" * 32, {**said, "n": "d" * 32})
     assert fr.lock(b"k" * 32, {**small, "n": "c" * 32}) and len(small["members"]) == 12 and len(full["members"][0][2]) == 40
 
 
