@@ -14,6 +14,7 @@ import time
 from collections import deque
 
 from . import __version__
+from .db import COUNTS
 
 log = logging.getLogger("pulsar.scrobble")
 
@@ -44,8 +45,9 @@ def play_of(track, at: float) -> dict:
 
 
 class Scrobbler:
-    def __init__(self, player, past, http):
+    def __init__(self, player, past, http, on_play=None):
         self.player, self.past, self.http = player, past, http   # past: per profile, http: () -> client
+        self.on_play = on_play                                  # a song was on long enough to count as a play here
         self._now: dict | None = None                            # {play, heard, done, id}
         self._told: deque = deque(maxlen=4)
         self._wait = 0.0
@@ -127,7 +129,7 @@ class Scrobbler:
         if track.source == "local" and not (track.artists and track.title):
             self._now = None
             return
-        self._now = {"id": track.id, "play": play_of(track, time.time()), "heard": 0.0, "done": False, "told": False}
+        self._now = {"id": track.id, "track": track, "play": play_of(track, time.time()), "heard": 0.0, "counted": False, "done": False, "told": False}
 
     def tick(self, seconds: float) -> bool:
         """Called every few seconds. True when a play was just added."""
@@ -137,6 +139,10 @@ class Scrobbler:
         if p.playing:
             n["heard"] += seconds
         total = n["play"]["seconds"]
+        if not n["counted"] and n["heard"] >= min(COUNTS, 0.4 * (total or 200)):
+            n["counted"] = True
+            if self.on_play:
+                self.on_play(n["track"])
         if (total and total < LONG) or n["heard"] < min(total * HALF if total else ENOUGH, ENOUGH):
             return False
         n["done"] = True

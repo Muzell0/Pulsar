@@ -50,7 +50,7 @@ def test_goals(client):
     st = client.app.state
     now = time.time()
     for i in range(3):
-        _play(st.db, yt_track(f"n{i}", f"N{i}", f"New {i}"), now - i)
+        _play(st.db, yt_track(f"n{i}", f"N{i}", f"New {i}"), now - 60 * i)
     r = client.put("/api/goals", json={"goals": {"artists": 5, "minutes": 100}}).json()
     assert {g["kind"]: (g["now"], g["target"]) for g in r["goals"]} == {"artists": (3, 5), "minutes": (10, 100)}
     assert client.put("/api/goals", json={"goals": {"nope": 5}}).status_code == 400
@@ -69,7 +69,7 @@ def test_a_full_album_counts(client, fake_yt):
     fake_yt.album, fake_yt.artist = album, artist
     now = time.time()
     for i, t in enumerate(songs[:5]):
-        _play(client.app.state.db, t, now - i)
+        _play(client.app.state.db, t, now - 60 * (i + 1))
     client.put("/api/goals", json={"goals": {"albums": 1}})
     assert client.get("/api/goals").json()["goals"][0]["now"] == 0
     assert client.get("/api/discography/UCx").json()["albums"][0]["heard"] == 5

@@ -136,10 +136,10 @@ def db(tmp_path):
             c.execute("INSERT INTO history (id, track, played_at) VALUES (?, ?, ?)", (t.id, t.model_dump_json(), at))
         for i, t in enumerate(songs("hot", 8, "Hot band")):
             for n in range(3):
-                play(t, now - (n + 1) * DAY - i)
+                play(t, now - (n + 1) * DAY - 200 * i)
         for i, t in enumerate(songs("old", 8, "Old band")):
             for n in range(2):
-                play(t, now - (100 + n) * DAY - i)
+                play(t, now - (100 + n) * DAY - 200 * i)
     return d
 
 
@@ -225,3 +225,31 @@ def test_history_pages(client):
     two = client.get("/api/history", params={"limit": 3, "before": one["next"]}).json()
     assert [t["title"] for t in one["tracks"] + two["tracks"]] == [f"h {i}" for i in (4, 3, 2, 1, 0)]
     assert two["next"] is None
+
+
+def test_weekly_discovery_fills_up_and_says_how_many(db, tmp_path):
+    class Few(Tube):
+        async def radio(self, track_id, limit=25):
+            self.calls += 1
+            return [yt_track(f"n{self.calls}x{i}", f"New {self.calls} {i}", f"New artist {self.calls} {i}") for i in range(self.each)]
+    yt = Few()
+    yt.each = 4
+    m = Mixes(db, yt, tmp_path)
+    got = next(x for x in asyncio.run(m.all()) if x["id"] == "fresh-finds")
+    assert len(got["tracks"]) == 30 and got["description"].startswith("30 songs")
+    yt.each = 1
+    (tmp_path / "mixes.json").unlink()
+    got = next(x for x in asyncio.run(Mixes(db, yt, tmp_path).all()) if x["id"] == "fresh-finds")
+    assert got["description"].startswith(f"{len(got['tracks'])} songs") and len(got["tracks"]) < 30
+
+
+def test_weekly_discovery_waits_before_it_looks_again(db, tmp_path):
+    class Same(Tube):
+        async def radio(self, track_id, limit=25):
+            self.calls += 1
+            return [yt_track("one", "One", "New")]
+    m = Mixes(db, Same(), tmp_path)
+    asyncio.run(m.all())
+    calls = m.youtube.calls
+    asyncio.run(m.all())
+    assert m.youtube.calls == calls

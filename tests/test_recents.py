@@ -69,7 +69,7 @@ def test_week_stats(client):
     a, b = yt_track("a1", "Alpha", "Band A", duration=600), yt_track("b1", "Beta", "Band B", duration=300)
     last, this = week_start(1), week_start(0)
     _play(db, a, last)           # the first second of last week
-    _play(db, b, this - 1)       # and its last
+    _play(db, b, this - 60)      # and its last minute
     _play(db, a, this)
     now = client.get("/api/stats/week").json()
     assert (now["plays"], now["minutes"], now["start"], now["end"]) == (1, 10, this, week_start(-1))

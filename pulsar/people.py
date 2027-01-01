@@ -79,7 +79,7 @@ class People:
         me.undo = UndoBook()
         me.spotify = Spotify(db, st.settings, st.youtube, http, folder)
         me.mixes = Mixes(db, st.youtube, folder)
-        me.mixes.ear = st.ear
+        me.mixes.ear, me.mixes.past = st.ear, st.past
         me.releases = Releases(db, st.youtube, on_new=new_releases)
         me.importer = Importer(db, st.youtube)
         me.platforms = Platforms(db, folder, me.importer, me.spotify, st.soundcloud, http, lambda: signin.load(st.settings.data_dir), settings=st.settings)

@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from .db import song_key
+from .db import COUNTS, _fold, skipped, song_key
 from .importers import Wanted, _clean, match, when
 from .models import Track
 from .platforms import NAMES, platform_of
@@ -26,7 +26,6 @@ from .platforms import NAMES, platform_of
 log = logging.getLogger("pulsar.past")
 
 APPS = {**NAMES, "lastfm": "Last.fm"}
-COUNTS = 30           # seconds: shorter than this was a skip, not a play
 SAME = 600            # the same song this close together in two apps is one play told twice
 MILESTONES = (50, 100, 250, 500, 1000, 2500, 5000)
 LATE = 14 * 86400     # seconds: how long a phone that was offline can take to tell Last.fm
@@ -191,12 +190,13 @@ class Past:
         """Plays that weren't here yet. One that another app also counted is left out."""
         if not rows:
             return 0
+        mine = [p for p in self.plays() if p.app == "pulsar"]
         with self.db().conn() as c:
             near: dict[str, list] = defaultdict(list)
             for r in c.execute("SELECT key, at, app FROM old_plays"):
                 near[r["key"]].append((r["at"], r["app"]))
-            for r in c.execute("SELECT track, played_at FROM history"):
-                near[song_key(json.loads(r["track"]))].append((r["played_at"], "pulsar"))
+            for p in mine:
+                near[p.key].append((p.at, "pulsar"))
             fresh = [r for r in dict.fromkeys(rows) if not any(app != r[0] and abs(at - r[1]) < SAME for at, app in near.get(r[2], ()))]
             before = c.execute("SELECT COUNT(*) FROM old_plays").fetchone()[0]
             c.executemany("INSERT OR IGNORE INTO old_plays (app, at, key, title, artist, album, seconds, yt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", fresh)
@@ -270,27 +270,61 @@ class Past:
         """Songs changed in place: read everything again next time."""
         self._kept = self._ids = None
 
-    def plays(self) -> list[Play]:
-        """Every play in every app, oldest first."""
-        db = self.db()
+    def _read(self) -> tuple:
+        """(mark, every play, every start with the skipped ones too, {song: first time}, {artists}), until something new plays."""
+        db, seen, names = self.db(), {}, set()
+
+        def start(r) -> Play:
+            got = seen.get(r["track"])
+            if not got:
+                t = json.loads(r["track"])
+                names.update(_fold(a) for a in t.get("artists") or [])
+                got = seen[r["track"]] = (song_key(t), t.get("title") or "", ((t.get("artists") or [""])[0]), min(t.get("duration") or 0, 900))
+            return Play(r["played_at"], *got, "pulsar", r["track"])
+
         with db.conn() as c:
-            mark = (str(db.path), *c.execute("SELECT COUNT(*), MAX(rowid) FROM history").fetchone(), *c.execute("SELECT COUNT(*), MAX(rowid) FROM old_plays").fetchone())
-            if self._kept and self._kept[0] == mark:
-                return self._kept[1]
-            out, seen = [], {}
-            for r in c.execute("SELECT id, track, played_at FROM history"):
-                got = seen.get(r["track"])
-                if not got:
-                    t = json.loads(r["track"])
-                    got = seen[r["track"]] = (song_key(t), t.get("title") or "", ((t.get("artists") or [""])[0]), min(t.get("duration") or 0, 900))
-                out.append(Play(r["played_at"], *got, "pulsar", r["track"]))
+            mark = (str(db.path), *c.execute("SELECT COUNT(*), MAX(rowid) FROM old_plays").fetchone(), *c.execute("SELECT COUNT(*), MAX(rowid) FROM history").fetchone())
+            kept = self._kept
+            if kept and kept[0] == mark:
+                return kept
             r = c.execute("SELECT value FROM keep_kv WHERE key = 'renamed'").fetchone()
             renamed = json.loads(r["value"]) if r else {}  # songs whose title or artist you corrected (shape.py)
-            for r in c.execute("SELECT app, at, key, title, artist, seconds, yt FROM old_plays"):
-                out.append(Play(r["at"], renamed.get(r["key"], r["key"]), r["title"], r["artist"], r["seconds"] or 200, r["app"], None, r["yt"]))
-        out.sort(key=lambda p: p.at)
-        self._kept = (mark, out)
-        return out
+            if kept and kept[0][:3] == mark[:3] and kept[0][4]:  # only new songs started: a long history isn't read all over for each
+                new = [start(r) for r in c.execute("SELECT track, played_at FROM history WHERE rowid > ? ORDER BY rowid", (kept[0][4],))]
+                was = next((p for p in reversed(kept[2]) if p.app == "pulsar"), None)
+                if was and len(new) == mark[3] - kept[0][3] and all(a.at <= b.at for a, b in zip([was, *new], new)):
+                    return self._keep(mark, *([p for p in x if p is not was] for x in kept[1:3]), [was, *new], kept[3], kept[4] | names)
+            starts = [start(r) for r in c.execute("SELECT track, played_at FROM history ORDER BY played_at, rowid")]
+            old = [Play(r["at"], renamed.get(r["key"], r["key"]), r["title"], r["artist"], r["seconds"] or 200, r["app"], None, r["yt"])
+                   for r in c.execute("SELECT app, at, key, title, artist, seconds, yt FROM old_plays")]
+        names.update(_fold(a) for a in {p.artist for p in old})
+        return self._keep(mark, old, old, starts, {}, names)
+
+    def _keep(self, mark, plays: list[Play], starts: list[Play], new: list[Play], first: dict, names: set) -> tuple:
+        """Adds these starts (oldest first, up to the newest one) and keeps it all."""
+        count = [p for p, b in zip(new, [*new[1:], None]) if not skipped(p.track, p.at, b and b.at)]
+        plays, starts = (sorted([*x, *y], key=lambda p: p.at) for x, y in ((plays, count), (starts, new)))
+        first = dict(first)
+        for p in new if first else starts:
+            first.setdefault(p.key, p.at)
+        self._kept = (mark, plays, starts, first, names - {""})
+        return self._kept
+
+    def plays(self) -> list[Play]:
+        """Every play in every app, oldest first. A song you skipped right away wasn't one (db.py)."""
+        return self._read()[1]
+
+    def starts(self) -> list[Play]:
+        """The same with every song you skipped, for what's about skipping."""
+        return self._read()[2]
+
+    def ever(self) -> dict[str, float]:
+        """{song key: the first time it ever played}, in any app. A song in here isn't new to you."""
+        return self._read()[3]
+
+    def ever_artists(self) -> set[str]:
+        """Everyone you've ever played, in any app, as _fold writes them."""
+        return self._read()[4]
 
     def songs(self) -> dict[str, dict]:
         """{song_key: song} for everything in your library, so an old play can show its cover and play."""
@@ -317,11 +351,18 @@ class Past:
                             cover=f"https://i.ytimg.com/vi/{p.yt}/mqdefault.jpg").model_dump(), **more}
         return {"id": f"old:{p.key}", "source": "youtube", "title": p.title, "artists": [p.artist], "lookup": True, **more}
 
+    def new_between(self, a: float, b: float, limit: int = 50) -> list[dict]:
+        """Songs you heard for the first time in this stretch, newest first."""
+        ever, out = self.ever(), {}
+        for p in between(self.plays(), a, b):
+            if ever[p.key] >= a:
+                out.setdefault(p.key, p)
+        return [self.song(p) for p in reversed(out.values())][:limit]
+
     def reached(self, track: Track) -> int | None:
         """The milestone this song's newest play just reached, if it did."""
-        with self.db().conn() as c:
-            n = c.execute("SELECT (SELECT COUNT(*) FROM history WHERE id = ?) + (SELECT COUNT(*) FROM old_plays WHERE key = ?)",
-                          (track.id, song_key(track))).fetchone()[0]
+        key = song_key(track)
+        n = sum(p.key == key for p in self.plays())
         return n if n in MILESTONES else None
 
     async def find(self, youtube, title: str, artist: str) -> Track | None:

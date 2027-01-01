@@ -28,11 +28,11 @@ export async function festival(main, id, alive) {
   }
   const f = await api(`/api/festivals/${encodeURIComponent(id)}`);
   if (!alive()) return;
-  const acts = f.days.flatMap((d) => d.acts), known = acts.filter((a) => a.songs);
+  const acts = f.days.flatMap((d) => d.acts), known = acts.filter((a) => a.songs || a.plays);
   main.innerHTML = `<div class="page"><a class="look-back" href="#/festival">Festivals</a><h1 class="page-title">${esc(f.name)}</h1>
     <p class="lede">${plural(acts.length, "act")}. ${known.length ? `You know ${known.length} of them.` : "All of them are new to you."}</p>
     <p class="lineup-acts"><button class="pill" data-new${known.length === acts.length ? " hidden" : ""}>Play the ones I don't know</button><button class="ghost" data-lists>Make a playlist${f.days.length > 1 ? " for each day" : ""}</button><button class="ghost" data-drop>Remove</button></p>
-    ${f.days.map((d) => `${d.name || f.days.length > 1 ? `<h2 class="shelf-title">${esc(d.name || "The lineup")}</h2>` : ""}<ul class="acts">${d.acts.map((a) => `<li${a.songs ? ' class="known"' : ""}><button data-act="${esc(a.name)}">${coverHTML(a.cover, { round: true })}<span><b>${esc(a.name)}</b><small>${a.plays ? `You played them ${plural(a.plays, "time")}` : a.songs ? `${plural(a.songs, "song")} of yours` : "New to you"}</small></span>${icon("i-play")}</button></li>`).join("")}</ul>`).join("")}</div>`;
+    ${f.days.map((d) => `${d.name || f.days.length > 1 ? `<h2 class="shelf-title">${esc(d.name || "The lineup")}</h2>` : ""}<ul class="acts">${d.acts.map((a) => `<li${a.songs || a.plays ? ' class="known"' : ""}><button data-act="${esc(a.name)}">${coverHTML(a.cover, { round: true })}<span><b>${esc(a.name)}</b><small>${a.plays ? `You played them ${plural(a.plays, "time")}` : a.songs ? `${plural(a.songs, "song")} of yours` : "New to you"}</small></span>${icon("i-play")}</button></li>`).join("")}</ul>`).join("")}</div>`;
   const songsOf = async (names, count, say) => {
     const out = [];
     let done = 0, broke = null;
@@ -50,7 +50,7 @@ export async function festival(main, id, alive) {
     if (b.dataset.drop !== undefined) { const r = await attempt(() => api(`/api/festivals/${id}`, { method: "DELETE" })); if (r) { location.hash = "#/festival"; undoToast(`${f.name} is gone`, r.undo, () => (location.hash = `#/festival/${id}`)); } }
     if (b.dataset.new !== undefined) {
       b.disabled = true;
-      const songs = await attempt(() => songsOf(acts.filter((a) => !a.songs).map((a) => a.name), 2, busy));
+      const songs = await attempt(() => songsOf(acts.filter((a) => !known.includes(a)).map((a) => a.name), 2, busy));
       b.disabled = false; b.textContent = words;
       if (songs?.length) ctx.play(store.absorb(songs), 0, { shuffle: false, source: { href: `#/festival/${id}`, title: f.name, kind: "Festival" } });
     }

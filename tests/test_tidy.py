@@ -269,7 +269,7 @@ def test_wrapped(client):
 def test_when_and_eras_routes(client):
     db = client.app.state.db
     for i in range(3):
-        db.add_history(yt_track("a", "One", "Mara"))
+        db.add_history(yt_track("a", "One", "Mara"), at=time.time() - 300 * i)
     d = client.get("/api/past/when").json()
     assert d["plays"] == 3 and sum(d["grid"]) == 3
     cell = d["grid"].index(max(d["grid"]))

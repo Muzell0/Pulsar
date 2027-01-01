@@ -430,7 +430,7 @@ def week_stats(request: Request, back: int = Query(0, ge=0, le=520)):
         d["plays"] = t["plays"]
     minutes = db.minutes_between(edges)
     return {**stats, "top_tracks": top, "back": back, "start": since, "end": until,
-            "new_tracks": _decorate(request, db.first_plays(since, until)),
+            "new_tracks": _decorate(request, _st(request).past.new_between(since, until)),
             "weeks": [{"start": s, "minutes": m} for s, m in zip(edges, minutes)]}
 
 

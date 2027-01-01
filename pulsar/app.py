@@ -132,10 +132,13 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
             app.state.scrobble.started(t)
             app.state.plugins.song_started(t)
             app.state.friends.playing(t)
-            if n := app.state.past.reached(t):
-                player._broadcast({"type": "milestone", "plays": n, "title": t.title})
         if loudness_box:
             loudness_box[0].request(t.id)
+
+    def counted(t):
+        """It played long enough to be a play and not a skip: now it can reach a milestone."""
+        if n := app.state.past.reached(t):
+            player._broadcast({"type": "milestone", "plays": n, "title": t.title})
 
     player.on_track_start = track_started
     rescale_volumes(settings.data_dir)
@@ -281,7 +284,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.countdown = Countdown(player)
     app.state.party = Party(player, player._broadcast)
     app.state.calls.set(pc.load(settings.data_dir).get("calls"))
-    app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http)
+    app.state.scrobble = Scrobbler(player, app.state.past, lambda: app.state.http, on_play=counted)
     app.state.setlists = Setlists(app.state.past, lambda: app.state.http)
     app.state.places = Places(lambda: app.state.db, app.state.past)
     app.state.covers = Covers(settings.data_dir / "covers-small")

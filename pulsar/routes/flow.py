@@ -220,7 +220,7 @@ async def year(year: int, request: Request):
         failed = False
     except Exception:
         hits, failed = [], True
-    have = {song_key(t) for t in (await asyncio.to_thread(st.past.songs)).values()}
+    have = {song_key(t) for t in (await asyncio.to_thread(st.past.songs)).values()} | st.past.ever().keys()
     missed = [t for t in (h.model_dump() for h in hits) if song_key(t) not in have]
     fine = lambda ts: [t for t in ts if not st.people.blocked(t)]
     mine = {k: fine(v) for k, v in mine.items()}
@@ -247,7 +247,7 @@ async def cards(request: Request, count: int = 12):
     lists = [x for x in got if not isinstance(x, BaseException)]
     if not lists:
         raise next(x for x in got if isinstance(x, BaseException))
-    have = {song_key(t) for t in (await asyncio.to_thread(st.past.songs)).values()}
+    have = {song_key(t) for t in (await asyncio.to_thread(st.past.songs)).values()} | st.past.ever().keys()
     never = set(st.past.get("discover_no", []))
     found = [t for i in range(30) for x in lists if i < len(x) for t in [x[i]] if not st.people.blocked(t)]
     why = {t.id: s.title for s, x in zip([p for p, g in zip(picks, got) if not isinstance(g, BaseException)], lists) for t in x}

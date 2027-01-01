@@ -8,7 +8,8 @@
 - Weekly discovery: songs you've never played, from artists you've never played or liked. New every
   Monday, and the old weeks stay (id "fresh-finds", and "fresh-finds@2026-51" for an older one).
 
-The first three come from your own history and work offline. The others are built once a
+What other apps played for you counts as played too (past.py). The first three come from your own
+history and work offline. The others are built once a
 day (or week) and kept in mixes.json, so opening Home doesn't ask YouTube again.
 """
 from __future__ import annotations
@@ -21,8 +22,9 @@ import random
 import time
 from pathlib import Path
 
-from .db import Database, _fold
+from .db import Database, _fold, song_key
 from .models import Track
+from .past import Past, Play, between
 from .sources.youtube import SourceError
 
 log = logging.getLogger("pulsar.mixes")
@@ -31,6 +33,7 @@ DAY = 86400
 MIN_SONGS = 5         # a mix with fewer songs than this isn't worth showing
 MIX_SIZE = 40
 MAX_DAILY = 4
+FRESH = 30            # songs in Weekly discovery, and how many of yours it may ask about to find them
 KEEP_WEEKS = 52        # how many weeks of discoveries you can go back to
 KEEP_WHY = 2000       # how many suggested songs it remembers the reason for
 RETRY_AFTER = 15 * 60  # after YouTube didn't answer, leave it alone this long
@@ -67,6 +70,7 @@ def spread(tracks: list[Track]) -> list[Track]:
 class Mixes:
     def __init__(self, db: Database, youtube, data_dir: Path):
         self.db = db
+        self.past = Past(lambda: db)  # people.py shares the app's own, so it's read once
         self.youtube = youtube
         self.path = Path(data_dir) / "mixes.json"
         self.ear = None  # ear.py, for Tune the radio
@@ -90,26 +94,44 @@ class Mixes:
     # ---- from your own history -------------------------------------------------------
     def local(self, now: float | None = None) -> list[dict]:
         now = now or time.time()
-        plays = self.db.plays(now - 400 * DAY)  # [(played_at, Track)], oldest first
+        plays = self.past.plays()
+        year = between(plays, now - 400 * DAY, now + DAY)
         out = []
 
         def add(mid: str, name: str, desc: str, tracks: list[Track]) -> None:
             if len(tracks) >= MIN_SONGS:
                 out.append({"id": mid, "name": name, "description": desc, "tracks": tracks})
 
-        month = [(at, t) for at, t in plays if at >= now - 30 * DAY]
-        add("on-repeat", "On repeat", "The songs you can't stop playing this month", _top(month, 30, at_least=2))
+        month = between(year, now - 30 * DAY, now + DAY)
+        add("on-repeat", "On repeat", "The songs you can't stop playing this month", self._top(month, 30, at_least=2))
 
-        lately = {t.id for at, t in plays if at >= now - 45 * DAY}
-        old = [(at, t) for at, t in plays if at < now - 45 * DAY and t.id not in lately]
-        add("throwbacks", "Throwbacks", "Songs you used to play a lot", _top(old, 30, at_least=2))
+        lately = {p.key for p in year if p.at >= now - 45 * DAY}
+        old = [p for p in plays if p.at < now - 45 * DAY and p.key not in lately]
+        add("throwbacks", "Throwbacks", "Songs you used to play a lot", self._top(old, 30, at_least=2))
 
         here = dt.datetime.fromtimestamp(now)
         part, hours = _dayparts(here.hour)
-        same = [(at, t) for at, t in plays if dt.datetime.fromtimestamp(at).hour in hours]
+        same = [p for p in year if dt.datetime.fromtimestamp(p.at).hour in hours]
         day = here if here.hour >= 5 else here - dt.timedelta(days=1)  # 2am still belongs to the night before
         add("right-now", f"{day:%A} {part}", f"What you usually play in the {part}" if part != "late night"
-            else "What you usually play late at night", spread(_top(same, 30)))
+            else "What you usually play late at night", spread(self._top(same, 30)))
+        return out
+
+    def _top(self, plays: list[Play], count: int, at_least: int = 1) -> list[Track]:
+        """Most played first; ties go to the one played more recently. Songs Pulsar only knows by name
+        from another app's history are left out: a mix has to play right away."""
+        n: dict[str, int] = {}
+        last: dict[str, Play] = {}
+        for p in plays:
+            n[p.key] = n.get(p.key, 0) + 1
+            if p.track or p.key not in last or not last[p.key].track:
+                last[p.key] = p
+        out = []
+        for k in sorted((k for k in n if n[k] >= at_least), key=lambda k: (-n[k], -last[k].at)):
+            if len(out) == count:
+                break
+            if not (t := self.past.song(last[k])).get("lookup"):
+                out.append(Track.model_validate(t))
         return out
 
     # ---- with help from YouTube Music ------------------------------------------------
@@ -159,14 +181,16 @@ class Mixes:
         for m in mixes:
             tracks = self.db.radio_filter([Track.model_validate(t) for t in m["tracks"]])
             if len(tracks) >= MIN_SONGS:
+                if m["id"] == "fresh-finds":  # as many as there really are
+                    m = {**m, "description": f"{len(tracks)} songs by artists you haven't played yet. New every Monday"}
                 out.append({**m, "tracks": tracks})
         return out
 
     def _seeds(self) -> list[Track]:
         """YouTube songs that say the most about your taste: most played, then newest likes."""
-        plays = self.db.plays(time.time() - 90 * DAY)
+        plays = between(self.past.plays(), time.time() - 90 * DAY, time.time() + DAY)
         seen, out = set(), []
-        for t in [*_top(plays, 60), *self.db.likes()[:60]]:
+        for t in [*self._top(plays, 60), *self.db.likes()[:60]]:
             if t.source == "youtube" and t.artists and t.id not in seen:
                 seen.add(t.id)
                 out.append(t)
@@ -203,24 +227,32 @@ class Mixes:
         if not seeds:
             return None
         likes = await asyncio.to_thread(self.db.likes)
-        plays = await asyncio.to_thread(self.db.plays, 0)
-        known_ids = {t.id for t in likes} | {t.id for _, t in plays}
-        known = {_fold(a) for t in likes for a in t.artists} | {_fold(a) for _, t in plays for a in t.artists}
+        await asyncio.to_thread(self.past.plays)  # read away from the event loop: a long history takes a moment
+        known = self.past.ever().keys() | {song_key(t) for t in likes}
+        artists = self.past.ever_artists() | {_fold(a) for t in likes for a in t.artists}
         found: dict[str, Track] = {}
         per_artist: dict[str, int] = {}
-        for seed in random.sample(seeds[:30], min(5, len(seeds[:30]))):
-            for t in await self._near(seed, 50):
-                a = _lead(t)
-                if t.id in known_ids or t.id in found or any(_fold(x) in known for x in t.artists) or per_artist.get(a, 0) >= 2:
+        for n, seed in enumerate(random.sample(seeds, min(FRESH, len(seeds)))):
+            if len(found) >= FRESH and n >= 5:  # at least five songs of yours, so it isn't all one corner
+                break
+            try:
+                near = await self._near(seed, 50)
+            except SourceError:
+                if len(found) < MIN_SONGS:
+                    raise
+                break  # what it has is a good week already
+            for t in near:
+                a, k = _lead(t), song_key(t)
+                if k in known or k in found or any(_fold(x) in artists for x in t.artists) or per_artist.get(a, 0) >= 2:
                     continue
-                found[t.id] = t
+                found[k] = t
                 per_artist[a] = per_artist.get(a, 0) + 1
         tracks = list(found.values())
         random.shuffle(tracks)
         if len(tracks) < MIN_SONGS:
+            self._failed_at = time.time()  # asking again on every visit wouldn't find more
             return None
-        return {"id": "fresh-finds", "name": "Weekly discovery", "description": "30 songs by artists you haven't played yet. New every Monday",
-                "tracks": [t.model_dump() for t in spread(tracks[:30])]}
+        return {"id": "fresh-finds", "name": "Weekly discovery", "description": "", "tracks": [t.model_dump() for t in spread(tracks[:FRESH])]}
 
     async def similar_to(self, tracks: list[Track], count: int = 10, seeds: int = 3) -> list[Track]:
         """Songs that would fit with these and aren't among them (under a playlist, smart
@@ -262,17 +294,6 @@ class Mixes:
             tmp.replace(self.path)
         except OSError:
             pass  # they get built again next time
-
-
-def _top(plays: list[tuple[float, Track]], count: int, at_least: int = 1) -> list[Track]:
-    """Most played first; ties go to the one played more recently."""
-    n: dict[str, int] = {}
-    last: dict[str, tuple[float, Track]] = {}
-    for at, t in plays:
-        n[t.id] = n.get(t.id, 0) + 1
-        last[t.id] = (at, t)
-    ids = sorted((i for i in n if n[i] >= at_least), key=lambda i: (-n[i], -last[i][0]))
-    return [last[i][1] for i in ids[:count]]
 
 
 def _weave(known: list[Track], similar: list[Track], size: int) -> list[Track]:

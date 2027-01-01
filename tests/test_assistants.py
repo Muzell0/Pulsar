@@ -66,7 +66,7 @@ def test_what_claude_can_do(make):
         path = c.put("/api/claude", json={"on": True}).json()["command"].split(str(st.settings.port))[1]
         for i in range(4):
             c.put("/api/likes", json=song(i).model_dump())
-        st.db.add_history(song(1))
+        st.db.add_history(song(1), at=time.time() - 60)
 
         async def search(q, kind="songs", limit=20):
             return [song(50, "Zed")] if "Song 50" in q else []

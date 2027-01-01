@@ -43,7 +43,12 @@ def surprise(request: Request):
 def pick_surprise(st) -> tuple[list[dict], float | None]:
     now = time.time()
     last = {p.key: p.at for p in st.past.plays()}
-    left = [(t, last.get(k)) for k, (t, got) in _owned(st).items()
+    owned = _owned(st)
+    with st.db.conn() as c:
+        since = {r["id"]: r["mtime"] for r in c.execute("SELECT id, mtime FROM local_tracks")}
+    for t in st.db.local_tracks(limit=-1):  # your own files are yours without a like
+        owned.setdefault(song_key(t) if t.artists else t.id, (t.model_dump(), since.get(t.id, 0)))
+    left = [(t, last.get(k)) for k, (t, got) in owned.items()
             if (last[k] < now - YEAR if k in last else got < now - MONTH)]
     heard = [x for x in left if x[1]]  # one you once played beats one you never did
     random.shuffle(left)
@@ -65,7 +70,7 @@ async def unfinished(request: Request):
     for k, (t, _) in owned.items():
         if str(t.get("album_id") or "").startswith("MPRE"):
             mine.setdefault(t["album_id"], set()).add(k)
-    picks = sorted((a for a in mine if len(mine[a]) >= ENOUGH), key=lambda a: -len(mine[a]))[:MOST]
+    have = sorted((a for a in mine if len(mine[a]) >= ENOUGH), key=lambda a: -len(mine[a]))
     known = st.past.get("albums", {})
     gate = asyncio.Semaphore(3)
 
@@ -77,18 +82,22 @@ async def unfinished(request: Request):
                 return  # it's tried again next time
         known[aid] = {"name": a["name"], "artists": a["artists"], "cover": a["cover"], "keys": [song_key(t) for t in a["tracks"]]}
 
-    if missing := [a for a in picks if a not in known]:
+    def done(aid: str) -> bool:
+        keys = known[aid]["keys"]
+        return len(keys) <= ENOUGH or all(k in heard for k in keys)
+
+    for _ in range(3):  # the ones you finished make room for the next ones
+        picks = [a for a in have if a not in known or not done(a)][:MOST]
+        if not (missing := [a for a in picks if a not in known]):
+            break
         await asyncio.gather(*(ask(a) for a in missing))
-        st.past.put("albums", {a: known[a] for a in picks if a in known})
+        st.past.put("albums", {a: known[a] for a in have if a in known})
     out = []
     for aid in picks:
-        a = known.get(aid)
-        if not a:
-            continue
-        total, n = len(a["keys"]), sum(k in heard for k in a["keys"])
-        if total > ENOUGH and n < total:
+        if (a := known.get(aid)) and not done(aid):
+            n = sum(k in heard for k in a["keys"])
             out.append({"type": "album", "id": aid, "title": a["name"], "cover": a["cover"],
-                        "subtitle": f"{', '.join(a['artists'])}. {n} of {total} heard"})
+                        "subtitle": f"{', '.join(a['artists'])}. {n} of {len(a['keys'])} heard"})
     return {"albums": out}
 
 

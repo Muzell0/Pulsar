@@ -95,7 +95,7 @@ def test_the_pages(client):
     for i in range(12):
         t = yt_track(f"c{i}", f"Song {i}", "Novak")
         st.db.like(t)
-        rows += [("spotify", (now - timedelta(days=8, minutes=5 * n + i)).timestamp(), t) for n in range(14 - i)]
+        rows += [("spotify", (now - timedelta(days=8, minutes=60 * n + 4 * i)).timestamp(), t) for n in range(14 - i)]
     with st.db.conn() as c:
         c.executemany("INSERT INTO history (id, track, played_at) VALUES (?, ?, ?)", [(t.id, t.model_dump_json(), at) for _, at, t in rows])
     st.past.forget_kept()

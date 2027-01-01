@@ -124,14 +124,17 @@ def year_songs(st, year: int) -> dict:
     """What you have from that year, and what you played in it."""
     from collections import Counter
     from datetime import datetime
+
+    from .past import between
     known, years = st.past.songs(), st.facts.years()
     plays = st.past.plays()
     counts = Counter(p.key for p in plays)
-    then = Counter(p.key for p in plays if datetime.fromtimestamp(p.at).year == year)
+    here = between(plays, datetime(year, 1, 1).timestamp(), datetime(year + 1, 1, 1).timestamp())
+    then, last = Counter(p.key for p in here), {p.key: p for p in here}
     by_key = {song_key(t): t for t in known.values()}
     came = [t for k, t in by_key.items() if years.get(k) == year or years.get(t.get("album_id") or "") == year]
     came.sort(key=lambda t: -counts[song_key(t)])
-    return {"out": came[:100], "then": [by_key[k] for k, _ in then.most_common(60) if k in by_key]}
+    return {"out": came[:100], "then": [by_key.get(k) or st.past.song(last[k]) for k, _ in then.most_common(60)]}
 
 
 # ---- cards ----

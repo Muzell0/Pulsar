@@ -8,6 +8,7 @@ from datetime import date, datetime
 import pytest
 
 from pulsar import past
+from pulsar.db import song_key
 from pulsar.past import Play
 from tests.conftest import yt_track
 
@@ -205,3 +206,72 @@ def test_takeout_pages_in_another_language():
     assert read("Watched\xa0X", "May 4, 2023, 8:00:00\u202fPM CET")[0][3:5] == ("Night Drive", "Mara Vale")
     with pytest.raises(past.PastError, match="pick JSON"):
         read("X 을(를) 시청함", "2023. 5. 4. 오후 8:00:00 KST")
+
+
+def test_a_skip_is_not_a_play(client):
+    """Pressing Next five times isn't five plays, and the one on now counts."""
+    st, now = client.app.state, time.time()
+    quick, whole, intro = yt_track("q", "Quick", "Ann"), yt_track("w", "Whole", "Bo"), yt_track("i", "Intro", "Cy", duration=20)
+    at = now - 5000
+    for t, stays in [(quick, 5), (quick, 29), (intro, 18), (whole, 180), (quick, 12), (whole, 60), (quick, 0)]:
+        st.db.add_history(t, at=at)
+        at += stays
+    want = ["Intro", "Whole", "Whole", "Quick"]
+    assert [p.title for p in st.past.plays()] == want and len(st.past.starts()) == 7
+    s = client.get("/api/stats?range=all").json()
+    assert s["plays"] == 4 and {x["name"]: x["plays"] for x in s["top_artists"]} == {"Ann": 1, "Bo": 2, "Cy": 1}
+    assert st.past.reached(whole) is None and st.db.song_dates(quick.id)["plays"] == 1
+    assert len(st.db.history()) == 7  # the page of what came on still has them
+    st.db.add_history(whole, at=at + 4)  # so the last one was a skip too
+    assert [p.title for p in st.past.plays()] == ["Intro", "Whole", "Whole", "Whole"]
+    st.past.add([("spotify", int(now - 9000), "x|di|", "X", "Di", None, 200, None)])
+    st.db.add_history(quick, at=at + 300)
+    kept = (st.past.plays(), st.past.starts(), st.past.ever(), st.past.ever_artists())
+    st.past.forget_kept()  # adding to what it knew is the same as reading everything again
+    assert kept == (st.past.plays(), st.past.starts(), st.past.ever(), st.past.ever_artists()) and "di" in kept[3]
+
+
+def test_a_milestone_waits_until_you_listened(client):
+    st, t, said = client.app.state, yt_track("m", "Fifty", "Ann"), []
+    for i in range(49):
+        st.db.add_history(t, at=time.time() - 90_000 + i * 300)
+    st.player._broadcast = said.append
+    st.player.play([t], 0, "pc")
+    st.player.playing = True
+    assert not [m for m in said if m.get("type") == "milestone"]
+    for _ in range(4):
+        st.scrobble.tick(8)
+    assert [m["plays"] for m in said if m.get("type") == "milestone"] == [50]
+
+
+def test_other_apps_know_songs_too(client):
+    """What you played elsewhere isn't new to you."""
+    st, now = client.app.state, time.time()
+    had, fresh = yt_track("h", "Had", "Ann"), yt_track("f", "Fresh", "Bo")
+    st.past.add([("spotify", int(now - 400 * 86400), song_key(had), "Had", "Ann", None, 200, None)])
+    st.db.add_history(had, at=now - 600)
+    st.db.add_history(fresh, at=now - 300)
+    assert [t["title"] for t in client.get("/api/stats/week").json()["new_tracks"]] == ["Fresh"]
+    throw = [("spotify", int(now - (300 + n) * 86400 - i * 300), f"song {i}|ann|", f"Song {i}", "Ann", None, 200, f"y{i}") for i in range(6) for n in range(3)]
+    st.past.add(throw)
+    assert {t.title for m in st.mixes.local() if m["id"] == "throwbacks" for t in m["tracks"]} == {f"Song {i}" for i in range(6)}
+
+
+def test_other_apps_count_for_years_festivals_and_cards(client, fake_yt):
+    st = client.app.state
+    at = int(datetime(2019, 5, 1, 12).timestamp())
+    st.past.add([("spotify", at, song_key({"title": "Gone", "artists": ["Novak"]}), "Gone", "Novak", None, 200, None)])
+
+    async def hits(year):
+        return [yt_track("h1", "Gone", "Novak"), yt_track("h2", "Big one", "Cy")]
+
+    async def radio(tid, limit=25):
+        return [yt_track("r1", "Gone", "Novak"), yt_track("r2", "New", "Di")]
+    fake_yt.hits, fake_yt.radio = hits, radio
+    year = client.get("/api/year/2019").json()
+    assert [(t["title"], t["lookup"]) for t in year["then"]] == [("Gone", True)] and [t["title"] for t in year["missed"]] == ["Big one"]
+    st.db.like(yt_track("seed", "Seed", "Someone"))
+    assert [c["title"] for c in client.get("/api/discover/cards").json()["cards"]] == ["New"]
+    fid = client.post("/api/festivals", json={"name": "Summer", "text": "Novak\nNobody Yet"}).json()["id"]
+    acts = client.get(f"/api/festivals/{fid}").json()["days"][0]["acts"]
+    assert {a["name"]: (a["plays"], a["songs"]) for a in acts} == {"Novak": (1, 0), "Nobody Yet": (0, 0)}

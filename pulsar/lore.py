@@ -207,7 +207,7 @@ def trophies(st, today: date | None = None) -> list[dict]:
     add("alphabet", "A to Z", "Songs that start with every letter", 26, sorted(letters.values()), True)
     add("mouthful", "Mouthful", "A song with a title of 80 letters or more", 1, [p.at for p in plays if len(p.title) >= 80], True)
     skipped, runs_ = 0, []
-    rows = [p for p in plays if p.app == "pulsar"]
+    rows = [p for p in st.past.starts() if p.app == "pulsar"]
     for a, b in zip(rows, rows[1:]):
         skipped = skipped + 1 if b.at - a.at < 15 else 0
         if skipped >= 10:
