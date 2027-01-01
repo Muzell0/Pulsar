@@ -84,10 +84,26 @@ def test_a_full_album_counts(client, fake_yt):
 def test_the_map(client):
     st = client.app.state
     _play(st.db, yt_track("a", "A", "Björk"), time.time())
-    st.facts.start = lambda what: {"on": what, "left": 1}
+    st.facts.start = lambda what: None
+    st.facts.on, st.facts.left = "artists", 1
     st.past.put("artist_countries", {next(iter(st.facts.artists())): "IS"})
     w = client.get("/api/world").json()
-    assert w["countries"]["IS"]["top"][0]["name"] == "Björk" and w["known"] == 1 and w["looking"] == 1
+    assert w["countries"]["IS"]["top"][0]["name"] == "Björk" and w["known"] == 1 and w["looking"] == 1 and w["on"]
+
+
+def test_the_map_says_when_nobody_answers(client, monkeypatch):
+    from pulsar.musicbrainz import MusicBrainzError
+    st = client.app.state
+    _play(st.db, yt_track("a", "A", "Somebody"), time.time())
+
+    async def get(*a, **k):
+        raise MusicBrainzError("offline")
+    st.facts.mb.get = get
+    w = client.get("/api/world").json()
+    assert w["failed"] and not w["on"] and w["countries"] == {}
+    started = []
+    monkeypatch.setattr(st.facts, "start", started.append)
+    assert client.get("/api/world?look=false").json()["failed"] and not started  # looking how far it is doesn't ask again
 
 
 def test_ticking_an_album_off(client):

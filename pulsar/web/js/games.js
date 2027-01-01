@@ -16,6 +16,8 @@ const keep = (x) => { try { localStorage.setItem(KEY, JSON.stringify({ ...kept()
 const mixed = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const head = (title, sub = "") => `<a class="look-back" href="#/games">Games</a><h1 class="page-title">${title}</h1>${sub ? `<p class="page-sub">${sub}</p>` : ""}`;
 
+/** The games as big buttons, without the one you're in. */
+export const doors = (but) => `<div class="game-doors">${GAMES.filter(([to]) => to !== but).map(([to, icon, name, says]) => `<a href="#/${to}"><svg aria-hidden="true"><use href="#${icon}"/></svg><b>${name}</b><small>${says}</small></a>`).join("")}</div>`;
 export const GAMES = [
   ["guess", "i-note", "Guess the song", "Five seconds and four answers"],
   ["games/tournament", "i-star", "Song tournament", "Your favorites, two at a time, until one wins"],
@@ -27,7 +29,7 @@ export const more = (key, fn) => { PAGES[key] = fn; };
 export async function page(main, arg, alive, cleanup) {
   if (PAGES[arg]) return PAGES[arg](main, alive, cleanup);
   main.innerHTML = `<div class="page look"><h1 class="page-title">Games</h1><p class="lede">Most of them use your own music.</p>
-    <div class="game-doors">${GAMES.map(([to, icon, name, says]) => `<a href="#/${to}"><svg aria-hidden="true"><use href="#${icon}"/></svg><b>${name}</b><small>${says}</small></a>`).join("")}</div></div>`;
+    ${doors()}</div>`;
 }
 const enough = async (main, title, n, alive) => {
   const { tracks } = await api("/api/favorites?n=400");

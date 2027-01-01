@@ -201,11 +201,14 @@ def when(text: str, events: dict[str, list[str]], now: datetime | None = None) -
     if m := re.search(r"\b(?:in\s+|during\s+|over\s+)?(?:the\s+)?(last\s+|this\s+)?(spring|summer|fall|autumn|winter)(?:\s+of)?(?:\s+(20\d\d|19\d\d))?\b", low):
         start = _SEASON[m[2]]
         y = int(m[3]) if m[3] else now.year
-        if not m[3] and (datetime(y, start, 1) > now or (m[1] or "").strip() == "last" and now < datetime(y, start, 1) + timedelta(days=92)):
+        ends = lambda y: datetime(y + (start + 3 > 12), (start + 2) % 12 + 1, 1)  # noqa: E731
+        if not m[3] and datetime(y, start, 1) > now:
             y -= 1
-        a = datetime(y, start, 1)
-        b = datetime(y + (start + 3 > 12), (start + 2) % 12 + 1, 1)
-        return (a.timestamp(), min(b.timestamp(), now.timestamp()), f"in the {m[2]} of {y}" if m[3] else f"{(m[1] or 'last ').strip()} {m[2]}"), cut(m), None
+        running = not m[3] and now < ends(y)
+        if running and (m[1] or "").strip() == "last":  # in January, last winter isn't the one that's still on
+            y, running = y - 1, False
+        a, b = datetime(y, start, 1), ends(y)
+        return (a.timestamp(), min(b.timestamp(), now.timestamp()), f"in the {m[2]} of {y}" if m[3] else f"{(m[1] or ('this' if running else 'last')).strip()} {m[2]}"), cut(m), None
     if m := re.search(r"\b(?:between|from)\s+(.+?)\s+(?:and|to|until)\s+(\w+(?:\s+\d{4})?)\b", low):
         a, b = say.span(m[1], now), say.span(m[2], now)
         if a and b and a[0] < b[1]:

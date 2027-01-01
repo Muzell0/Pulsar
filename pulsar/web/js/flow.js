@@ -170,9 +170,9 @@ export async function year(main, arg, alive) {
 const CLIP = 15;
 export async function swipe(main, _, alive, cleanup) {
   const audio = new Audio();
-  let cards = [], kept = 0, playlist = null, loading = null, busy = false, stopAt = null;
+  let cards = [], kept = 0, playlist = null, loading = null, busy = false, stopAt = null, failed = null;
   cleanup(() => { audio.pause(); audio.src = ""; removeEventListener("keydown", keys); });
-  const more = () => (loading ??= api("/api/discover/cards").then((r) => { const have = new Set(cards.map((c) => c.id)); cards.push(...r.cards.filter((c) => !have.has(c.id))); return true; }).finally(() => { loading = null; }));
+  const more = () => (loading ??= api("/api/discover/cards").then((r) => { failed = null; const have = new Set(cards.map((c) => c.id)); cards.push(...r.cards.filter((c) => !have.has(c.id))); return true; }, (e) => { failed = e; throw e; }).finally(() => { loading = null; }));
   main.innerHTML = `<div class="page guess"><h1 class="page-title">Swipe to discover</h1><p class="lede">Songs you don't have, 15 seconds each. Right keeps it, left never shows it again.</p><p><button class="pill" data-start>Start</button></p></div>`;
   const clip = () => {
     const t = cards[0], at = t.duration ? Math.min(t.duration * 0.3, 60) : 0;
@@ -184,6 +184,8 @@ export async function swipe(main, _, alive, cleanup) {
   };
   const draw = () => {
     if (!alive()) return;
+    if (!cards.length) audio.pause();
+    if (!cards.length && failed) { main.innerHTML = `<div class="page guess"><p class="empty">Pulsar couldn't get more songs. ${esc(failed.message)}</p><p><button class="pill" data-start>Try again</button></p>${done()}</div>`; return; }
     if (!cards.length) { main.innerHTML = `<div class="page guess"><p class="empty">That's all for now. Like or play something else and there will be more.</p>${done()}</div>`; return; }
     main.innerHTML = `<div class="page guess swipe-page"><div class="swipe-deck">${cards.slice(0, 3).reverse().map((t, i, a) => `<article class="swipe-card${i === a.length - 1 ? " front" : ""}" style="--back:${a.length - 1 - i}">${coverHTML(t.cover)}<i class="run"></i><b>${esc(t.title)}</b><small>${esc(artists(t))}</small><small class="why">${t.because ? `Because of ${esc(t.because)}` : ""}</small><span class="yes">Keep</span><span class="no">Never</span></article>`).join("")}</div>
       <div class="swipe-acts"><button data-no aria-label="Never show it again">${icon("i-x")}</button><button data-again aria-label="Play it again">${icon("i-play")}</button><button data-yes aria-label="Keep it">${icon("i-heart")}</button></div>${done()}</div>`;
@@ -203,7 +205,7 @@ export async function swipe(main, _, alive, cleanup) {
     if (!r) { el.className = "swipe-card front"; el.style.transform = ""; return; }
     cards.shift();
     if (keep) { kept += 1; playlist = r.playlist; store.refreshLibrary(); }
-    if (cards.length < 4) { const wait = more().catch(() => {}); if (!cards.length) await wait; }
+    if (cards.length < 4) { const wait = more().catch(() => {}); if (!cards.length) { main.innerHTML = `<div class="page guess"><p class="empty"><span class="spinner" aria-hidden="true"></span> Finding more songs…</p></div>`; await wait; } }
     draw();
   };
   const drag = (el) => {
@@ -218,10 +220,11 @@ export async function swipe(main, _, alive, cleanup) {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.start !== undefined) {
+      const words = b.textContent;
       b.disabled = true; b.textContent = "Finding songs…";
       audio.play().catch(() => {});  // from this tap on, the phone lets it play
       ctx.pause();
-      if (await attempt(more)) draw(); else if (alive()) { b.disabled = false; b.textContent = "Start"; }
+      if (await attempt(more)) draw(); else if (alive()) { b.disabled = false; b.textContent = words; }
     }
     if (b.dataset.yes !== undefined) decide(true);
     if (b.dataset.no !== undefined) decide(false);

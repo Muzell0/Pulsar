@@ -88,6 +88,20 @@ def test_charts_from_youtube_music():
     assert other["about"] == "PLfound" and other["artists"] == []
 
 
+def test_coming_soon_says_when_nobody_answered(client):
+    from pulsar.musicbrainz import MusicBrainzError
+    st = client.app.state
+
+    class MB:
+        async def get(self, path, **p):
+            raise MusicBrainzError("busy")
+    st.musicbrainz = MB()
+    st.db.follow_artist("UC1", "Novak", None)
+    asyncio.run(st.coming.look(True))
+    got = client.get("/api/coming").json()
+    assert got["failed"] and got["albums"] == [] and not got["looking"]
+
+
 def test_coming_soon(client, fake_yt):
     st = client.app.state
     asked = []

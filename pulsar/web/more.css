@@ -146,8 +146,12 @@ i.bar { display: block; height: 5px; border-radius: 3px; background: linear-grad
 .goal-row > label:last-child { color: var(--haze); font-size: 13px; white-space: nowrap; }
 .look-doors button { display: grid; gap: 3px; padding: 16px 18px; text-align: left; border-radius: calc(10px * var(--round)); background: color-mix(in srgb, var(--beam) 15%, var(--deep)); }
 .look-doors button:hover { background: color-mix(in srgb, var(--beam) 26%, var(--deep)); }
-.world { margin: 10px 0 20px; overflow-x: auto; }
-.world svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.world { margin: 10px 0 20px; position: relative; }
+.world > div { overflow: auto; border-radius: calc(8px * var(--round)); }
+.world svg { display: block; width: 100%; height: auto; }
+.world .big { max-height: 70vh; }
+.world .big svg { width: max(240%, 900px); max-width: none; }
+.world [data-zoom] { position: absolute; right: 8px; bottom: 8px; background: var(--deep); }
 .world :is(path, circle) { fill: color-mix(in srgb, var(--star) 13%, transparent); stroke: var(--night); stroke-width: .6; cursor: pointer; transition: fill .2s; }
 .world .on { fill: color-mix(in srgb, var(--beam) calc(var(--k) * 100%), var(--deep)); }
 .world :is(path, circle):hover { fill: color-mix(in srgb, var(--star) 45%, transparent); }

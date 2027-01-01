@@ -5,7 +5,7 @@ import { api, post, streamUrl } from "./api.js";
 import * as store from "./store.js";
 import * as people from "./people.js";
 import * as you from "./you.js";
-import { GAMES, more } from "./games.js";
+import { GAMES, doors, more } from "./games.js";
 import { $, $$, artists, attempt, coverHTML, esc, openMenu, plural, toast } from "./ui.js";
 
 let ctx;
@@ -52,6 +52,11 @@ export const squares = (tries, won) => STEPS.map((_, i) => (i < tries.length ? (
 async function daily(main, alive, cleanup) {
   const day = today(), [d, list] = await Promise.all([api(`/api/daily?day=${day}`), fetch("hits.txt").then((r) => r.text())]);
   if (!alive()) return;
+  if (!d.track && !(kept().daily ?? {})[day]?.done) {
+    main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">Daily song ${d.number}</h1><p class="empty">${esc(d.error)}</p><p class="centered-row"><button class="pill" data-retry>Try again</button></p><h2 class="shelf-title">Play something else</h2>${doors("games/daily")}</div>`;
+    $("[data-retry]", main).onclick = async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = "Looking…"; await attempt(() => daily(main, alive, cleanup)); b.disabled = false; b.textContent = "Try again"; };
+    return;
+  }
   const songs = list.trim().split("\n").map((l) => { const [, title, artist] = l.split("|"); return { title, artist, find: plain(`${title} ${artist}`) }; }).sort((a, b) => a.title.localeCompare(b.title));
   const all = kept().daily ?? {}, p = player(cleanup);
   let me = all[day] ?? { tries: [], done: false, won: false };
@@ -83,9 +88,9 @@ async function daily(main, alive, cleanup) {
   const end = () => {
     const n = me.tries.length, score = `Pulsar daily song ${d.number}\n${squares(me.tries, me.won)}`, days = streak();
     main.innerHTML = `<div class="page guess">${back}<h1 class="page-title">${me.won ? (n === 1 ? "In one second!" : `Got it in ${n}`) : "Not today"}</h1>
-      <div class="guess-cover">${coverHTML(d.track.cover)}</div><h2>${esc(d.title)}</h2><p class="page-sub">${esc(d.artist)}, ${d.year}</p><p class="daily-score" aria-label="${me.won ? `Right after ${n}` : "Not guessed"}">${squares(me.tries, me.won)}</p>
-      ${days > 1 ? `<p class="page-sub">${days} days in a row</p>` : ""}<div class="marks-act"><button class="pill" data-play>Play it</button><button class="ghost" data-send>Send my score</button></div><p class="page-sub">A new song tomorrow.</p></div>`;
-    $("[data-play]", main).onclick = () => ctx.play(store.absorb([d.track]), 0, { source: null });
+      <div class="guess-cover">${coverHTML(d.track?.cover)}</div><h2>${esc(d.title)}</h2><p class="page-sub">${esc(d.artist)}, ${d.year}</p><p class="daily-score" aria-label="${me.won ? `Right after ${n}` : "Not guessed"}">${squares(me.tries, me.won)}</p>
+      ${days > 1 ? `<p class="page-sub">${days} days in a row</p>` : ""}<div class="marks-act">${d.track ? `<button class="pill" data-play>Play it</button>` : ""}<button class="ghost" data-send>Send my score</button></div><p class="page-sub">A new song tomorrow.</p></div>`;
+    if (d.track) $("[data-play]", main).onclick = () => ctx.play(store.absorb([d.track]), 0, { source: null });
     $("[data-send]", main).onclick = (e) => {
       const to = people.friendsToWrite();
       if (!to.length) return you.share(score);

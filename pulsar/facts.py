@@ -36,6 +36,7 @@ class Facts:
         self.past, self.mb = past, musicbrainz
         self.on: str | None = None
         self.left = 0
+        self.failed = False  # MusicBrainz stopped answering the last time
         self._task: asyncio.Task | None = None
 
     # ---- what's worth knowing ----
@@ -117,13 +118,13 @@ class Facts:
             return self.status()
         if self._task and not self._task.done():
             self._task.cancel()
-        self.on = what
+        self.on, self.left, self.failed = what, 0, False
         self.past.put(f"facts_{what}", True)
         self._task = asyncio.get_running_loop().create_task(self._run(what))
         return self.status()
 
     def status(self) -> dict:
-        return {"on": self.on, "left": self.left}
+        return {"on": self.on, "left": self.left, "failed": self.failed}
 
     async def _run(self, what: str) -> None:
         key, ask = {"albums": ("album_dates", self._album), "artists": ("artist_countries", self._artist), "genres": ("artist_genres", self._genres)}[what]
@@ -139,6 +140,7 @@ class Facts:
                     self.past.put(key, {**self.past.get(key, {}), **known})
                 await asyncio.sleep(PAUSE)
         except MusicBrainzError as e:
+            self.failed = True
             log.info("Stopped looking things up: %s", e)  # what came in is kept, and the rest is asked next time
         finally:
             if self.on == what:

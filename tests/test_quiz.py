@@ -8,6 +8,7 @@ import pytest
 
 from pulsar import disc, quiz
 from pulsar.models import Track
+from pulsar.sources.youtube import SourceError
 from tests.conftest import yt_track
 
 
@@ -34,6 +35,11 @@ def test_the_games_ask(client, fake_yt):
 
     async def search(q, kind="songs", limit=20):
         return [Track(id="yt:live", title=f"{q} (Live)", artists=[q], source="youtube"), Track(id="yt:it", title=q, artists=[q], source="youtube")]
+    async def offline(q, kind="songs", limit=20):
+        raise SourceError("You seem to be offline.")
+    fake_yt.search = offline
+    r = client.get("/api/daily")  # the page still opens, with the other games on it
+    assert r.status_code == 200 and r.json()["track"] is None and r.json()["error"] == "You seem to be offline." and r.json()["number"] >= 1
     fake_yt.search = search
     today = client.get("/api/daily").json()
     assert today["track"]["id"] == "yt:it" and today["number"] >= 1

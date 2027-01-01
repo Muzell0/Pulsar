@@ -16,6 +16,7 @@ from ..db import _fold
 from ..models import Track
 from ..musicbrainz import MusicBrainzError, plain
 from ..sources import local
+from ..sources.youtube import SourceError
 from .library import _decorate, _source_errors, _st
 from .pc import _only_here
 from .settings import _is_local
@@ -44,10 +45,16 @@ async def daily(request: Request, day: date | None = None):
     if not quiz.FIRST <= day <= date.fromordinal(date.today().toordinal() + 1):  # a phone can be a day ahead
         raise HTTPException(404, "There's no song for that day")
     d = quiz.daily(day)
-    t = await _famous(st, d)
-    if not t or st.people.blocked(t):
-        raise HTTPException(502, "Today's song isn't on YouTube Music right now")
-    return {**d, "day": day.isoformat(), "track": _decorate(request, [t])[0]}
+    t, error = None, None
+    try:
+        t = await _famous(st, d)
+    except SourceError as e:
+        error = str(e)
+    if t and st.people.blocked(t):
+        t, error = None, "Today's song isn't one this profile may play."
+    elif not t and not error:
+        error = "Today's song isn't on YouTube Music right now."
+    return {**d, "day": day.isoformat(), "track": t and _decorate(request, [t])[0], "error": error}
 
 
 @router.get("/quiz/line")

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from .. import charts, shape
 from ..models import Track
+from ..sources.youtube import SourceError
 from .library import _decorate, _st
 
 router = APIRouter(prefix="/api")
@@ -62,17 +63,27 @@ async def show(request: Request, day: str = "", count: int = Query(40, ge=3, le=
     st = _st(request)
     _, c = await asyncio.to_thread(_week, st, day)
     last, rows, tracks, names = {p.key: p for p in st.past.plays()}, c["rows"][:count], [], {}
-    for r in rows[::-1]:
-        t = st.past.song(last[r["key"]])
-        if t.get("lookup"):
-            t = await st.past.find(st.youtube, t["title"], t["artists"][0])
-        elif t:
-            t = Track(**{k: v for k, v in t.items() if k in Track.model_fields})
+    gate = asyncio.Semaphore(4)
+
+    async def song(key: str) -> Track | None:
+        t = st.past.song(last[key])
+        if not t.get("lookup"):
+            return Track(**{k: v for k, v in t.items() if k in Track.model_fields})
+        async with gate:
+            try:
+                return await st.past.find(st.youtube, t["title"], t["artists"][0])
+            except SourceError:
+                return None  # the show goes on without it
+
+    jobs = [asyncio.create_task(song(r["key"])) for r in rows]
+    await asyncio.wait(jobs, timeout=20)  # the ones that take longer than that are left out
+    found = [j.result() if j.done() else j.cancel() and None for j in jobs]
+    for r, t in list(zip(rows, found))[::-1]:
         if t and not st.player.blocked(t):
             tracks.append((r, t))
             names[r["key"]] = (t.title, (t.artists or ["someone"])[0])
     if len(tracks) < 3:
-        raise HTTPException(409, "This chart is too short for a show")
+        raise HTTPException(409, "This chart is too short for a show" if len(rows) < 3 else "Pulsar couldn't find enough of these songs on YouTube Music right now. Try again in a bit.")
     d = date.fromisoformat(c["date"])
     said = charts.lines([r for r, _ in tracks[::-1]], names, f"{d.strftime('%B')} {charts.nth(d.day)}")
     st.dj.shows[SHOW] = {t.id: said[r["key"]] for r, t in tracks if r["key"] in said}

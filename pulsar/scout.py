@@ -168,7 +168,7 @@ class Coming:
     def list(self) -> dict:
         d, today = self.st.past.get("coming", {}), self.clock().date().isoformat()
         play = self.st.past.get("coming_play", {})
-        return {"albums": [{**a, "play": a["id"] in play} for a in d.get("albums", []) if a["date"] >= today], "looked": d.get("at"), "looking": self.looking}
+        return {"albums": [{**a, "play": a["id"] in play} for a in d.get("albums", []) if a["date"] >= today], "looked": d.get("at"), "looking": self.looking, "failed": bool(d.get("failed"))}
 
     async def look(self, force: bool = False) -> None:
         d = self.st.past.get("coming", {})
@@ -188,7 +188,7 @@ class Coming:
             self.st.past.put("coming", {"at": time.time(), "albums": sorted(found.values(), key=lambda a: a["date"])})
         except MusicBrainzError as e:
             log.info("Coming soon: %s", e)
-            self.st.past.put("coming", {**d, "at": time.time() - LOOK_EVERY + 3600})  # again in an hour
+            self.st.past.put("coming", {**d, "at": time.time() - LOOK_EVERY + 3600, "failed": True})  # again in an hour
         finally:
             self.looking = False
 
