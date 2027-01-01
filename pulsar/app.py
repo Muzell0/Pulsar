@@ -56,7 +56,7 @@ from .spelling import Spelling
 from .watch import Watch
 from .words import Words
 from .past import Past
-from . import pc
+from . import pc, webfetch
 from .places import Places
 from .scrobble import Scrobbler
 from .disc import Rip
@@ -228,9 +228,9 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.loop = asyncio.get_running_loop()
-        app.state.http = httpx.AsyncClient(
+        app.state.http = webfetch.careful(httpx.AsyncClient(
             follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)
-        )
+        ))
         app.state.plugins.start()
         trace.step("Plugins")
         background = []
