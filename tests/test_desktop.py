@@ -143,6 +143,20 @@ def test_quitting_finishes_what_it_started(pulsar):
 
 
 @posix
+def test_mission_control_starts_it_and_closes_it(pulsar, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["Pulsar", "--engine"])
+    monkeypatch.setenv("PULSAR_ENGINE_TOKEN", "secret")
+    t = pulsar.run()
+    until(lambda: ask(pulsar, "/api/ping")["mode"] == "engine")
+    until(lambda: ask(pulsar, "/api/pc")["app"])
+    assert ask(pulsar, "/api/quit", json={}, headers={"X-Pulsar-Engine": "wrong"})["detail"]
+    assert t.is_alive()
+    assert ask(pulsar, "/api/quit", json={}, headers={"X-Pulsar-Engine": "secret"}) == {"ok": True}
+    t.join(12)
+    assert not t.is_alive()
+
+
+@posix
 def test_restart_opens_a_new_one(pulsar, monkeypatch):
     started = []
     monkeypatch.setattr(desktop, "relaunch", lambda *a: started.append(a))

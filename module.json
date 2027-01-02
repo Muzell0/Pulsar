@@ -1,0 +1,22 @@
+{
+  "manifest": 1,
+  "id": "pulsar",
+  "name": "Pulsar",
+  "summary": "Your music from YouTube, SoundCloud and your own files in one player.",
+  "icon": "pulsar/web/icons/apple-touch-icon.png",
+  "section": "music",
+  "kind": "service",
+  "update": "release",
+  "release": { "tag": "latest", "setup": "Pulsar-Setup.exe", "installer": "inno" },
+  "install": { "dirs": ["%LOCALAPPDATA%\\Programs\\Pulsar"], "marker": "Pulsar.exe", "uninstallName": "Pulsar" },
+  "start": { "program": "Pulsar.exe", "args": ["--engine"], "timeoutSec": 120 },
+  "open": { "program": "Pulsar.exe", "args": [] },
+  "url": "http://127.0.0.1:8765/",
+  "api": {
+    "ping": "/api/ping", "app": "pulsar",
+    "quit": "/api/quit",
+    "tokenHeader": "X-Pulsar-Engine", "tokenEnv": "PULSAR_ENGINE_TOKEN"
+  },
+  "gpu": false,
+  "data": ["%APPDATA%\\Pulsar"]
+}

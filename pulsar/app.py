@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import os
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -369,6 +371,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     app.state.health.fallback = lambda: bool(getattr(yt, "download_mode", False))
     yt.health = app.state.health
     app.state.quit = None  # and this: closes Pulsar
+    app.state.mode = "browser"  # desktop.py says "window", or "engine" when Mission Control started it
     app.state.desktop = None  # desktop.py fills this in: what the app's own window can do
     app.state.discord = Discord(lambda: {**player.snapshot(with_queue=False)})
     app.state.lyrics = Lyrics(db, lambda: app.state.http)
@@ -424,6 +427,23 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     @app.get("/tv")
     def tv():
         return RedirectResponse("tv.html")  # short enough to type with a remote
+
+    @app.get("/api/ping")
+    def ping():
+        """For Mission Control: is Pulsar up, who started it, and would stopping it cut a song off."""
+        return {"app": "pulsar", "version": __version__, "mode": app.state.mode, "busy": bool(player.playing), "notices": False}
+
+    @app.post("/api/quit")
+    def quit_for_hub(request: Request):
+        """Mission Control can close the Pulsar it started, with the secret it gave it. Never one you opened yourself."""
+        secret = os.environ.get("PULSAR_ENGINE_TOKEN", "")
+        given = request.headers.get("x-pulsar-engine", "")
+        if not settings_routes._is_local(request) or not secret or not hmac.compare_digest(given.encode(), secret.encode()):
+            return JSONResponse({"detail": "Only Mission Control can do this"}, status_code=403)
+        if app.state.mode != "engine" or not app.state.quit:
+            return JSONResponse({"detail": "You opened this Pulsar yourself, so close it there"}, status_code=409)
+        threading.Timer(.3, app.state.quit).start()
+        return {"ok": True}
 
     @app.get("/api/info")
     def info(request: Request):
