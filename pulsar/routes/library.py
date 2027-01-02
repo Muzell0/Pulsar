@@ -49,6 +49,12 @@ def _decorate(request: Request, tracks: list[Track] | list[dict]) -> list[dict]:
     return out
 
 
+@router.get("/percents")
+def percents(request: Request):
+    """How much you like each song, in percent: the column you can turn on in Settings > Customize."""
+    return _st(request).db.percents()
+
+
 def _source_errors(fn):
     """Turn 'YouTube/SoundCloud/Spotify said no' into a readable 502 for the UI."""
     @functools.wraps(fn)

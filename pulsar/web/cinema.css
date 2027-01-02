@@ -40,6 +40,22 @@
 .stage :is(:focus-visible) { outline-color: #fff; }
 .stage.idle:has(:focus-visible) :is(.stage-top, .stage-dots, .stage-big) { opacity: 1; }
 /* a look has the cover in its picture already */
+/* the cover big in the middle, and everything but the song and its buttons slowly going dark (--dim: Settings) */
+.stage[data-view="big"] .stage-song { flex-direction: column; align-items: center; justify-content: center; gap: clamp(14px, 3cqh, 28px); padding: 76px 24px 8px; text-align: center; }
+.stage[data-view="big"] .stage-art { width: min(54cqh, 82cqw, 720px); }
+.stage[data-view="big"] .stage-text { width: min(760px, 100%); display: grid; justify-items: center; }
+.stage[data-view="big"] .stage-text h2 { font-size: clamp(22px, 2.6cqw, 40px); line-height: 1.2; margin: 0 0 4px; -webkit-line-clamp: 2; }
+.stage[data-view="big"] .stage-artist { font-size: clamp(15px, 1.4cqw, 21px); }
+.stage[data-view="big"] .stage-like { margin: 4px 0 0; }
+.stage[data-view="big"] .stage-line { margin: 2px 0 0; font-size: clamp(15px, 1.4cqw, 21px); }
+.stage[data-view="big"] .stage-foot { justify-items: center; }
+.stage[data-view="big"] .stage-progress { width: min(760px, 100%); }
+.stage[data-view="big"].idle .buttons { opacity: 1; }
+.stage-dim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .5s; pointer-events: none; }
+.stage[data-kind=""].idle .stage-dim { opacity: var(--dim, .6); transition: opacity 12s linear; }
+.stage .stage-next { transition: opacity .5s; } .stage[data-kind=""].idle .stage-next { opacity: 0; transition: opacity 6s; }
+.stage-away { position: fixed; inset: 0; z-index: 18; pointer-events: none; }
+.stage-away img { position: absolute; transform-origin: 0 0; aspect-ratio: 1; object-fit: cover; border-radius: var(--art-radius); animation: none; }
 .stage[data-own] .stage-art { display: none; }
 .stage[data-own] :is(.stage-like, .stage-next) { display: none; }
 .stage[data-own] .stage-song { position: absolute; inset: auto 0 0; z-index: 3; padding: 0; pointer-events: none; }

@@ -645,6 +645,25 @@ class Database:
             after = c.execute("SELECT MIN(played_at) FROM history WHERE played_at >= ?", (until,)).fetchone()[0]
         return heard(rows, after)
 
+    def percents(self) -> dict[str, int]:
+        """{song id: how much you like it, 0 to 100}: your stars if you gave any, or else how often you let it play
+        instead of skipping it. A like counts as three plays. Songs without any of these aren't in it."""
+        with self.conn() as c:
+            plays = c.execute(
+                """SELECT id, COUNT(*) AS n, SUM(gap < ? AND gap < 0.4 * length) AS skips FROM (
+                       SELECT id, COALESCE(NULLIF(json_extract(track, '$.duration'), 0), 200) AS length,
+                              COALESCE(LEAD(played_at) OVER (ORDER BY played_at, rowid) - played_at, 1e9) AS gap FROM history)
+                   GROUP BY id""", (COUNTS,)).fetchall()
+            liked = {r["id"] for r in c.execute("SELECT id FROM likes")}
+            stars = c.execute("SELECT track_id, stars FROM song_extras WHERE stars IS NOT NULL").fetchall()
+        out = {r["id"]: (r["n"] - r["skips"], r["skips"]) for r in plays}
+        for i in liked:
+            n, skips = out.get(i, (0, 0))
+            out[i] = (n + 3, skips)
+        # it starts in the middle, so one play isn't 100% and one skip isn't 0%
+        return {**{i: round(100 * (n + 1) / (n + skips + 2)) for i, (n, skips) in out.items()},
+                **{r["track_id"]: round(r["stars"] * 20) for r in stars}}
+
     def history(self, before: float | None = None, limit: int = 100) -> list[tuple[float, Track, dict | None]]:
         """One page of what you've played, newest first, every play listed with what it was played from."""
         with self.conn() as c:

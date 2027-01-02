@@ -124,3 +124,25 @@ def test_the_page_gets_the_finish_before_it_draws():
     assert len(fonts) == 6
     for f in fonts:
         assert (WEB / f).is_file() and (WEB / "fonts" / f"OFL-{Path(f).stem}.txt").is_file()
+
+
+@needs_node
+def test_the_pulsing_can_be_turned_off_in_every_theme():
+    """The Pulsar theme pulsed with the music whatever the switch said."""
+    r = node("""
+      const at = (look) => { saved["pulsar.look"] = JSON.stringify(look); const a = t.resolve().attrs; return [t.lookSwitch("beat"), a.beat ?? null, t.lookSwitch("bars"), a.bars ?? null]; };
+      console.log(JSON.stringify([at({ theme: "spotify" }), at({ theme: "pulsar" }), at({ theme: "pulsar", beat: false }), at({ theme: "spotify", beat: true, bars: false })]));
+    """)
+    assert r == [[False, None, True, None], [True, None, True, None], [False, "off", True, None], [True, "on", False, "off"]]
+    assert 'root.dataset.beat === "on"' in MOTION and ':root[data-beat]' not in CSS
+    assert ':root[data-bars="off"] .app .row.is-current .r-num .eq' in (WEB / "styles.css").read_text("utf-8")
+
+
+@needs_node
+def test_reset_puts_every_switch_back():
+    r = node("""
+      t.setLook(Object.fromEntries(t.SWITCHES.map(([k, , , on]) => [k, !on])));
+      t.resetLook();
+      console.log(JSON.stringify(t.SWITCHES.filter(([k, , , on]) => t.lookSwitch(k) !== on).map(([k]) => k)));
+    """)
+    assert r == []
