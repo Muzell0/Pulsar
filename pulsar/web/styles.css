@@ -1226,7 +1226,7 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .stage-song { flex-direction: column; align-items: flex-start; justify-content: flex-end; }
   .stage-art { width: 78vw; }
 }
-#search-results :is(#recent-searches, #genres) .shelf-title { padding: 0; }
+#search-results :is(#recent-searches, #recent-plays, #genres) .shelf-title { padding: 0; }
 .greeting-row .greeting { margin-right: auto; }
 @media (max-width: 720px) { .greeting-row .round-btn.only-phone { display: grid !important; flex: none; width: 38px; height: 38px; } }
 

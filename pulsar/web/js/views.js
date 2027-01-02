@@ -666,12 +666,13 @@ const PAGES = {
     if ((searchState.tracks.length || searchState.lib.length) && searchState.q) showResults();
     else if (asked) runSearch();
     else $("#search-results").innerHTML = `<div class="page"><h1 class="page-title">Search</h1>
-      <p class="empty">${matchMedia("(hover: none)").matches
+      <div id="recent-searches"></div><div id="recent-plays"></div>
+      <p class="empty" id="search-help"${recentSearches().length ? " hidden" : ""}>${matchMedia("(hover: none)").matches
         ? "Search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have show first. You can also paste a YouTube, SoundCloud or Spotify link to open or import it."
         : "Type in the search bar at the top to search your own songs plus YouTube Music, YouTube or SoundCloud. Songs you already have (liked, downloaded, your files and playlists) show first. Paste any YouTube, SoundCloud or Spotify link and press Enter to open or import it. Press <b>/</b> or <b>Ctrl+K</b> from anywhere to jump there."}</p>
-      <p><button class="ghost" id="what-song"><svg aria-hidden="true"><use href="#i-mic"/></svg>What song is this?</button></p><div id="recent-searches"></div><div id="genres"></div></div>`;
+      <p><button class="ghost" id="what-song"><svg aria-hidden="true"><use href="#i-mic"/></svg>What song is this?</button></p><div id="genres"></div></div>`;
     $("#what-song")?.addEventListener("click", phone.whatSong);
-    if ($("#genres")) { drawRecentSearches(); drawGenres(alive); }
+    if ($("#genres")) { drawRecentSearches(); drawRecentPlays(alive); drawGenres(alive); }
     if (!matchMedia("(hover: none)").matches) $("#search-input")?.focus();
   },
 
@@ -2046,7 +2047,7 @@ function showWeb() {
 }
 
 // ---------- the Search page before you type: recent searches and genres ----------
-const RECENT_KEY = "pulsar.searches";
+const RECENT_KEY = "pulsar.searches", RECENT_PLAYS = 6;
 const recentSearches = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { return []; } };
 const keepSearches = (list) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12))); } catch {} };
 
@@ -2068,6 +2069,15 @@ function drawRecentSearches() {
     else { const q = list[Number(b.dataset.i)]; $("#search-input").value = q; return search(q); }
     drawRecentSearches();
   };
+}
+
+/** The songs you played last, under your searches. */
+async function drawRecentPlays(alive) {
+  const r = await api(`/api/recent?limit=${RECENT_PLAYS}`).catch(() => null), box = $("#recent-plays");
+  if (!r?.tracks.length || !alive() || !box) return;
+  $("#search-help").hidden = true;  // you know your way around
+  box.innerHTML = `<h2 class="shelf-title">Recently played <a class="shelf-more" href="#/history">Show all</a></h2><div></div>`;
+  new TrackList(box.lastElementChild, store.absorb(r.tracks));
 }
 
 async function drawGenres(alive) {
