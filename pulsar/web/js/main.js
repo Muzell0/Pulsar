@@ -586,7 +586,7 @@ command.HERE.push(["something's wrong", "Mark this moment, so it can be found la
   ["fit my drive", "Music that ends when you arrive", flow.drive], ["scenes", "Bring back a whole moment", flow.scenes], ["songs in this mix", "And your flags", () => state?.current && flow.mixDialog()], ["path between songs", "From this song to that one", () => flow.pathFrom(state?.current)],
   ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
 flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
-calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
+calm.init({ big: () => stage.toggle(() => stage.draw(state), true), play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ openLink: views.openLink, playing: () => !!state?.playing });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.39 : 1)); } });
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
