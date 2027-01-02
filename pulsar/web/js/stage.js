@@ -10,20 +10,20 @@ import * as aura from "./aura.js";
 import { later } from "./later.js";
 import * as store from "./store.js";
 
-let el = null, idle, hear = () => ({}), again = () => {}, seek = () => {}, last = null, page = null;
+let el = null, idle, hear = () => ({}), again = () => {}, seek = () => {}, loud = () => {}, last = null, page = null;
 let stopScene = null, gadget = null, words = null, wordsFor = "", looks = null, styles = null, gadgets = null;
 export const heard = () => hear();
-export const init = (ask, go) => { hear = ask; seek = go; };
+export const init = (ask, go, setVolume) => { hear = ask; seek = go; loud = setVolume; };
 
 // ---------- what fills it ----------
 const KEY = "pulsar.scene", WORDS = "cine:";
 const isWords = (id) => id.startsWith(WORDS);
 /** Every choice on one side, in order: [id, name]. */
 const list = (side) => (side === "words" ? Object.entries(styles?.STYLES ?? {}).map(([k, s]) => [WORDS + k, s.name])
-  : [["", "Cover"], ...Object.entries(looks?.LOOKS ?? {}).map(([k, [n]]) => [k, n]), ...Object.entries(SCENES).map(([k, [n]]) => [k, n]), ...Object.entries(gadgets?.GADGETS ?? {}).map(([k, g]) => [k, g.name])]);
+  : [["", "Cover"], ["big", "Big cover"], ...Object.entries(looks?.LOOKS ?? {}).map(([k, [n]]) => [k, n]), ...Object.entries(SCENES).map(([k, [n]]) => [k, n]), ...Object.entries(gadgets?.GADGETS ?? {}).map(([k, g]) => [k, g.name])]);
 const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 function scene() {
-  const id = kept() ?? (page ? `${WORDS}beside` : "");
+  const id = kept() ?? (page ? `${WORDS}beside` : "big");
   return list(isWords(id) ? "words" : "players").some(([x]) => x === id) ? id : "";
 }
 const load = async () => { [looks, styles, gadgets] = await Promise.all([looks ?? import("./players.js"), styles ?? import("./cinema.js"), gadgets ?? later("gadgets")]); };
@@ -106,12 +106,14 @@ export async function choose() {
 const HTML = `
   <img class="stage-back" alt="" aria-hidden="true">
   <canvas class="stage-canvas" hidden aria-hidden="true"></canvas>
+  <div class="stage-dim" aria-hidden="true"></div>
   <div class="stage-gadget" hidden></div>
   <div class="cine" hidden></div>
   <div class="stage-top">
     <div class="stage-side" role="group" aria-label="What fills the screen"><button type="button" data-side="players" aria-pressed="true">Player</button><button type="button" data-side="words" aria-pressed="false">Lyrics</button></div>
     <button class="stage-pick" aria-haspopup="dialog" title="All of them (V is the next one)"><svg aria-hidden="true"><use href="#i-pulsar"/></svg><span>Cover</span></button>
   </div>
+  <div class="stage-vol"><button class="icon-btn" aria-label="Mute" title="Mute"><svg><use href="#i-volume"/></svg></button><input type="range" min="0" max="1" step="0.01" aria-label="Volume"></div>
   <button class="icon-btn stage-big" aria-label="Fill the screen" title="Fill the screen (F)"><svg><use href="#i-full"/></svg></button>
   <button class="icon-btn stage-x" aria-label="Close full screen" title="Close (Esc)"><svg><use href="#i-x"/></svg></button>
   <div class="stage-song">
@@ -162,6 +164,27 @@ function sing() {
   $(".cine", el).dataset.note = !t || !got || got.status === "synced" ? "" : got.status === "instrumental" ? "An instrumental, so there's nothing to sing" : got.status === "plain" ? "These lyrics have no timing, so the words can't follow the song" : "No lyrics for this one yet";
 }
 
+// ---------- volume: the same one as in the player bar ----------
+let level = 1, before = 0.5, fixed = false;
+/** value: 0 to 1. cant: this device doesn't let a web app change it (iPhones). */
+export function volume(value, cant = false) {
+  const moved = Math.abs(value - level) > 0.001;
+  level = value;
+  fixed = cant;
+  if (value > 0) before = value;
+  if (isOpen()) drawVolume(moved);
+}
+function drawVolume(moved = false) {
+  const box = $(".stage-vol", el), input = $("input", box), mute = $("button", box), say = level > 0 ? "Mute" : "Sound on";
+  box.hidden = fixed;
+  input.value = level;
+  input.style.setProperty("--fill", level ? `calc(6px + (100% - 12px) * ${Number(level).toFixed(4)})` : "0%");
+  box.classList.toggle("is-off", !level);
+  mute.setAttribute("aria-label", say);
+  mute.title = say;
+  if (moved) wake();  // changed with the keyboard or another device: show it
+}
+
 export function tick(pos, dur) {
   if (!isOpen()) return;
   gadget?.tick(pos, dur);
@@ -174,6 +197,38 @@ export function tick(pos, dur) {
   if (line.textContent !== text) line.textContent = text;
 }
 
+// ---------- from the small cover to the big one, and back ----------
+const seen = (x) => { const r = x?.getBoundingClientRect(); return r?.width && r.bottom > 0 && r.top < innerHeight && x.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false ? r : null; };
+const smallCover = () => seen($("#np-art")) ?? seen($("#bar-art"));
+const EASE = "cubic-bezier(.2, .8, .2, 1)";
+/** How to draw `from` so that it sits exactly where `to` is. zoom: the page's own (Settings > Text size). */
+export const landOn = (from, to, zoom = 1) => `translate(${(to.left - from.left) / zoom}px, ${(to.top - from.top) / zoom}px) scale(${to.width / from.width})`;
+function grow(from) {
+  const pic = $(".stage-art", el), to = from && seen(pic);
+  if (!to || motion() !== "full") return;
+  const t = { duration: 520, easing: EASE };
+  pic.animate([{ transformOrigin: "0 0", transform: landOn(to, from, el.currentCSSZoom) }, { transformOrigin: "0 0", transform: "none" }], t);
+  el.animate([{ backgroundColor: "transparent" }, {}], t);
+  for (const x of el.querySelectorAll(".stage-back, .stage-top, .stage-vol, .stage-x, .stage-text, .stage-foot, .stage-dots")) x.animate([{ opacity: 0 }, {}], t);
+}
+/** A copy of the cover flies back while the page is already there again. */
+async function shrink(pic, was, windowed) {
+  if (!was || motion() !== "full" || !smallCover()) return;
+  const z = document.documentElement.currentCSSZoom ?? 1, back = document.createElement("div"), fly = pic.cloneNode();
+  back.className = "stage-away";
+  Object.assign(fly.style, { left: `${was.left / z}px`, top: `${was.top / z}px`, width: `${was.width / z}px` });
+  back.append(fly);
+  document.body.append(back);
+  const t = { duration: 380, easing: EASE, fill: "forwards" };
+  back.style.backgroundColor = "#000";
+  await windowed;  // the small cover is only in its place once the window is
+  const to = smallCover();
+  if (!to) return back.remove();
+  back.animate([{ backgroundColor: "#000" }, { backgroundColor: "transparent" }], t);
+  fly.animate([{ transform: "none" }, { transform: landOn(was, to, z) }], t).finished.catch(() => {}).then(() => back.remove());
+}
+
+let wake = () => {};
 function build() {
   if (el) return;
   el = document.createElement("div");
@@ -182,16 +237,19 @@ function build() {
   $(".stage-x", el).addEventListener("click", close);
   $(".stage-pick", el).addEventListener("click", choose);
   $(".stage-big", el).addEventListener("click", () => toggle(again));
+  $(".stage-vol input", el).addEventListener("input", (e) => loud(Number(e.target.value)));
+  $(".stage-vol button", el).addEventListener("click", () => loud(level > 0 ? 0 : before));
   $(".stage-like", el).addEventListener("click", () => store.toggleLike(last?.current));
   $(".stage-progress div", el).addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(), dur = last?.current?.duration; if (dur) seek(((e.clientX - r.left) / r.width) * dur); });
   el.addEventListener("click", (e) => {
     const by = e.target.closest("[data-step]"), dot = e.target.closest(".stage-dots [data-view]"), side = e.target.closest("[data-side]")?.dataset.side;
     if (by) step(Number(by.dataset.step));
     if (dot) pick(dot.dataset.view);
+    if (alone && !e.target.closest("button, input, .stage-progress, .stage-dots, .stage-gadget, .cine")) close();
     if (side) { let was = null; try { was = localStorage.getItem(`${KEY}.${side}`); } catch {} pick(list(side).some(([x]) => x === was) ? was : side === "words" ? `${WORDS}beside` : ""); }
   });
   store.onChange((what) => { if (what === "likes" && isOpen()) $(".stage-like", el).setAttribute("aria-pressed", String(!!last?.current && store.liked.has(last.current.id))); });
-  const wake = () => { el.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => el.classList.add("idle"), 3500); };
+  wake = () => { el.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => el.classList.add("idle"), 3500); };
   el.addEventListener("pointermove", wake);
   el.addEventListener("pointerdown", wake);
 }
@@ -209,7 +267,8 @@ function place(full) {
   (full ? $(".app") : page).append(el);
   wide(!!page);
   el.hidden = false;
-  el.classList.remove("idle");
+  drawVolume();
+  wake();
 }
 /** The page #/player: the same player, inside the window. `redraw` fills it in from the player's state. */
 export async function dock(box, redraw) {
@@ -228,24 +287,34 @@ export function undock() {
   if (el && !isFull()) { el.hidden = true; show(); el.remove(); }
 }
 
-/** Over the whole screen, or back. */
-export async function toggle(redraw) {
+let alone = false, opening = false;  // alone: it opened by itself, so a click anywhere goes back
+/** Over the whole screen, or back. byItself: nobody asked, so it only fills the window. */
+export async function toggle(redraw, byItself = false) {
   if (isFull()) return close();
+  if (opening) return;
+  opening = true;
   again = redraw;
   // Phones and the desktop window may refuse real full screen; filling the window still works.
-  document.documentElement.requestFullscreen?.().catch(() => {});
-  await load();
+  const filled = byItself ? null : document.documentElement.requestFullscreen?.().catch(() => {});
+  await Promise.all([load(), Promise.race([filled, new Promise((ok) => setTimeout(ok, 400))])]);  // the window has its size before anything moves
+  const from = smallCover();
+  opening = false;
+  alone = byItself;
   place(true);
   show();
   redraw();
+  grow(from);
 }
 
 export function close() {
   if (!isFull()) return;
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  const windowed = document.fullscreenElement && document.exitFullscreen().catch(() => {});
+  const pic = $(".stage-art", el), was = seen(pic);
+  alone = false;
   if (page?.isConnected) { place(false); show(); return again(); }
   el.hidden = true;
   show();
+  shrink(pic, was, windowed);
 }
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) close(); });
 addEventListener("pulsar:theme", () => { if (words) { show(); if (last) draw(last); } });  // more or less movement

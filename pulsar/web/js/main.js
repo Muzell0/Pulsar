@@ -564,6 +564,7 @@ function showPhoneVolume() {
 let volTimer;
 vol.addEventListener("input", () => {
   setFill(vol);
+  stage.volume(Number(vol.value), isOutput() && !canSetVolume);
   if (isOutput()) engine.setVolume(Number(vol.value));
   clearTimeout(volTimer);
   volTimer = setTimeout(() => attempt(() => post("/api/player/volume", { value: Number(vol.value) })), 150);
@@ -586,7 +587,7 @@ command.HERE.push(["something's wrong", "Mark this moment, so it can be found la
   ["fit my drive", "Music that ends when you arrive", flow.drive], ["scenes", "Bring back a whole moment", flow.scenes], ["songs in this mix", "And your flags", () => state?.current && flow.mixDialog()], ["path between songs", "From this song to that one", () => flow.pathFrom(state?.current)],
   ["nightstand clock", "A dim clock with your alarm", calm.nightstand], ["wall of covers", "Your covers across the screen", calm.wall], ["midnight countdown", "A song's best second, right on time", () => calm.countdownDialog()]);
 flow.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition(), pause: () => state?.playing && post("/api/player/pause").catch(() => {}) });
-calm.init({ play, state: () => state, current: () => state?.current, position: () => currentPosition() });
+calm.init({ big: () => stage.toggle(() => stage.draw(state), true), play, state: () => state, current: () => state?.current, position: () => currentPosition() });
 watch.init({ openLink: views.openLink, playing: () => !!state?.playing });
 desk.init({ refresh: () => route(), duck: (on) => { if (isOutput()) engine.setVolume((state?.volume ?? 1) * (on ? 0.39 : 1)); } });
 const hush = () => { if (state?.playing) post("/api/player/pause").catch(() => {}); };
@@ -604,7 +605,7 @@ stage.init(() => {
     loud: peaks ? (peaks[Math.min(peaks.length - 1, Math.floor((pos / dur) * peaks.length))] ?? 50) / 100 : 0.55,
     dur, hue: Number(/hsl\((\d+)/.exec(app.style.getPropertyValue("--song-tint"))?.[1] ?? 210),
   };
-}, (t) => attempt(() => post("/api/player/seek", { value: t })));
+}, (t) => attempt(() => post("/api/player/seek", { value: t })), (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); });
 aura.init({ state: () => state, hear: () => stage.heard(), surprise: () => find.surprise() });
 views.usePlayer({ dock: (box) => stage.dock(box, () => stage.draw(state)), undock: stage.undock });
 setup("vinyl", (m) => m.init({ play }));
@@ -852,6 +853,7 @@ function render(prev) {
   tune.draw(s);
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
   showPhoneVolume();
+  stage.volume(Number(vol.value), isOutput() && !canSetVolume);
   you.drawTiles();
 
   const out = s.output;
@@ -1005,6 +1007,7 @@ function onEvent(msg) {
     engine.sync(state, isOutput() && !state.external, msg.seek);
     if (prev?.current?.id !== state.current?.id && state.playing) people.sameTime(state.current);
     access.songChanged(state.current, state.playing);
+    if (prev?.current?.id !== state.current?.id) store.loadPercents();  // the last one counted as a play or a skip
     assist.onState(state);
     video.follow(state);
   } else if (msg.type === "incoming") {

@@ -97,7 +97,13 @@ export function init(context) {
   people.init(ctx);
   select.init(context);
   sidebar = new lib.LibraryView($(".lib"));
+  let later;
+  const percentsSoon = () => { clearTimeout(later); later = setTimeout(store.loadPercents, 800); };  // once the change is saved
+  addEventListener("pulsar:theme", store.loadPercents);
+  store.loadPercents();
   store.onChange((what) => {
+    if (what === "percents") mounted.forEach((m) => m.refreshPercents?.());
+    if (what === "likes" || what.marks) percentsSoon();
     if (what === "likes" || what === "downloads") mounted.forEach((m) => m.refresh());
     if (what === "library") lib.redrawAll();
     if (what.marks) mounted.forEach((m) => {
@@ -181,7 +187,7 @@ class TrackList {
     }
     this.el.innerHTML = trackRowsHTML(this.tracks, {
       currentId: ctx.currentId(), liked: store.liked, saved: store.saved, draggable: !!this.opts.onMove && this.plain !== false,
-      added: !!this.opts.added, addedBy: this.opts.addedBy ?? null, notes: !!this.opts.notes,
+      added: !!this.opts.added, addedBy: this.opts.addedBy ?? null, notes: !!this.opts.notes, percents: store.percents,
     });
     this.el.classList.toggle("cols-added", !!this.opts.added && !this.opts.addedBy);
     this.el.classList.toggle("cols-added-by", !!this.opts.added && !!this.opts.addedBy);
@@ -203,6 +209,11 @@ class TrackList {
       $(".src", row).outerHTML = srcHTML(t, saved);
     });
     this.had = has;
+  }
+
+  /** The % at the right, in place. */
+  refreshPercents() {
+    $$(".row > .r-pct", this.el).forEach((el) => { el.textContent = store.percents[this.tracks[Number(el.parentElement.dataset.i)]?.id] ?? ""; });
   }
 
   playAt(i) { this.opts.onPlay?.(); ctx.play(this.tracks, i); }

@@ -9,11 +9,12 @@ import {
   THEMES, ACCENTS, FONTS, ART, COLOR_FIELDS, FINISHES, OPTIONS, SWITCHES, PARTS, SLIDERS, LOOK_CODE, canResize,
   look, setLook, resetLook, useFinish, currentFinish, lookNumber, lookSwitch, lookCode, readLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode, motion,
 } from "./theme.js";
+import * as ambient from "./ambient.js";
 import * as layout from "./layout.js";
 import { fromPicture } from "./worlds.js";
-import { idleMinutes, setIdle, wall } from "./calm.js";
+import { bigAfter, idleMinutes, setBig, setIdle, wall } from "./calm.js";
 
-const CONTRAST = SWITCHES.find((s) => s[0] === "contrast");
+const CONTRAST = SWITCHES.find((s) => s[0] === "contrast"), PERCENT = SWITCHES.find((s) => s[0] === "percent");
 
 const hexOf = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
@@ -90,6 +91,7 @@ export async function page(main, alive, tabsHTML, head = "") {
       <h2>Background and light</h2>
       <p>What's behind the panels. Album cover uses the song that's playing; Aurora drifts in your theme's colors. Your picture is the one you made a design from.</p>
       ${pick(l, "backdrop", "Background")}
+      <div id="c-shore">${pick(l, "shore", "Time at the seaside")}<div class="settings-row" style="margin-top: 12px"><button class="ghost" data-sea-sounds>Add sea sounds</button></div></div>
       ${slideHTML("glass", "See-through panels")}
       ${slideHTML("glow", "Glow")}
       ${pick(l, "hero", "Top of playlists and albums")}
@@ -100,8 +102,11 @@ export async function page(main, alive, tabsHTML, head = "") {
       ${pick(l, "motion", "Animations")}
       ${slideHTML("speed", "Speed")}
       ${pick(l, "heart", "When you like a song")}
+      <p class="label">Big cover while a song plays and nobody touches Pulsar</p><div class="chips flat">${[[0, "Off"], [15, "After 15 sec"], [60, "After 1 min"], [300, "After 5 min"]].map(([n, t]) => `<button class="chip" data-big="${n}" aria-pressed="${bigAfter() === n}">${t}</button>`).join("")}</div>
+      <p class="setting-sub">Click anywhere to go back. F opens it any time.</p>
+      ${slideHTML("dim", "Dim around the big cover")}
       <p class="label">Wall of covers when nobody touches Pulsar</p><div class="chips flat">${[[0, "Off"], [2, "After 2 min"], [5, "After 5 min"], [15, "After 15 min"]].map(([m, t]) => `<button class="chip" data-idle="${m}" aria-pressed="${idleMinutes() === m}">${t}</button>`).join("")}<button class="chip" data-wall>Show it now</button></div>
-      ${SWITCHES.filter(([id]) => id !== "contrast").map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
+      ${SWITCHES.filter(([id]) => id !== "contrast" && id !== "percent").map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
     </section>
     <section class="block" id="c-text">
       <h2>Text and shapes</h2>
@@ -121,6 +126,7 @@ export async function page(main, alive, tabsHTML, head = "") {
       ${pick(l, "seek", "Progress and volume lines")}
       <p class="label">Show</p>
       <div class="chips flat">${PARTS.map(([id, name]) => `<button class="chip" data-part="${id}" aria-pressed="${!l.hide.includes(id)}">${name}</button>`).join("")}</div>
+      <label class="switch"><input type="checkbox" data-switch="percent" ${lookSwitch("percent", l) ? "checked" : ""}>${PERCENT[1]}</label><p class="setting-sub">${PERCENT[2]}</p>
     </section>
     ${dress.settingsHTML()}
     <section class="block" id="c-words">
@@ -158,12 +164,16 @@ export async function page(main, alive, tabsHTML, head = "") {
 
 function markFinish(main) {
   const on = currentFinish()?.id;
+  $("[data-sea-sounds]", main).onclick = () => ambient.open();
+  $$("[data-big]", main).forEach((b) => { b.onclick = () => { setBig(Number(b.dataset.big)); $$("[data-big]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }; });
   $$("[data-idle]", main).forEach((b) => { b.onclick = () => { setIdle(Number(b.dataset.idle)); $$("[data-idle]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }; });
   $("[data-wall]", main).onclick = wall;
   $$("[data-finish]", main).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.finish === on)));
   // see-through panels need something behind them
   const glass = $('[data-slide="glass"]', main);
   if (glass) glass.hidden = !document.documentElement.dataset.backdrop;
+  const sea = $("#c-shore", main);
+  if (sea) sea.hidden = document.documentElement.dataset.backdrop !== "shore";
 }
 
 /** A mix that still goes together: colors from one of the themes, one background, one font. */
