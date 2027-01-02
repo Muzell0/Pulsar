@@ -550,6 +550,21 @@ class Speakers:
                 pass
         self._task = None
 
+    async def _news(self, queue: asyncio.Queue) -> list[dict]:
+        """What changed in the player, as soon as it does, and otherwise nothing after a tick. Where the song is
+        doesn't count: the speaker told us that itself, and waking up for it would ask the speaker nonstop."""
+        end = time.monotonic() + self.tick
+        while (left := end - time.monotonic()) > 0:
+            try:
+                msgs = [await asyncio.wait_for(queue.get(), left)]
+            except asyncio.TimeoutError:
+                break
+            while not queue.empty():
+                msgs.append(queue.get_nowait())
+            if msgs := [m for m in msgs if m.get("type") != "position"]:
+                return msgs
+        return []
+
     async def _follow(self, s: Speaker, box, st: State) -> None:
         """Does on the speaker what the player says, and tells the player how it's going."""
         p = self.app.player
@@ -561,13 +576,7 @@ class Speakers:
         loaded, told, told_at, volume, last, misses = None, None, 0.0, p.volume, (p.live_position(), time.time()), 0
         try:
             while True:
-                try:
-                    first = await asyncio.wait_for(me.queue.get(), self.tick)
-                    msgs = [first]
-                    while not me.queue.empty():
-                        msgs.append(me.queue.get_nowait())
-                except asyncio.TimeoutError:
-                    msgs = []
+                msgs = await self._news(me.queue)
                 if p.output != s.id or any(m.get("type") == "replaced" for m in msgs):
                     return
                 cur = p.current
@@ -612,13 +621,17 @@ class Speakers:
                     await box.seek(moved)
                     last, told_at = (moved, time.time()), time.time()
                 if p.playing != told:
-                    await (box.play() if p.playing else box.pause())
-                    told, told_at = p.playing, time.time()
+                    want = p.playing  # you may press again while the speaker is still doing this one
+                    await (box.play() if want else box.pause())
+                    told, told_at = want, time.time()
                     last = (p.live_position(), time.time())
                     continue
                 if moved is not None:
                     continue
+                before = p.version
                 st = await box.status()
+                if p.version != before:  # you pressed something while it answered: its answer is old news
+                    continue
                 if p.output != s.id or not p.current or p.current.id != loaded:
                     continue
                 if st.volume is not None and abs(st.volume - volume) > 0.015 and abs(p.volume - volume) < 0.004:

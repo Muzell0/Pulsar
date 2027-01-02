@@ -168,6 +168,86 @@ def test_playing_on_a_chromecast(world):
     assert c.get("/api/speakers", headers={"X-Pulsar-Token": ""}).status_code == 401
 
 
+def test_play_right_after_pause_reaches_the_speaker(world):
+    """The play came while the speaker was still pausing, and was lost: it stayed silent."""
+    c, app = world
+    p, sp, did = app.state.player, app.state.speakers, []
+
+    class Box:
+        async def open(self): pass
+        async def status(self): return speakers.State(True, 1.0, 0.3)
+        async def load(self, *a): did.append("load")
+        async def play(self): did.append("play")
+
+        async def pause(self):
+            did.append("pause")
+            p.resume()  # you changed your mind meanwhile
+            await asyncio.sleep(0.01)
+
+        async def volume(self, v): pass
+        async def seek(self, at): pass
+        async def close(self): pass
+
+    async def go():
+        sp.make, sp.tick = lambda s: Box(), 0.02
+        sp.found["cast:1"] = speakers.Speaker("cast:1", "TV", "cast", "127.0.0.1", 1)
+        pc_ = p.connect("pc", "PC")
+        p.play([song(1)], 0, "pc")
+        await sp.play_on("cast:1")
+        await until(lambda: "load" in did)
+        p.pause()
+        await until(lambda: did[-1] == "play")
+        assert did == ["load", "pause", "play"] and p.playing and pc_
+        p.set_output("pc")
+        await until(lambda: sp.on is None)
+    c.portal.call(go)
+
+
+def test_a_speaker_is_asked_once_a_tick_and_an_old_answer_changes_nothing(world):
+    """Its own answer used to wake Pulsar up to ask again, nonstop. And an answer from before you pressed play undid the play."""
+    c, app = world
+    p, sp, did = app.state.player, app.state.speakers, []
+
+    class Box:
+        on, press, asked = False, False, 0
+        async def open(self): pass
+        async def load(self, *a): self.on = True
+        async def play(self): self.on = True; did.append("play")
+        async def pause(self): self.on = False; did.append("pause")
+        async def volume(self, v): pass
+        async def seek(self, at): pass
+        async def close(self): pass
+
+        async def status(self):
+            self.asked += 1
+            was = self.on
+            if self.press:
+                self.press = False
+                p.resume()
+            await asyncio.sleep(0.001)
+            return speakers.State(was, 1.0, 0.3)
+
+    async def go():
+        box = Box()
+        sp.make, sp.tick = lambda s: box, 0.1
+        sp.found["cast:1"] = speakers.Speaker("cast:1", "TV", "cast", "127.0.0.1", 1)
+        pc_ = p.connect("pc", "PC")
+        p.play([song(1)], 0, "pc")
+        await sp.play_on("cast:1")
+        await until(lambda: box.asked)
+        box.asked = 0
+        await asyncio.sleep(1)
+        assert 3 <= box.asked <= 12 and pc_
+        p.pause()
+        await until(lambda: did == ["pause"])
+        box.press = True
+        await until(lambda: did == ["pause", "play"])
+        assert p.playing
+        p.set_output("pc")
+        await until(lambda: sp.on is None)
+    c.portal.call(go)
+
+
 def test_a_speaker_that_goes_away(world):
     c, app = world
     p, sp = app.state.player, app.state.speakers
