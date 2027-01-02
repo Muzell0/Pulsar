@@ -317,9 +317,9 @@ export const srcHTML = (t, saved) => (saved
   ? `<svg class="src dl" aria-label="Downloaded"><use href="#i-down-done"/></svg>`
   : `<svg class="src" aria-label="${esc(t.source)}"><use href="#${SOURCE_ICON[t.source] ?? "i-pulsar"}"/></svg>`);
 
-export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, notes = false, draggable = false, added = false, addedBy = null } = {}) {
+export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true, notes = false, draggable = false, added = false, addedBy = null, percents = {} } = {}) {
   // addedBy: null to hide the column, else a function turning a Spotify user id into a name
-  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span></span></div>`;
+  const head = `<div class="t-head" aria-hidden="true"><span class="r-num">#</span><span>Title</span><span class="r-album">Album</span>${addedBy ? "<span class=\"r-by\">Added by</span>" : ""}${added ? "<span class=\"r-added\">Date added</span>" : ""}<span></span><span class="r-time">Time</span><span class="r-pct" title="How much you like it">%</span></div>`;
   const rows = tracks.map((t, i) => {
     const thumb = t.cover ? `<img class="thumb" ${pic(t.cover)} alt="" loading="lazy">` : `<div class="thumb blank"><svg><use href="#i-pulsar"/></svg></div>`;
     const src = srcHTML(t, saved?.has(t.id) || t.downloaded);
@@ -332,6 +332,7 @@ export function trackRowsHTML(tracks, { currentId, liked, saved, numbered = true
       ${addedBy ? `<div class="r-by">${esc(addedBy(t.added_by))}</div>` : ""}${added ? `<div class="r-added">${esc(addedDate(t.added_at))}</div>` : ""}
       <button class="icon-btn like" data-act="like" aria-label="Like" aria-pressed="${liked?.has(t.id) ?? !!t.liked}"><svg><use href="#i-heart"/></svg></button>
       <span class="r-time">${t.duration ? clock(t.duration) : ""}</span>
+      <span class="r-pct">${percents[t.id] ?? ""}</span>
       <button class="icon-btn more" data-act="more" aria-label="More options" aria-haspopup="menu"><svg><use href="#i-more"/></svg></button>
     </div>`;
   }).join("");

@@ -15,6 +15,14 @@ const emit = (what) => listeners.forEach((fn) => fn(what));
 export const changed = emit;
 export function setOffline(s) { summary.offline = s; emit("offline"); emit("downloads"); }
 
+/** How much you like each song, song id -> 0 to 100. Only fetched while its column is on (Settings > Customize). */
+export let percents = {};
+export async function loadPercents() {
+  if (!document.documentElement.dataset.percent) return;
+  const got = await api("/api/percents").catch(() => null);
+  if (got) { percents = got; emit("percents"); }
+}
+
 // Every API list of tracks carries liked/downloaded flags; fold them in.
 export function absorb(tracks) {
   for (const t of tracks ?? []) {

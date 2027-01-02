@@ -5,6 +5,9 @@
 // A look is a function that sets itself up and returns draw(g, w, h, b, dt, x). b: 32 bands from 0 to 1, low to
 // high. x: { cover, colors: [{h,s,l}×3], next: [pictures], pos, dur, title, artist, t }.
 
+import { hourNow, shore } from "./shore.js";
+import { look } from "./theme.js";
+
 const TAU = Math.PI * 2, rnd = (a, b) => a + Math.random() * (b - a), many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const low = (b) => (b[0] + b[1] + b[2] + b[3] + b[4]) / 5, mid = (b) => { let s = 0; for (let i = 8; i < 20; i++) s += b[i]; return s / 12; }, high = (b) => { let s = 0; for (let i = 20; i < 32; i++) s += b[i]; return s / 12; };
 /** One of the cover's colors at the lightness you need. */
@@ -438,7 +441,23 @@ function skyline() {
   };
 }
 
+function bySea() {  // the beach from Settings > Background. Drawn small, 15 times a second, and stretched
+  const c = document.createElement("canvas"), k = c.getContext("2d", { alpha: false });
+  let t = 20, since = 1, of = "";
+  return (g, w, h, b, dt, x) => {
+    t += dt;
+    since += dt || 0.02;
+    const small = Math.min(1, 1100 / w), W = Math.round(w * small), H = Math.round(h * small);
+    if (`${W}x${H}` !== of) { of = `${W}x${H}`; c.width = W; c.height = H; since = 1; }
+    if (since > 1 / 15) { since = 0; shore(k, W, H, t, hourNow(look().shore), true, w < h ? 0.2 : 0.13); }
+    g.drawImage(c, 0, 0, w, h);
+    const s = Math.min(w * 0.62, h * 0.36);
+    square(g, x.cover, w / 2 - s / 2, h * 0.28 - s / 2, s);
+  };
+}
+
 export const LOOKS = {
+  shore: ["By the sea", bySea],
   living: ["Living ring", living], ember: ["Dark star", ember], night: ["Night sky", night], picture: ["Picture disc", picture], desk: ["Late desk", desk], orbit: ["Orbit", orbit],
   neon: ["Neon", neon], tank: ["Fish tank", tank], glass: ["Rainy window", glass], sunset: ["Sunset drive", sunset], lake: ["Northern lights", lake], photos: ["Photo string", photos],
   mirrors: ["Mirrors", mirrors], dots: ["Dots", dots], firefly: ["Fireflies", firefly], hologram: ["Hologram", hologram], skyline: ["Skyline", skyline],
