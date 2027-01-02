@@ -434,6 +434,8 @@ h2.shelf-title:first-child { margin-top: 4px; }
 @keyframes eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
 .app.is-playing .row.is-current:not(:hover) .r-num .n { display: none; }
 .app.is-playing .row.is-current:not(:hover) .r-num .eq { display: inline-flex; }
+:root[data-bars="off"] .app .row.is-current:not(:hover) .r-num .n { display: inline; }
+:root[data-bars="off"] .app .row.is-current .r-num .eq { display: none; }
 .r-song { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .thumb { width: 40px; height: 40px; border-radius: calc(4px * var(--round)); object-fit: cover; background: var(--rise); flex: none; }
 .thumb.blank { display: grid; place-items: center; color: var(--haze); }

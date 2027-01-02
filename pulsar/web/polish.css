@@ -227,10 +227,10 @@ dialog:not([open])::backdrop { opacity: 0; }
 /* motion.js sets --energy 30 times a second, so nothing here may have a transition: each one would start again
    on every step and have the graphics card draw at the screen's full speed. The button's light only fades,
    which is far cheaper than a shadow that grows. */
-:root[data-beat][data-motion="full"] .orb-art { scale: calc(1 + var(--energy) * .045); transition: transform var(--t3) var(--out), box-shadow var(--t3) var(--out); }
-:root[data-beat][data-motion="full"] .orb-halo { scale: calc(1 + var(--energy) * .22); opacity: calc(var(--glow) * (.75 + var(--energy) * .9)); transition: none; }
-:root[data-beat][data-motion="full"] .app.is-playing #btn-play::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; opacity: var(--energy); box-shadow: 0 0 30px color-mix(in srgb, var(--beam) 80%, transparent); }
-:root[data-beat][data-motion="full"] .app.is-playing #btn-play { position: relative; isolation: isolate; }
+:root[data-beat="on"][data-motion="full"] .orb-art { scale: calc(1 + var(--energy) * .045); transition: transform var(--t3) var(--out), box-shadow var(--t3) var(--out); }
+:root[data-beat="on"][data-motion="full"] .orb-halo { scale: calc(1 + var(--energy) * .22); opacity: calc(var(--glow) * (.75 + var(--energy) * .9)); transition: none; }
+:root[data-beat="on"][data-motion="full"] .app.is-playing #btn-play::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; opacity: var(--energy); box-shadow: 0 0 30px color-mix(in srgb, var(--beam) 80%, transparent); }
+:root[data-beat="on"][data-motion="full"] .app.is-playing #btn-play { position: relative; isolation: isolate; }
 
 /* ---------- lyrics ---------- */
 .lyric { transition: color var(--t2), filter var(--t3), opacity var(--t3), scale var(--t3) var(--out), text-shadow var(--t3); transform-origin: 0 50%; }
