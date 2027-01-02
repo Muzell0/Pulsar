@@ -59,7 +59,7 @@ export async function trophies(main, _, alive) {
   const got = all.filter((t) => t.at).sort((a, b) => b.at - a.at), left = all.filter((t) => !t.at).sort((a, b) => b.now / b.goal - a.now / a.goal);
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/look">Look back</a><h1 class="page-title">Trophies</h1><p class="lede">${got.length} of ${all.length}. They count everything you ever played, history from other apps too.</p>
     ${got.length ? `<ul class="trophies">${got.map((t) => `<li class="got${t.silly ? " silly" : ""}"><svg aria-hidden="true"><use href="#i-star"/></svg><b>${esc(t.name)}</b><span>${esc(t.what)}</span><small>${day(t.at)}</small></li>`).join("")}</ul>` : ""}
-    ${left.length ? `<h2 class="shelf-title">Still to get</h2><ul class="trophies">${left.map((t) => `<li><svg aria-hidden="true"><use href="#i-star"/></svg><b>${esc(t.name)}</b><span>${esc(t.what)}</span>${t.goal > 1 ? `<i class="bar" style="--p:${t.now / t.goal}"></i><small>${n(t.now)} of ${n(t.goal)}</small>` : ""}</li>`).join("")}</ul>` : ""}</div>`;
+    ${left.length ? `<h2 class="shelf-title">Still to get</h2><ul class="trophies">${left.map((t) => `<li><svg aria-hidden="true"><use href="#i-star"/></svg><b>${esc(t.name)}</b><span>${esc(t.what)}</span>${t.goal > 1 ? `<i class="part-line" style="--p:${t.now / t.goal}"></i><small>${n(t.now)} of ${n(t.goal)}</small>` : ""}</li>`).join("")}</ul>` : ""}</div>`;
 }
 export async function news() {
   const r = await api("/api/trophies/new").catch(() => null);
@@ -168,8 +168,8 @@ export async function discography(main, id, alive) {
   const d = await api(`/api/discography/${encodeURIComponent(id)}`);
   if (!alive()) return;
   main.innerHTML = `<div class="page look"><a class="look-back" href="#/artist/${esc(id)}">${esc(d.name)}</a><h1 class="page-title">${esc(d.name)}, every album</h1>
-    ${d.albums.length ? `<div class="disco-sum"><strong>${d.percent}%</strong><i class="bar" style="--p:${d.percent / 100}"></i><span>${d.done} of ${plural(d.albums.length, "album")} finished</span></div>` : ""}
-    <ul class="disco">${d.albums.map((a, i) => `<li class="${a.done ? "done" : ""}"><button class="tick" data-tick="${i}" aria-pressed="${a.done}" aria-label="${esc(a.title)}: ${a.done ? "finished" : "mark as finished"}"><svg><use href="#i-check"/></svg></button><a href="#/album/${esc(a.id)}">${coverHTML(a.cover)}<span><b>${esc(a.title)}</b><small>${esc([a.year ?? a.subtitle, a.ticked && a.heard < a.total ? "ticked by you" : a.total ? `${a.heard} of ${a.total} heard` : ""].filter(Boolean).join(", "))}</small><i class="bar" style="--p:${a.done ? 1 : a.total ? a.heard / a.total : 0}"></i></span></a></li>`).join("")}</ul>
+    ${d.albums.length ? `<div class="disco-sum"><strong>${d.percent}%</strong><i class="part-line" style="--p:${d.percent / 100}"></i><span>${d.done} of ${plural(d.albums.length, "album")} finished</span></div>` : ""}
+    <ul class="disco">${d.albums.map((a, i) => `<li class="${a.done ? "done" : ""}"><button class="tick" data-tick="${i}" aria-pressed="${a.done}" aria-label="${esc(a.title)}: ${a.done ? "finished" : "mark as finished"}"><svg><use href="#i-check"/></svg></button><a href="#/album/${esc(a.id)}">${coverHTML(a.cover)}<span><b>${esc(a.title)}</b><small>${esc([a.year ?? a.subtitle, a.ticked && a.heard < a.total ? "ticked by you" : a.total ? `${a.heard} of ${a.total} heard` : ""].filter(Boolean).join(", "))}</small><i class="part-line" style="--p:${a.done ? 1 : a.total ? a.heard / a.total : 0}"></i></span></a></li>`).join("")}</ul>
     ${d.albums.length ? `<p class="fine">Albums tick themselves off when you've heard every song. Heard one somewhere else? Tick it yourself.</p>` : `<p class="empty">Only singles on their page so far, no albums.</p>`}</div>`;
   $$("[data-tick]", main).forEach((b) => { b.onclick = async () => {
     const a = d.albums[b.dataset.tick];
