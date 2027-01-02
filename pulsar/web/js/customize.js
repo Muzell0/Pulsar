@@ -13,7 +13,7 @@ import * as layout from "./layout.js";
 import { fromPicture } from "./worlds.js";
 import { idleMinutes, setIdle, wall } from "./calm.js";
 
-const CONTRAST = SWITCHES.find((s) => s[0] === "contrast");
+const CONTRAST = SWITCHES.find((s) => s[0] === "contrast"), PERCENT = SWITCHES.find((s) => s[0] === "percent");
 
 const hexOf = (v) => (/^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 
@@ -101,7 +101,7 @@ export async function page(main, alive, tabsHTML, head = "") {
       ${slideHTML("speed", "Speed")}
       ${pick(l, "heart", "When you like a song")}
       <p class="label">Wall of covers when nobody touches Pulsar</p><div class="chips flat">${[[0, "Off"], [2, "After 2 min"], [5, "After 5 min"], [15, "After 15 min"]].map(([m, t]) => `<button class="chip" data-idle="${m}" aria-pressed="${idleMinutes() === m}">${t}</button>`).join("")}<button class="chip" data-wall>Show it now</button></div>
-      ${SWITCHES.filter(([id]) => id !== "contrast").map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
+      ${SWITCHES.filter(([id]) => id !== "contrast" && id !== "percent").map(([id, name, hint]) => `<label class="switch"><input type="checkbox" data-switch="${id}" ${lookSwitch(id, l) ? "checked" : ""}>${name}</label><p class="setting-sub">${hint}</p>`).join("")}
     </section>
     <section class="block" id="c-text">
       <h2>Text and shapes</h2>
@@ -121,6 +121,7 @@ export async function page(main, alive, tabsHTML, head = "") {
       ${pick(l, "seek", "Progress and volume lines")}
       <p class="label">Show</p>
       <div class="chips flat">${PARTS.map(([id, name]) => `<button class="chip" data-part="${id}" aria-pressed="${!l.hide.includes(id)}">${name}</button>`).join("")}</div>
+      <label class="switch"><input type="checkbox" data-switch="percent" ${lookSwitch("percent", l) ? "checked" : ""}>${PERCENT[1]}</label><p class="setting-sub">${PERCENT[2]}</p>
     </section>
     ${dress.settingsHTML()}
     <section class="block" id="c-words">

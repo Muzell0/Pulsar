@@ -1005,6 +1005,7 @@ function onEvent(msg) {
     engine.sync(state, isOutput() && !state.external, msg.seek);
     if (prev?.current?.id !== state.current?.id && state.playing) people.sameTime(state.current);
     access.songChanged(state.current, state.playing);
+    if (prev?.current?.id !== state.current?.id) store.loadPercents();  // the last one counted as a play or a skip
     assist.onState(state);
     video.follow(state);
   } else if (msg.type === "incoming") {

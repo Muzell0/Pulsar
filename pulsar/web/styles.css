@@ -454,6 +454,11 @@ h2.shelf-title:first-child { margin-top: 4px; }
 .r-album a:hover, .r-sub a:hover, .row:hover .r-sub, .row:hover .r-album { color: var(--star); }
 .r-album a:hover, .r-sub a:hover { text-decoration: underline; }
 .r-time { color: var(--haze); font-size: 14px; font-variant-numeric: tabular-nums; }
+/* the % shares its place with the ... button, so it takes no room: resting on a row swaps them */
+.r-pct { display: none; }
+:root[data-percent] .r-pct { display: block; grid-row: 1; grid-column: -2 / -1; align-self: center; justify-self: center; color: var(--haze); font-size: 14px; font-variant-numeric: tabular-nums; }
+:root[data-percent] .row > .more { grid-row: 1; grid-column: -2 / -1; }
+:root[data-percent] .row:is(:hover, :focus-within) > .r-pct { opacity: 0; }
 .icon-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--haze); position: relative; }
 .icon-btn svg { width: 19px; height: 19px; }
 .icon-btn { transition: color .12s, transform .12s; }
@@ -901,6 +906,8 @@ dialog input:focus { border-color: var(--star); outline: none; }
   .r-num, .r-time, .r-album, .r-added, .r-by { display: none; }
   .tracks.cols-added .row, .tracks.cols-added-by .row { grid-template-columns: minmax(0, 1fr) 36px 36px; }
   .row .like, .row .more { opacity: 1; }
+  :root[data-percent] .row > .r-pct, :root[data-percent] .row:is(:hover, :focus-within) > .r-pct { align-self: end; font-size: 11px; line-height: 1; opacity: 1; pointer-events: none; }
+  :root[data-percent] .row > .more { align-self: start; height: 28px; }
   .chips { padding: 6px 14px 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
   .chips .chip { flex: none; }

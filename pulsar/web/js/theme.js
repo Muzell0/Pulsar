@@ -128,6 +128,7 @@ export const SWITCHES = [
   ["flood", "The whole app in the cover's colors", "Panels, buttons and the player take on the colors of the song that's playing, and change over smoothly with the next one.", false],
   ["banner", "What's playing, big on Home", "The song at the top of Home, with its cover in a ring that moves with the sound.", false],
   ["tilt", "Covers tilt under your mouse", "They lean toward the pointer and catch the light.", true],
+  ["percent", "How much you like each song, in %", "At the right of every song: your stars if you gave any, or else how often you let it play instead of skipping it.", false],
   ["worlds", "Album worlds", "Open an album and Pulsar takes on its colors, letters and texture until you leave.", true],
 ];
 // Parts you can hide.
@@ -156,7 +157,7 @@ export const FINISHES = [
 
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
-  beat: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
+  beat: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, percent: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
 const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
 
 export function look() {
@@ -266,6 +267,7 @@ export function resolve(l = look(), preview = null) {
   if (l.art) attrs.art = l.art;
   if (l.hide?.length) attrs.hide = l.hide.join(" ");
   if (lookSwitch("beat", l) && !gaming()) attrs.beat = "on";
+  if (lookSwitch("percent", l)) attrs.percent = "on";
   if (lookSwitch("drift", l) && !gaming()) attrs.drift = "on";
   if (l.contrast ?? !!globalThis.matchMedia?.("(prefers-contrast: more)")?.matches) attrs.contrast = "on";
   const backdrop = gaming() ? "plain" : l.backdrop || BACKDROPS[base] || "plain";
@@ -277,7 +279,7 @@ export function resolve(l = look(), preview = null) {
 }
 
 globalThis.addEventListener?.("pulsar:gaming", () => applyTheme());
-const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "contrast", "backdrop", "world"];
+const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "percent", "contrast", "backdrop", "world"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {
   const l = look();
