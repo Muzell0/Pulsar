@@ -323,7 +323,7 @@ document.addEventListener("load", (e) => {
 // How loud the music is right now, 0 to 1, for what moves with it. Set only where it shows:
 // on the whole page it would mean working out every style again many times a second.
 let pulse = 0;
-export const beats = () => full() && !!(root.dataset.beat || root.dataset.theme === "pulsar");
+export const beats = () => full() && (root.dataset.beat ? root.dataset.beat === "on" : root.dataset.theme === "pulsar");
 export function beat(energy) {
   const e = beats() ? Math.round(energy * 40) / 40 : 0;  // steps too small to see aren't drawn
   if (e === pulse) return;

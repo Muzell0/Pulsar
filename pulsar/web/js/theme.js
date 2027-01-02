@@ -123,6 +123,7 @@ export const OPTIONS = {
 // Switches: on or off, and which way they start.
 export const SWITCHES = [
   ["beat", "Covers move with the beat", "The cover and its glow in Now playing pulse with the music. Works when this device is the speaker.", false],
+  ["bars", "Bouncing bars on the song that's playing", "In song lists. Off: its number stays, in color.", true],
   ["drift", "Moving covers", "The big cover drifts slowly, like a camera moving over it. Songs with a music video show that instead, unless you turned Video off.", false],
   ["contrast", "Stronger contrast", "Brighter small text, visible edges on buttons and panels, and a thick outline on what the keyboard is on.", false],
   ["flood", "The whole app in the cover's colors", "Panels, buttons and the player take on the colors of the song that's playing, and change over smoothly with the next one.", false],
@@ -156,7 +157,7 @@ export const FINISHES = [
 
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
-  beat: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
+  beat: null, bars: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
 const PLAIN = { theme: "spotify", accent: "", size: "", dim: null, ...FINISH };
 
 export function look() {
@@ -184,7 +185,8 @@ export function currentFinish(l = look()) {
 export const lookNumber = (key, l = look()) => (key === "size" ? Number(l.size) || 100
   : key === "round" ? l.round ?? CORNERS.find((c) => c.id === l.corners)?.round ?? 1
   : typeof l[key] === "number" ? l[key] : SLIDERS[key][3]);
-export const lookSwitch = (key, l = look()) => l[key] ?? SWITCHES.find((s) => s[0] === key)[3];
+// The Pulsar theme's cover glows with the music until you turn that off.
+export const lookSwitch = (key, l = look()) => l[key] ?? ((key === "beat" && (themeOf(l.theme).base || l.theme) === "pulsar") || SWITCHES.find((s) => s[0] === key)[3]);
 
 /** How much things may move: "full", "calm" (fades only) or "none". */
 const gaming = () => !!globalThis.document?.documentElement?.hasAttribute?.("data-gaming");  // watch.js: a game fills the screen on this PC
@@ -266,7 +268,9 @@ export function resolve(l = look(), preview = null) {
   for (const k of ["hero", "covers", "density", "cards", "bar", "seek", "lyrics"]) if (l[k]) attrs[k] = l[k];
   if (l.art) attrs.art = l.art;
   if (l.hide?.length) attrs.hide = l.hide.join(" ");
-  if (lookSwitch("beat", l) && !gaming()) attrs.beat = "on";
+  if (l.beat && !gaming()) attrs.beat = "on";
+  if (l.beat === false) attrs.beat = "off";
+  if (!lookSwitch("bars", l)) attrs.bars = "off";
   if (lookSwitch("drift", l) && !gaming()) attrs.drift = "on";
   if (l.contrast ?? !!globalThis.matchMedia?.("(prefers-contrast: more)")?.matches) attrs.contrast = "on";
   const backdrop = gaming() ? "plain" : l.backdrop || BACKDROPS[base] || "plain";
@@ -278,7 +282,7 @@ export function resolve(l = look(), preview = null) {
 }
 
 globalThis.addEventListener?.("pulsar:gaming", () => applyTheme());
-const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "drift", "contrast", "backdrop", "world"];
+const ATTRS = ["motion", "hero", "covers", "density", "cards", "bar", "seek", "lyrics", "art", "hide", "beat", "bars", "drift", "contrast", "backdrop", "world"];
 let shown = [];  // variables set last time, so a new look starts clean
 export function applyTheme(preview = null) {
   const l = look();
