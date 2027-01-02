@@ -95,7 +95,7 @@ def test_the_wall_of_lyrics_is_drawn_small():
 def test_what_turns_forever_waits_while_youre_away():
     """Every endless animation is either short-lived (a spinner) or on the list in extras.css."""
     rest = re.search(r":root\[data-away\] :is\(([^)]*)\)", (WEB / "extras.css").read_text("utf-8"))[1]
-    passing = ("#btn-update", ".spinner", ".skeleton", ".check-list", ".map-dot.busy", ".cx-page", ".move-dial", ".bubble.typing")
+    passing = ("#btn-update", ".spinner", ".app.getting", ".skeleton", ".check-list", ".map-dot.busy", ".cx-page", ".move-dial", ".bubble.typing")
     for f in ("styles", "polish", "extras", "gadgets", "cinema", "more"):
         css = re.sub(r"/\*.*?\*/", "", (WEB / f"{f}.css").read_text("utf-8"), flags=re.S)
         for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):

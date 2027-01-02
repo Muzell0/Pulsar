@@ -854,6 +854,7 @@ function render(prev) {
   showPhoneVolume();
   you.drawTiles();
 
+  app.classList.toggle("getting", !!s.getting && s.playing);
   const out = s.output;
   const here = out?.id === clientId;
   const ext = s.external ? (s.external_label || "Spotify") : null;
@@ -898,7 +899,7 @@ video.setClock(() => currentPosition());
 function currentPosition() {
   if (!state?.current) return 0;
   if (isOutput() && !state.external && engine.hasSource) return engine.position;
-  let at = state.position + (state.playing ? ((performance.now() - stateAt) / 1000) * (state.external ? 1 : state.speed || 1) : 0);
+  let at = state.position + (state.playing && !state.getting ? ((performance.now() - stateAt) / 1000) * (state.external ? 1 : state.speed || 1) : 0);
   const l = state.loop;
   if (l && state.position < l.end && at >= l.end) at = l.start + ((at - l.end) % (l.end - l.start));
   return at;
@@ -1059,6 +1060,7 @@ function onEvent(msg) {
   } else if (msg.type === "position" && state) {
     state.position = msg.position;
     state.playing = msg.playing;
+    state.getting = false;
     stateAt = performance.now();
   }
 }
