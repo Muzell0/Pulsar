@@ -1,6 +1,6 @@
 """Duplicates, songs that went away, better copies, stand-ins, comparing, smart playlists, dropped files."""
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -258,8 +258,8 @@ def test_eras():
 
 
 def test_wrapped(client):
-    y = datetime(2023, 3, 1, 23).timestamp()
-    plays = [play(datetime(2022, 5, 1).timestamp(), "Kiko", "old")] + [play(y + i * 86400, "Kiko" if i % 3 else "Mara", "old" if i % 3 else f"n{i}") for i in range(60)]
+    y = datetime(2023, 3, 1, 23)
+    plays = [play(datetime(2022, 5, 1).timestamp(), "Kiko", "old")] + [play((y + timedelta(days=i)).timestamp(), "Kiko" if i % 3 else "Mara", "old" if i % 3 else f"n{i}") for i in range(60)]
     w = past.wrapped(plays, 2023)
     assert w["plays"] == 60 and w["minutes"] == 180 and w["top_artists"][0][0] == "Kiko" and w["streak"] == 60
     assert w["kind"] == "The night owl" and w["hours"][23] == 60 and w["new_songs"] == 20 and past.wrapped(plays, 2022) is None

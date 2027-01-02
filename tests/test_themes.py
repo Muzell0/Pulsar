@@ -178,7 +178,7 @@ def test_page_palette_matches_the_built_in_spotify_look():
       const code = t.shareCode({ name: "Café", base: "spotify", colors: { night: "#121212", star: "#ffffff", beam: "#1ed760" } });
       console.log(JSON.stringify({ dark, light, code }));
     """
-    out = subprocess.run(["node", "--input-type=module", "-e", script, str(ROOT / "pulsar/web/js/theme.js")],
+    out = subprocess.run(["node", "--input-type=module", "-e", script, (ROOT / "pulsar/web/js/theme.js").resolve().as_uri()],
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     r = json.loads(out.stdout)

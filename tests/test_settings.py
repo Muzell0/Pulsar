@@ -84,6 +84,13 @@ def test_manifest_opens_home_screen_app_unlocked(client, settings):
     assert client.get("/manifest.webmanifest?token=tok-123").json()["start_url"] == "./?token=tok-123#/home"
 
 
+def test_a_broken_settings_file_from_windows_keeps_every_good_setting(tmp_path):
+    f = tmp_path / "pulsar.toml"
+    f.write_bytes(b'host = "0.0.0.0"\r\ntoken = "abc"\r\nport = 9000\r\ndata_dir = "here"\r\n  "left/over",\r\n]\r\n')
+    s = load_settings(f)
+    assert (s.host, s.token, s.port, s.data_dir) == ("0.0.0.0", "abc", 9000, tmp_path / "here")
+
+
 def test_a_broken_settings_file_never_stops_pulsar(tmp_path):
     f = tmp_path / "pulsar.toml"
     text = 'host = "0.0.0.0"\ntoken = "abc"\nport = 9000\nmusic_dirs = ["C:\\Music", "D:\\New"]\naudio_quality = best\ndata_dir = "here"\n  "left/over",\n]\n'
