@@ -273,6 +273,16 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .lib-up svg { width: 18px; height: 18px; flex: none; }
 .lib-up span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-item.drop-before { box-shadow: inset 0 2px 0 var(--beam); }
+.lib-item.drop-after { box-shadow: inset 0 -2px 0 var(--beam); }
+.lib-list.grid .lib-item.drop-before { box-shadow: inset 2px 0 0 var(--beam); }
+.lib-list.grid .lib-item.drop-after { box-shadow: inset -2px 0 0 var(--beam); }
+.pin-order { list-style: none; margin: 14px 0; padding: 0; max-height: 56vh; overflow-y: auto; }
+.pin-order li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 12px; padding: 6px 0 6px 6px; border-radius: calc(6px * var(--round)); cursor: grab; user-select: none; }
+.pin-order li.held { background: var(--rise); cursor: grabbing; }
+.pin-order .cover { width: 44px; height: 44px; }
+.pin-order span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-grip { display: grid; place-items: center; width: 44px; height: 44px; color: var(--haze); cursor: inherit; touch-action: none; }
+.pin-grip svg { width: 18px; height: 18px; pointer-events: none; }
 .lib-list li[style*="--depth"] .lib-item { margin-left: calc(var(--depth) * 14px); }
 .lib-item.nested { position: relative; }
 .li-name { display: flex; align-items: center; gap: 4px; }

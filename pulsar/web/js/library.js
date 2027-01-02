@@ -3,7 +3,7 @@
 // sidebar on wide screens and the Library tab on phones.
 
 import { api, post } from "./api.js";
-import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openMenu, copyText, undoToast } from "./ui.js";
+import { $, $$, esc, plural, toast, attempt, ask, confirmBox, coverHTML, openDialog, openMenu, copyText, undoToast } from "./ui.js";
 import * as store from "./store.js";
 import { use } from "./later.js";
 import * as sift from "./sift.js";
@@ -157,21 +157,60 @@ export async function setPinOrder(keys) {
   if (r) store.refreshLibrary();
 }
 
-function movePin(key, step) {
-  const keys = pinnedKeys();
-  const i = keys.indexOf(key), j = i + step;
-  if (i < 0 || j < 0 || j >= keys.length) return;
-  [keys[i], keys[j]] = [keys[j], keys[i]];
-  setPinOrder(keys);
+/** `keys` with `key` put right before or after `target`. */
+export function placePin(keys, key, target, after = false) {
+  if (key === target || !keys.includes(key) || !keys.includes(target)) return keys;
+  const out = keys.filter((k) => k !== key);
+  out.splice(out.indexOf(target) + (after ? 1 : 0), 0, key);
+  return out;
+}
+
+/** All your pins under each other, to drag in the order you want: with a mouse, a finger, or the arrow keys. */
+function orderPins(focus) {
+  const d = openDialog("pins-dialog", "sift-dialog");
+  const pins = allItems().filter((x) => x.pinned).sort((a, b) => b.pinned - a.pinned);
+  d.innerHTML = `<h2>Reorder pins</h2><p class="page-sub">Drag them where you want them.</p>
+    <ul class="pin-order">${pins.map((x) => `<li data-key="${esc(x.key)}">${x.cover}<span>${esc(x.name)}</span><button type="button" class="pin-grip" aria-label="Move ${esc(x.name)}. Use the up and down arrows." title="Drag, or use the arrow keys"><svg aria-hidden="true"><use href="#i-menu"/></svg></button></li>`).join("")}</ul>
+    <div class="dialog-actions"><button type="button" class="pill" data-close>Done</button></div>`;
+  const list = $(".pin-order", d), order = () => $$("li", list).map((li) => li.dataset.key);
+  let held = null, was = "";
+  const save = () => { const now = order(); if (now.join() !== was) { was = now.join(); setPinOrder(now); } };
+  was = order().join();
+  list.addEventListener("pointerdown", (e) => {
+    const li = e.target.closest("li");
+    if (!li || (e.pointerType === "touch" && !e.target.closest(".pin-grip")) || e.button) return;
+    held = li;
+    list.setPointerCapture(e.pointerId);
+    li.classList.add("held");
+  });
+  list.addEventListener("pointermove", (e) => {
+    if (!held) return;
+    const over = $$("li", list).find((li) => { const r = li.getBoundingClientRect(); return li !== held && e.clientY > r.top && e.clientY < r.bottom; });
+    if (!over) return;
+    const r = over.getBoundingClientRect(), down = e.clientY > r.top + r.height / 2;
+    if (down ? over.nextElementSibling !== held : over.previousElementSibling !== held) over[down ? "after" : "before"](held);
+  });
+  const drop = () => { held?.classList.remove("held"); if (held) save(); held = null; };
+  list.addEventListener("pointerup", drop);
+  list.addEventListener("pointercancel", drop);
+  list.addEventListener("keydown", (e) => {
+    const li = e.target.closest("li"), up = e.key === "ArrowUp", to = up ? li?.previousElementSibling : e.key === "ArrowDown" ? li?.nextElementSibling : null;
+    if (!to) return;
+    e.preventDefault();
+    to[up ? "before" : "after"](li);
+    $(".pin-grip", li).focus();
+    save();
+  });
+  $("[data-close]", d).onclick = () => d.close();
+  d.showModal();
+  $$("li", list).find((li) => li.dataset.key === focus)?.querySelector(".pin-grip").focus();
 }
 
 function pinItems(it) {
   if (!it.pinned) return [{ text: "Pin to Your Library", icon: "i-pin", run: () => setPinned(it.key, true) }];
-  const keys = pinnedKeys(), i = keys.indexOf(it.key);
   return [
     { text: "Unpin", icon: "i-pin", run: () => setPinned(it.key, false) },
-    ...(i > 0 ? [{ text: "Move pin up", run: () => movePin(it.key, -1) }] : []),
-    ...(i >= 0 && i < keys.length - 1 ? [{ text: "Move pin down", run: () => movePin(it.key, 1) }] : []),
+    ...(pinnedKeys().length > 1 ? [{ text: "Reorder pins", icon: "i-list", run: () => orderPins(it.key) }] : []),
   ];
 }
 
@@ -460,7 +499,9 @@ export class LibraryView {
     let draggingPin = false;
     r.addEventListener("dragstart", (e) => { draggingPin = !!e.target.closest?.(".lib-item[data-pinned]") && !this.folder; });
     const pinTarget = (e) => (draggingPin ? e.target.closest(".lib-item[data-pinned]") : null);
-    const clear = () => $$(".drop-into, .drop-before", r).forEach((x) => x.classList.remove("drop-into", "drop-before"));
+    const clear = () => $$(".drop-into, .drop-before, .drop-after", r).forEach((x) => x.classList.remove("drop-into", "drop-before", "drop-after"));
+    // on the far half of a pin it goes behind it, so the last place can be reached too
+    const behind = (e, p) => { const b = p.getBoundingClientRect(); return prefs.view === "grid" && this.compactOk ? e.clientX > b.left + b.width / 2 : e.clientY > b.top + b.height / 2; };
     r.addEventListener("dragover", (e) => {
       if (!e.dataTransfer.types.includes("text/x-pulsar-lib")) return;
       const p = pinTarget(e);
@@ -468,19 +509,16 @@ export class LibraryView {
       clear();
       if (!p && !t) return;
       e.preventDefault();
-      (p ?? t).classList.add(p ? "drop-before" : "drop-into");
+      (p ?? t).classList.add(!p ? "drop-into" : behind(e, p) ? "drop-after" : "drop-before");
     });
-    r.addEventListener("dragleave", (e) => e.target.closest?.("[data-drop], .lib-item")?.classList.remove("drop-into", "drop-before"));
+    r.addEventListener("dragleave", (e) => e.target.closest?.("[data-drop], .lib-item")?.classList.remove("drop-into", "drop-before", "drop-after"));
     r.addEventListener("drop", (e) => {
       const p = pinTarget(e);
       const t = p ? null : e.target.closest("[data-drop]");
       clear();
-      if (p) {  // reorder pins: the dragged one goes just above this one
+      if (p) {  // reorder pins
         e.preventDefault();
-        const key = e.dataTransfer.getData("text/x-pulsar-lib");
-        const keys = pinnedKeys().filter((k) => k !== key);
-        keys.splice(keys.indexOf(p.dataset.key), 0, key);
-        return setPinOrder(keys);
+        return setPinOrder(placePin(pinnedKeys(), e.dataTransfer.getData("text/x-pulsar-lib"), p.dataset.key, behind(e, p)));
       }
       if (!t) return;
       e.preventDefault();
