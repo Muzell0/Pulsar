@@ -148,3 +148,34 @@ def test_a_new_queue_has_another_number(p):
     assert p.snapshot()["queue_id"] == was  # the same one, with a song more
     p.play([yt_track("q3", "Q3")], requester="tab1")
     assert p.snapshot()["queue_id"] != was
+
+
+def test_the_clock_waits_until_a_new_song_is_heard(p, monkeypatch):
+    """A YouTube song that isn't on this PC takes seconds to come in. It used to count them as played."""
+    now = [1000.0]
+    monkeypatch.setattr("pulsar.player.time.time", lambda: now[0])
+    p.here = lambda t: t.title == "On disk"
+    p.play([yt_track("a", "New"), yt_track("b", "On disk")], requester="tab1")
+    now[0] += 9
+    assert p.live_position() == 0 and p.snapshot()["getting"]
+    p.report("tab1", 0.0, True)  # there's sound
+    assert not p.snapshot()["getting"]
+    now[0] += 3
+    assert p.live_position() == pytest.approx(3)
+    p.next()                     # this one starts right away
+    now[0] += 2
+    assert not p.snapshot()["getting"] and p.live_position() == pytest.approx(2)
+
+
+def test_a_waiting_clock_keeps_the_spot_and_does_not_wait_forever(p, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("pulsar.player.time.time", lambda: now[0])
+    p.here = lambda t: False
+    p.play([yt_track("a", "New")], requester="tab1", at=90)
+    now[0] += 9
+    assert p.live_position() == 90
+    p.pause()
+    assert p.position == 90 and not p.snapshot()["getting"]
+    p.resume("tab1")
+    now[0] += 65                 # a device that never says it plays
+    assert p.live_position() == pytest.approx(95)

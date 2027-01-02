@@ -39,6 +39,7 @@ SLEEP_BACK = 30            # seconds the sleep timer goes back in podcasts and a
 SPEED_MIN, SPEED_MAX = 0.5, 2.0
 PITCH_MAX = 12.0  # semitones: an octave either way
 LOOP_MIN = 1.0             # the shortest section that can loop, in seconds
+GETTING_MAX = 60  # seconds the clock waits for a song to come in
 
 
 class Client:
@@ -101,6 +102,9 @@ class Player:
         self.on_smart: Callable[[int], None] | None = None     # find songs, then mix_in(...)
         # What the queue was played from (a playlist, an album...) and which songs came with it.
         self._source: tuple[dict, frozenset[str]] | None = None
+        # A song that isn't on this PC yet takes a few seconds to start. Until the speaker says it plays, the clock waits.
+        self.here: Callable[[Track], bool] = lambda t: True
+        self._waiting: bool = False
         self.once: str | None = None    # this song plays one more time, then the queue goes on
         self.finish: str | None = None  # the queue ends on purpose: what for ("Kitchen timer")
         self.resting: Callable[[Track], bool] = lambda t: False  # songs that sit it out for a while (sift.py)
@@ -145,12 +149,19 @@ class Player:
 
     def live_position(self) -> float:
         if self.playing:
-            at = self.position + (time.time() - self.position_at) * (1 if self.external() else self.speed)
+            gone = time.time() - self.position_at
+            if self.getting():  # no sound yet: the clock stands still (but not forever, for a device that never says)
+                gone = max(0.0, gone - GETTING_MAX)
+            at = self.position + gone * (1 if self.external() else self.speed)
             loop = self.loop
             if loop and self.position < loop["end"] <= at:  # it went back to the start of the section
                 at = loop["start"] + (at - loop["end"]) % (loop["end"] - loop["start"])
             return at
         return self.position
+
+    def getting(self) -> bool:
+        """The song was started, but it still has to come in from the internet: nothing is heard yet."""
+        return self._waiting and self.playing and not self.external()
 
     @property
     def speed(self) -> float:
@@ -188,6 +199,7 @@ class Player:
             "index": self.index,
             "current": self.current.model_dump() if self.current else None,
             "playing": self.playing,
+            "getting": self.getting(),
             "position": round(self.live_position(), 2),
             "volume": self.volume,
             "repeat": self.repeat,
@@ -1070,7 +1082,10 @@ class Player:
             return
         self.position, self.position_at = max(0.0, float(position)), time.time()
         self._save_resume(every=RESUME_SAVE_EVERY)
-        if playing != self.playing:
+        began = playing and self._waiting
+        if playing:
+            self._waiting = False
+        if playing != self.playing or began:
             self.playing = playing
             self._changed()
         else:
@@ -1089,6 +1104,7 @@ class Player:
             self.position = max(0.0, at)
         if resumed:
             self.position = resumed
+        self._waiting = bool(self.playing and self.current and not self.here(self.current))
         self._changed({"resumed": resumed} if resumed else None)
         if self.current and self.on_track_start:
             self.on_track_start(self.current)

@@ -30,6 +30,11 @@
 .big-play { box-shadow: 0 8px 18px rgba(0, 0, 0, .3), 0 6px 26px -4px color-mix(in srgb, var(--beam) calc(var(--glow) * 70%), transparent), inset 0 1px 0 rgba(255, 255, 255, .28); }
 .big-play:hover { transform: scale(1.07); }
 .play-btn:hover { transform: scale(1.09); }
+/* a song that still has to come in: a ring around the play button, once it takes longer than a moment */
+.play-btn[data-ctl] { position: relative; }
+.app.getting .play-btn[data-ctl]::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--beam); opacity: 0; animation: getting-in .3s .8s forwards, getting-turn 1s linear infinite; pointer-events: none; }
+@keyframes getting-in { to { opacity: 1; } }
+@keyframes getting-turn { to { rotate: 1turn; } }
 .row { transition: background-color var(--t1), transform var(--t2) var(--out); }
 .lib-item, .tile, .q-item, .menu button { transition: background-color var(--t1), transform var(--t2) var(--out); }
 :is(.lib-item, .tile, .theme-pick):active { transform: scale(.985); }

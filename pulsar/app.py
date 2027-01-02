@@ -177,6 +177,7 @@ def create_app(settings: Settings | None = None, youtube=None, soundcloud=None, 
     player.speed_long = speed_pref(prefs)
     player.smart_fade = bool(prefs.get("smart_fade", False))
     player.blend = lambda a, b: app.state.ear.blend(a, b)
+    player.here = lambda t: t.source == "local" or bool(downloads.path_for(t.id))
     player.skip_silence = bool(prefs.get("skip_silence", False))
     player.marks = lambda tid: app.state.songs.marks(tid)
     player.silence = lambda tid: app.state.songs.silence(tid)
