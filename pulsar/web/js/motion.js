@@ -210,6 +210,39 @@ function drifting() {
 }
 drifting();
 
+// The seaside behind everything (shore.js): small and slow is all it needs. In another window it draws twice a second,
+// while a game is on the background is plain, and with less movement it's a picture that follows the clock.
+const SEA = 800;  // pixels across, at most
+let endSea = null, seaOf = "", tide = 20, turn = 0;
+async function seaside() {
+  const on = root.dataset.backdrop === "shore", pick = look().shore, key = on ? `${full()}:${pick}` : "";
+  if (key === seaOf) return;
+  seaOf = key;
+  endSea?.();
+  endSea = null;
+  const mine = ++turn;
+  if (!on) return;
+  const { shore, hourNow } = await import("./shore.js");
+  if (mine !== turn) return;  // another choice was made in the meantime
+  const c = $("#backdrop canvas"), g = c.getContext("2d", { alpha: false }), app = $(".app");
+  let was = 0;
+  const draw = (now) => {
+    if (document.hidden || $(".stage:not([hidden], .docked)")) return;  // nobody can see it
+    const k = Math.min(1, SEA / innerWidth), W = Math.round(innerWidth * k), H = Math.round(innerHeight * k);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    tide += Math.min(0.5, (now - was) / 1000);
+    was = now;
+    shore(g, W, H, tide, hourNow(pick), !!app?.classList.contains("is-playing"));
+  };
+  if (full()) { endSea = frames(draw, 12, { away: 2, game: 0 }); return; }
+  const still = () => draw(performance.now()), again = setInterval(still, 60000);
+  addEventListener("resize", still);
+  endSea = () => { clearInterval(again); removeEventListener("resize", still); };
+  still();
+}
+addEventListener("pulsar:look", seaside);
+seaside();
+
 // ---------- buttons ----------
 /** Play and pause swap with a small pop instead of a cut. */
 export function swapIcon(svg, href) {

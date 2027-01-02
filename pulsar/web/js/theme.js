@@ -110,7 +110,8 @@ export function palette(c) {
 // Every choice is { id, name }; "" is what the theme or design does by itself.
 export const OPTIONS = {
   motion: [["", "Automatic"], ["full", "Full"], ["calm", "Calm"], ["none", "Off"]],
-  backdrop: [["", "Theme default"], ["plain", "Plain"], ["cover", "Album cover"], ["aurora", "Aurora"], ["picture", "Your picture"]],
+  backdrop: [["", "Theme default"], ["plain", "Plain"], ["cover", "Album cover"], ["aurora", "Aurora"], ["shore", "Seaside"], ["picture", "Your picture"]],
+  shore: [["", "Follows the clock"], ["morning", "Morning"], ["day", "Day"], ["evening", "Evening"], ["night", "Night"]],
   hero: [["", "Color"], ["art", "Blurred cover"], ["plain", "Plain"]],
   covers: [["", "Theme default"], ["square", "Square"], ["rounded", "Rounded"], ["round", "Round"]],
   density: [["", "Normal"], ["compact", "Compact"], ["roomy", "Roomy"]],
@@ -159,7 +160,7 @@ export const FINISHES = [
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
   beat: null, bars: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, percent: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
-const PLAIN = { theme: "spotify", accent: "", size: "", dim: null, ...FINISH };
+const PLAIN = { theme: "spotify", accent: "", size: "", dim: null, shore: "", ...FINISH };
 
 export function look() {
   const l = read(LOOK_KEY, null);

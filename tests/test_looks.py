@@ -60,6 +60,8 @@ def test_every_choice_does_something():
     options = node("console.log(JSON.stringify(t.OPTIONS))")
     for key, choices in options.items():
         for value, _ in choices:
+            if key == "shore":  # drawn by shore.js
+                continue
             if key == "heart":  # moved by motion.js, not by the styles
                 assert not value or re.search(rf"^  {value}: \(", MOTION, re.M), value
             elif value and value not in ("plain", "full", "rounded") or (key, value) in (("hero", "plain"), ("covers", "rounded")):

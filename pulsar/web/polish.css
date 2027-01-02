@@ -118,6 +118,12 @@ dialog:not([open])::backdrop { opacity: 0; }
 :root[data-backdrop] .backdrop { display: block; }
 /* a small picture blown up: smooth, and light on the graphics card */
 .backdrop img { position: absolute; left: 50%; top: 50%; width: 10vmax; height: 10vmax; margin: -5vmax; object-fit: cover; filter: blur(.8vmax) saturate(1.6); opacity: 0; transition: opacity calc(1.4s * var(--speed)) ease; will-change: transform, opacity; transform: scale(14); }
+/* the seaside (js/shore.js): a small picture, stretched, and less of a veil over it */
+.backdrop canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+:root[data-backdrop="shore"] .backdrop canvas { display: block; }
+:root[data-backdrop="shore"] .backdrop::after { opacity: calc(.75 - var(--glow) * .5); }
+/* bright sand under the player: it gets its own shade */
+@media (min-width: 721px) { :root[data-backdrop="shore"] .app .bar { background: linear-gradient(transparent, color-mix(in srgb, var(--void) 72%, transparent) 22%); } }
 .backdrop img.on { opacity: calc(.35 + var(--glow) * .65); }
 .backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--void) 56%, transparent), color-mix(in srgb, var(--void) 70%, transparent)); }
 /* soft lights 75vmax wide, kept at a tenth of that and blown up: a hundredth of the memory */

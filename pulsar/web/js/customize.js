@@ -9,6 +9,7 @@ import {
   THEMES, ACCENTS, FONTS, ART, COLOR_FIELDS, FINISHES, OPTIONS, SWITCHES, PARTS, SLIDERS, LOOK_CODE, canResize,
   look, setLook, resetLook, useFinish, currentFinish, lookNumber, lookSwitch, lookCode, readLook, applyTheme, themeOf, savedThemes, rememberThemes, palette, shareCode, motion,
 } from "./theme.js";
+import * as ambient from "./ambient.js";
 import * as layout from "./layout.js";
 import { fromPicture } from "./worlds.js";
 import { bigAfter, idleMinutes, setBig, setIdle, wall } from "./calm.js";
@@ -90,6 +91,7 @@ export async function page(main, alive, tabsHTML, head = "") {
       <h2>Background and light</h2>
       <p>What's behind the panels. Album cover uses the song that's playing; Aurora drifts in your theme's colors. Your picture is the one you made a design from.</p>
       ${pick(l, "backdrop", "Background")}
+      <div id="c-shore">${pick(l, "shore", "Time at the seaside")}<div class="settings-row" style="margin-top: 12px"><button class="ghost" data-sea-sounds>Add sea sounds</button></div></div>
       ${slideHTML("glass", "See-through panels")}
       ${slideHTML("glow", "Glow")}
       ${pick(l, "hero", "Top of playlists and albums")}
@@ -162,6 +164,7 @@ export async function page(main, alive, tabsHTML, head = "") {
 
 function markFinish(main) {
   const on = currentFinish()?.id;
+  $("[data-sea-sounds]", main).onclick = () => ambient.open();
   $$("[data-big]", main).forEach((b) => { b.onclick = () => { setBig(Number(b.dataset.big)); $$("[data-big]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }; });
   $$("[data-idle]", main).forEach((b) => { b.onclick = () => { setIdle(Number(b.dataset.idle)); $$("[data-idle]", main).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }; });
   $("[data-wall]", main).onclick = wall;
@@ -169,6 +172,8 @@ function markFinish(main) {
   // see-through panels need something behind them
   const glass = $('[data-slide="glass"]', main);
   if (glass) glass.hidden = !document.documentElement.dataset.backdrop;
+  const sea = $("#c-shore", main);
+  if (sea) sea.hidden = document.documentElement.dataset.backdrop !== "shore";
 }
 
 /** A mix that still goes together: colors from one of the themes, one background, one font. */
