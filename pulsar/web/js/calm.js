@@ -141,13 +141,25 @@ export async function wall() {
 const IDLE = "pulsar.saver.idle";
 export const idleMinutes = () => Number(read(IDLE, "0")) || 0;
 export const setIdle = (m) => write(IDLE, String(m));
+const BIG = "pulsar.big.after";
+/** Seconds without a touch before the song that's playing fills Pulsar. 0: never. */
+export const bigAfter = () => Number(read(BIG, "0")) || 0;
+export const setBig = (s) => write(BIG, String(s));
+const WATCHING = /^#\/(lyrics|player)/;  // already about the song, or you're reading along
+function bigCover(quiet) {
+  const s = bigAfter();
+  if (!s || quiet < s * 1000 || !ctx.state?.()?.playing || !ctx.current?.() || over || gaming() || document.hidden || WATCHING.test(location.hash)) return;
+  if (document.querySelector("dialog[open], .menu:not([hidden]), .car:not([hidden]), .stage:not([hidden])") || $("#np-video")?.checkVisibility?.()) return;
+  ctx.big();
+}
 function watchIdle() {
-  let last = Date.now();
-  for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, () => { last = Date.now(); }, { passive: true, capture: true });
+  let last = Date.now(), touched = last;  // the wall also starts over while you're in another window
+  for (const ev of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, () => { last = touched = Date.now(); }, { passive: true, capture: true });
+  setInterval(() => bigCover(Date.now() - touched), 5000);
   setInterval(() => {
     const m = idleMinutes();
     if (!inFront() || gaming()) { last = Date.now(); return; }  // you're busy in another window, not gone
-    if (!m || over || document.hidden || document.fullscreenElement || document.querySelector("dialog[open], .car:not([hidden])") || Date.now() - last < m * 60000) return;
+    if (!m || over || document.hidden || document.fullscreenElement || document.querySelector("dialog[open], .car:not([hidden]), .stage:not([hidden], .docked)") || Date.now() - last < m * 60000) return;
     last = Date.now();
     wall();
   }, 15000);

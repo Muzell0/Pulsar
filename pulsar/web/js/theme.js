@@ -138,7 +138,7 @@ export const PARTS = [
 // Sliders: [lowest, highest, step, start, unit]
 export const SLIDERS = {
   glow: [0, 100, 5, 50, "%"], glass: [0, 70, 5, 40, "%"], round: [0, 2.5, 0.1, 1, "x"],
-  size: [80, 130, 5, 100, "%"], words: [70, 150, 5, 100, "%"], speed: [50, 200, 10, 100, "%"],
+  dim: [0, 100, 5, 60, "%"], size: [80, 130, 5, 100, "%"], words: [70, 150, 5, 100, "%"], speed: [50, 200, 10, 100, "%"],
 };
 const BACKDROPS = { pulsar: "aurora", midnight: "cover" };  // themes that come with one
 
@@ -157,7 +157,7 @@ export const FINISHES = [
 // ---- what you picked -----------------------------------------------------------------
 export const FINISH = { motion: "", backdrop: "", hero: "", covers: "", density: "", cards: "", bar: "", seek: "", lyrics: "",
   beat: null, drift: null, flood: null, banner: null, contrast: null, tilt: null, worlds: null, hide: [], glow: null, glass: null, round: null, words: null, speed: null, art: "", font: "", corners: "" };
-const PLAIN = { theme: "spotify", accent: "", size: "", ...FINISH };
+const PLAIN = { theme: "spotify", accent: "", size: "", dim: null, ...FINISH };
 
 export function look() {
   const l = read(LOOK_KEY, null);
@@ -259,6 +259,7 @@ export function resolve(l = look(), preview = null) {
   const size = canResize() ? Math.max(80, Math.min(130, lookNumber("size", l))) : 100;
   vars["--glow"] = String(lookNumber("glow", l) / 100);
   vars["--speed"] = String(100 / lookNumber("speed", l));
+  vars["--dim"] = String(lookNumber("dim", l) / 100);
   if (l.words) vars["--words"] = String(l.words / 100);
   // what polish.css looks for: <html data-motion data-backdrop ...>
   const attrs = { motion: motion(l) };
