@@ -136,3 +136,13 @@ def test_the_pulsing_can_be_turned_off_in_every_theme():
     assert r == [[False, None, True, None], [True, None, True, None], [False, "off", True, None], [True, "on", False, "off"]]
     assert 'root.dataset.beat === "on"' in MOTION and ':root[data-beat]' not in CSS
     assert ':root[data-bars="off"] .app .row.is-current .r-num .eq' in (WEB / "styles.css").read_text("utf-8")
+
+
+@needs_node
+def test_reset_puts_every_switch_back():
+    r = node("""
+      t.setLook(Object.fromEntries(t.SWITCHES.map(([k, , , on]) => [k, !on])));
+      t.resetLook();
+      console.log(JSON.stringify(t.SWITCHES.filter(([k, , , on]) => t.lookSwitch(k) !== on).map(([k]) => k)));
+    """)
+    assert r == []
