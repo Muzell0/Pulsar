@@ -564,6 +564,7 @@ function showPhoneVolume() {
 let volTimer;
 vol.addEventListener("input", () => {
   setFill(vol);
+  stage.volume(Number(vol.value), isOutput() && !canSetVolume);
   if (isOutput()) engine.setVolume(Number(vol.value));
   clearTimeout(volTimer);
   volTimer = setTimeout(() => attempt(() => post("/api/player/volume", { value: Number(vol.value) })), 150);
@@ -604,7 +605,7 @@ stage.init(() => {
     loud: peaks ? (peaks[Math.min(peaks.length - 1, Math.floor((pos / dur) * peaks.length))] ?? 50) / 100 : 0.55,
     dur, hue: Number(/hsl\((\d+)/.exec(app.style.getPropertyValue("--song-tint"))?.[1] ?? 210),
   };
-}, (t) => attempt(() => post("/api/player/seek", { value: t })));
+}, (t) => attempt(() => post("/api/player/seek", { value: t })), (v) => { vol.value = v; vol.dispatchEvent(new Event("input")); });
 aura.init({ state: () => state, hear: () => stage.heard(), surprise: () => find.surprise() });
 views.usePlayer({ dock: (box) => stage.dock(box, () => stage.draw(state)), undock: stage.undock });
 setup("vinyl", (m) => m.init({ play }));
@@ -852,6 +853,7 @@ function render(prev) {
   tune.draw(s);
   if (document.activeElement !== vol) { vol.value = s.volume; setFill(vol); }
   showPhoneVolume();
+  stage.volume(Number(vol.value), isOutput() && !canSetVolume);
   you.drawTiles();
 
   const out = s.output;

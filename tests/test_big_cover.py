@@ -56,3 +56,9 @@ console.log(JSON.stringify([landOn(big, small), landOn(big, small, 2)]));""") ==
 def test_the_buttons_stay_while_the_rest_goes_dark():
     assert '.stage[data-view="big"].idle .buttons { opacity: 1; }' in CSS
     assert "opacity: var(--dim, .6)" in CSS and 'vars["--dim"]' in (WEB / "js/theme.js").read_text("utf-8")
+
+
+def test_full_screen_has_the_same_volume_as_the_player_bar():
+    main = (WEB / "js/main.js").read_text("utf-8")
+    assert '<input type="range"' in STAGE and main.count("stage.volume(") == 2  # when it's dragged, and when the state says so
+    assert ".stage-vol { position: absolute;" in CSS

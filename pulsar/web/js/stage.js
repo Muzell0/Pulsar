@@ -10,10 +10,10 @@ import * as aura from "./aura.js";
 import { later } from "./later.js";
 import * as store from "./store.js";
 
-let el = null, idle, hear = () => ({}), again = () => {}, seek = () => {}, last = null, page = null;
+let el = null, idle, hear = () => ({}), again = () => {}, seek = () => {}, loud = () => {}, last = null, page = null;
 let stopScene = null, gadget = null, words = null, wordsFor = "", looks = null, styles = null, gadgets = null;
 export const heard = () => hear();
-export const init = (ask, go) => { hear = ask; seek = go; };
+export const init = (ask, go, setVolume) => { hear = ask; seek = go; loud = setVolume; };
 
 // ---------- what fills it ----------
 const KEY = "pulsar.scene", WORDS = "cine:";
@@ -113,6 +113,7 @@ const HTML = `
     <div class="stage-side" role="group" aria-label="What fills the screen"><button type="button" data-side="players" aria-pressed="true">Player</button><button type="button" data-side="words" aria-pressed="false">Lyrics</button></div>
     <button class="stage-pick" aria-haspopup="dialog" title="All of them (V is the next one)"><svg aria-hidden="true"><use href="#i-pulsar"/></svg><span>Cover</span></button>
   </div>
+  <div class="stage-vol"><button class="icon-btn" aria-label="Mute" title="Mute"><svg><use href="#i-volume"/></svg></button><input type="range" min="0" max="1" step="0.01" aria-label="Volume"></div>
   <button class="icon-btn stage-big" aria-label="Fill the screen" title="Fill the screen (F)"><svg><use href="#i-full"/></svg></button>
   <button class="icon-btn stage-x" aria-label="Close full screen" title="Close (Esc)"><svg><use href="#i-x"/></svg></button>
   <div class="stage-song">
@@ -163,6 +164,27 @@ function sing() {
   $(".cine", el).dataset.note = !t || !got || got.status === "synced" ? "" : got.status === "instrumental" ? "An instrumental, so there's nothing to sing" : got.status === "plain" ? "These lyrics have no timing, so the words can't follow the song" : "No lyrics for this one yet";
 }
 
+// ---------- volume: the same one as in the player bar ----------
+let level = 1, before = 0.5, fixed = false;
+/** value: 0 to 1. cant: this device doesn't let a web app change it (iPhones). */
+export function volume(value, cant = false) {
+  const moved = Math.abs(value - level) > 0.001;
+  level = value;
+  fixed = cant;
+  if (value > 0) before = value;
+  if (isOpen()) drawVolume(moved);
+}
+function drawVolume(moved = false) {
+  const box = $(".stage-vol", el), input = $("input", box), mute = $("button", box), say = level > 0 ? "Mute" : "Sound on";
+  box.hidden = fixed;
+  input.value = level;
+  input.style.setProperty("--fill", level ? `calc(6px + (100% - 12px) * ${Number(level).toFixed(4)})` : "0%");
+  box.classList.toggle("is-off", !level);
+  mute.setAttribute("aria-label", say);
+  mute.title = say;
+  if (moved) wake();  // changed with the keyboard or another device: show it
+}
+
 export function tick(pos, dur) {
   if (!isOpen()) return;
   gadget?.tick(pos, dur);
@@ -187,7 +209,7 @@ function grow(from) {
   const t = { duration: 520, easing: EASE };
   pic.animate([{ transformOrigin: "0 0", transform: landOn(to, from, el.currentCSSZoom) }, { transformOrigin: "0 0", transform: "none" }], t);
   el.animate([{ backgroundColor: "transparent" }, {}], t);
-  for (const x of el.querySelectorAll(".stage-back, .stage-top, .stage-x, .stage-text, .stage-foot, .stage-dots")) x.animate([{ opacity: 0 }, {}], t);
+  for (const x of el.querySelectorAll(".stage-back, .stage-top, .stage-vol, .stage-x, .stage-text, .stage-foot, .stage-dots")) x.animate([{ opacity: 0 }, {}], t);
 }
 /** A copy of the cover flies back while the page is already there again. */
 async function shrink(pic, was, windowed) {
@@ -215,13 +237,15 @@ function build() {
   $(".stage-x", el).addEventListener("click", close);
   $(".stage-pick", el).addEventListener("click", choose);
   $(".stage-big", el).addEventListener("click", () => toggle(again));
+  $(".stage-vol input", el).addEventListener("input", (e) => loud(Number(e.target.value)));
+  $(".stage-vol button", el).addEventListener("click", () => loud(level > 0 ? 0 : before));
   $(".stage-like", el).addEventListener("click", () => store.toggleLike(last?.current));
   $(".stage-progress div", el).addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(), dur = last?.current?.duration; if (dur) seek(((e.clientX - r.left) / r.width) * dur); });
   el.addEventListener("click", (e) => {
     const by = e.target.closest("[data-step]"), dot = e.target.closest(".stage-dots [data-view]"), side = e.target.closest("[data-side]")?.dataset.side;
     if (by) step(Number(by.dataset.step));
     if (dot) pick(dot.dataset.view);
-    if (alone && !e.target.closest("button, .stage-progress, .stage-dots, .stage-gadget, .cine")) close();
+    if (alone && !e.target.closest("button, input, .stage-progress, .stage-dots, .stage-gadget, .cine")) close();
     if (side) { let was = null; try { was = localStorage.getItem(`${KEY}.${side}`); } catch {} pick(list(side).some(([x]) => x === was) ? was : side === "words" ? `${WORDS}beside` : ""); }
   });
   store.onChange((what) => { if (what === "likes" && isOpen()) $(".stage-like", el).setAttribute("aria-pressed", String(!!last?.current && store.liked.has(last.current.id))); });
@@ -243,6 +267,7 @@ function place(full) {
   (full ? $(".app") : page).append(el);
   wide(!!page);
   el.hidden = false;
+  drawVolume();
   wake();
 }
 /** The page #/player: the same player, inside the window. `redraw` fills it in from the player's state. */

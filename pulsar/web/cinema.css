@@ -36,6 +36,13 @@
 .stage-dots .icon-btn { width: 30px; height: 30px; }
 .stage-dots .icon-btn svg { width: 16px; height: 16px; }
 .stage:not(.docked) .stage-foot { padding-bottom: 58px; }
+/* volume, next to the close button in every view. On its own page the player bar has one already */
+.stage-vol { position: absolute; top: 20px; right: 74px; z-index: 3; display: flex; align-items: center; height: 44px; padding-right: 16px; border-radius: 99px; background: rgba(12, 12, 18, .42); transition: opacity .4s; }
+.stage-vol[hidden], .stage.docked .stage-vol { display: none; }
+.stage-vol .icon-btn { width: 44px; height: 44px; color: #fff; }
+.stage-vol.is-off .icon-btn::after { content: ""; position: absolute; width: 22px; height: 2px; border-radius: 2px; background: currentColor; rotate: 45deg; }
+.stage-vol input { width: 110px; }
+.stage.idle:not(:has(.stage-vol :focus-visible)) .stage-vol { opacity: 0; }
 .stage.idle :is(.stage-top, .stage-dots, .stage-big) { opacity: 0; }
 .stage :is(:focus-visible) { outline-color: #fff; }
 .stage.idle:has(:focus-visible) :is(.stage-top, .stage-dots, .stage-big) { opacity: 1; }
@@ -80,6 +87,7 @@
   .stage-side button { padding: 7px 11px; font-size: 13px; }
   .stage-top .stage-pick { padding: 9px 12px; font-size: 13px; max-width: 44vw; } .stage-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stage-dots { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .stage-vol { top: max(68px, calc(env(safe-area-inset-top) + 56px)); right: 14px; height: 36px; padding-right: 12px; } .stage-vol .icon-btn { width: 36px; height: 36px; } .stage-vol input { width: 84px; }
 }
 
 /* ---------- words ---------- */
@@ -250,9 +258,9 @@
   .cp-strip { width: 58cqw; } .cp-words p { font-size: max(min(calc(230cqw / var(--long, 20)), 30cqw), 13cqw); } .cp-foot { gap: 16px; }
   .cw-grid { inset: -20% -60%; } .cw-words p { font-size: clamp(28px, 10cqw, 54px); } .cs-words p { font-size: clamp(34px, 14cqw, 76px); } .cn-words p { font-size: clamp(42px, 14cqw, 82px); } .cz-one .w { font-size: clamp(19px, 6cqw, 32px); } .cr-roll { left: 9%; right: 9%; } .cr-roll p { font-size: clamp(20px, 6.6cqw, 40px); }
   .stage[data-view="cine:beside"] :is(.stage-song, .stage-foot) { width: 100%; }
-  .stage[data-view="cine:beside"] .stage-song { flex: none; flex-direction: row; align-items: center; justify-content: flex-start; padding: calc(76px + env(safe-area-inset-top)) 18px 0; gap: 14px; } .stage[data-view="cine:beside"] .stage-art { width: 64px; flex: none; border-radius: 8px; } .stage[data-view="cine:beside"] :is(.stage-text, .stage-progress, .stage-foot .buttons) { max-width: none; } .stage[data-view="cine:beside"] .stage-text { flex: 1; } .stage[data-view="cine:beside"] .stage-text h2 { -webkit-line-clamp: 1; }
+  .stage[data-view="cine:beside"] .stage-song { flex: none; flex-direction: row; align-items: center; justify-content: flex-start; padding: calc(116px + env(safe-area-inset-top)) 18px 0; gap: 14px; } .stage[data-view="cine:beside"] .stage-art { width: 64px; flex: none; border-radius: 8px; } .stage[data-view="cine:beside"] :is(.stage-text, .stage-progress, .stage-foot .buttons) { max-width: none; } .stage[data-view="cine:beside"] .stage-text { flex: 1; } .stage[data-view="cine:beside"] .stage-text h2 { -webkit-line-clamp: 1; }
   .stage[data-view="cine:beside"] .stage-foot { margin-top: auto; padding: 0 18px calc(62px + env(safe-area-inset-bottom)); } .stage[data-view="cine:beside"] .stage-foot .buttons { display: flex; }
-  .cine-beside { left: 0; top: calc(150px + env(safe-area-inset-top)); bottom: 180px; } .cb-list { padding: 14cqh 18px 40cqh; } .cb-line { font-size: clamp(24px, 7.6cqw, 36px); }
+  .cine-beside { left: 0; top: calc(190px + env(safe-area-inset-top)); bottom: 180px; } .cb-list { padding: 14cqh 18px 40cqh; } .cb-line { font-size: clamp(24px, 7.6cqw, 36px); }
 }
 
 /* ---------- all of them at once ---------- */
